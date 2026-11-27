@@ -9,7 +9,7 @@ use crate::{
     DamageTracker, Pixel, RenderContext, StoredImage,
     damage::region::Region,
     raster::{
-        fill::{Gradients, PreparedFill},
+        fill::Gradients,
         image_patch, mesh, rectangle,
         rounded::RoundedLine,
     },
@@ -103,25 +103,6 @@ impl<P: Pixel> RasterCommands<P> {
         // safety: entries without a draw callback prepare Payload values
         if let Payload::Text(_, bounds) = unsafe { input.get(&self.prepared) } {
             command.bounds = bounds.intersection(command.bounds).unwrap_or_default();
-        }
-        let Payload::Rectangle(first) = self.get(id) else {
-            return self.get(id);
-        };
-        let first = *first;
-        let next = id + 1;
-        if matches!(first.background, PreparedFill::Solid(color) if color.alpha == 255)
-            && first.radii.is_zero()
-            && first.border_width == 0
-            && self.clip(id) == 0
-            && next < self.range.end
-            && self.clip(next) == 0
-            && self.bounds(id) == self.bounds(next)
-            && let Payload::Rectangle(second) = self.prepare(next, list, clips, images, text)
-            && let Some(pair) = first.fuse(second)
-        {
-            self.entries[id as usize] = ErasedCommand::ready(&mut self.prepared, Payload::SolidPair(pair));
-            self.entries[next as usize] = ErasedCommand::ready(&mut self.prepared, Payload::Empty);
-            self.metadata[next as usize].coverage = Coverage::None;
         }
         self.get(id)
     }
@@ -379,7 +360,6 @@ pub enum Payload {
     Empty,
     Clear,
     Rectangle(rectangle::Prepared),
-    SolidPair(rectangle::SolidPair),
     Image(image_patch::Prepared),
     Text(PreparedText, PhysicalRect),
     Mesh(u32),

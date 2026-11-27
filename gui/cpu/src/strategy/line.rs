@@ -192,7 +192,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 core::mem::swap(&mut self.uncovered, &mut self.remaining);
             }
 
-            // resolve band wide colors in painter order since preparation fuses neighbors
+            // resolve band wide colors
             for draw in self.plan.iter_mut().rev() {
                 if let Row::Clip(0) = draw.row
                     && let Payload::Rectangle(rectangle) = commands.prepare(draw.command, list, clips, images, text)

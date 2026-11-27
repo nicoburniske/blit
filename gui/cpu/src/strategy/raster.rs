@@ -67,9 +67,6 @@ pub fn draw_line<P: Pixel>(
         Payload::Rectangle(rectangle) => {
             rectangle.draw_line(&commands.gradients, line, span, coverage, row);
         }
-        Payload::SolidPair(pair) => {
-            pair.draw_line(line, span, row);
-        }
         Payload::Image(request) => {
             if let Some(image) = images.get(request.image.into()) {
                 let covered;

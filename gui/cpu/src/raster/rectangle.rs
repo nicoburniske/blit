@@ -164,25 +164,6 @@ impl Prepared {
         (start < end).then_some(start..end)
     }
 
-    pub fn fuse(&self, second: &Self) -> Option<SolidPair> {
-        let (PreparedFill::Solid(first), PreparedFill::Solid(second_color)) = (self.background, second.background)
-        else {
-            return None;
-        };
-        (self.geometry == second.geometry
-            && first.alpha == 255
-            && second_color.alpha < 255
-            && self.radii.is_zero()
-            && second.radii.is_zero()
-            && self.border_width == 0
-            && second.border_width == 0)
-            .then_some(SolidPair {
-                geometry: self.geometry,
-                first,
-                second: second_color,
-            })
-    }
-
     /// color shared by every pixel of a span on all rows clear of corners and border
     pub fn uniform(&self, rows: Range<i32>, range: Range<i32>) -> Option<PremultipliedRgbaColor> {
         let PreparedFill::Solid(color) = self.background else {
@@ -323,32 +304,5 @@ impl Prepared {
                 outer.full_end(),
             );
         }
-    }
-}
-
-pub struct SolidPair {
-    geometry: PhysicalRect,
-    first: PremultipliedRgbaColor,
-    second: PremultipliedRgbaColor,
-}
-
-impl SolidPair {
-    pub fn draw_line<P: Pixel>(&self, line: i32, clip: PhysicalRect, row: PixelSpan<'_, P>) {
-        let Some(clipped) = self.geometry.intersection(clip).and_then(|area| {
-            area.intersection(PhysicalRect {
-                x: row.x,
-                y: line,
-                width: row.pixels.len() as i32,
-                height: 1,
-            })
-        }) else {
-            return;
-        };
-        let start = (clipped.x - row.x) as usize;
-        P::blend_solid_pair(
-            &mut row.pixels[start..start + clipped.width as usize],
-            self.first,
-            self.second,
-        );
     }
 }

@@ -1527,7 +1527,6 @@ fn image_alpha_rows_are_cached_and_used() {
 #[test]
 fn scanline_skips_commands_behind_opaque_content() {
     static RECTANGLE_PIXELS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
-    static SOLID_PAIRS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
     #[derive(Clone, Copy, Default)]
     struct CountingPixel {
@@ -1565,12 +1564,6 @@ fn scanline_skips_commands_behind_opaque_content() {
                 _ => pixels.iter_mut().for_each(|pixel| pixel.blend(color)),
             }
         }
-
-        fn blend_solid_pair(pixels: &mut [Self], first: PremultipliedRgbaColor, second: PremultipliedRgbaColor) {
-            SOLID_PAIRS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            Self::blend_slice(pixels, first);
-            Self::blend_slice(pixels, second);
-        }
     }
 
     let mut renderer =
@@ -1592,8 +1585,15 @@ fn scanline_skips_commands_behind_opaque_content() {
         .paint(area, &mut renderer);
     renderer.render(0);
 
-    assert_eq!(SOLID_PAIRS.load(core::sync::atomic::Ordering::Relaxed), 2);
-    assert!(renderer.buffer().pixels().iter().all(|pixel| pixel.draws == 2));
+    let mut expected = Xrgb8888::from_rgb(0, 255, 0);
+    expected.blend(PremultipliedRgbaColor::new(Color::rgba(0, 0, 255, 128), 255));
+    assert!(
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .all(|pixel| pixel.draws == 2 && pixel.color == expected)
+    );
 
     let mut renderer =
         new_renderer(VecBuffer::<CountingPixel>::new(8, 7), renderer_config()).strategy(Scanline::default());
