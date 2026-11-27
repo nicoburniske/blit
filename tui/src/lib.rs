@@ -29,9 +29,9 @@ pub use self::{
 
 pub type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TuiContext, S>;
 
-pub trait Context: blit_widget::Context<Scalar = i32> + AsMut<TuiContext> {}
+pub trait Context: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
 
-impl<C> Context for C where C: blit_widget::Context<Scalar = i32> + AsMut<TuiContext> {}
+impl<C> Context for C where C: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
 
 use std::{
     io,
@@ -153,6 +153,7 @@ where
         context.as_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
+            context.as_mut().store.clear();
             self.kernel.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
                 if !ui.context_mut().as_mut().should_quit {
                     render(ui);
@@ -163,12 +164,14 @@ where
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
         }
         if context.as_mut().should_quit {
+            context.as_mut().store.clear();
             context.as_mut().profiler.cancel_frame();
             self.finish(context)?;
             return Ok(false);
         }
         context.as_mut().renderer.begin_frame();
         self.kernel.paint(context);
+        context.as_mut().store.clear();
         context.as_mut().renderer.end_frame();
         context.as_mut().profiler.mark(stages.paint, || self.started.elapsed());
         self.present(context)?;

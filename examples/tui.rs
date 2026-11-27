@@ -1,4 +1,4 @@
-use std::{cell::RefCell, io, rc::Rc};
+use std::io;
 
 use blit::{
     Animation, Axis, Constraints, Easing, KeyboardEvent, Motion, Scalar, Scope, Sides, Size, Spring, Tween, Widget,
@@ -12,7 +12,7 @@ use blit_tui::{
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
     text::{HorizontalAlign, Span, Text, TextAttributes, TextOptions, TextOverflow, TextWrap, VerticalAlign},
     widgets::{
-        bar_chart::{Bar, BarChart},
+        bar_chart::BarChart,
         block::{Block, Border, BorderSides, BorderStyle, Title},
         gauge::Gauge,
         popover::{Popover, PopoverClose, PopoverState},
@@ -1066,23 +1066,23 @@ impl Widget<TuiContext> for &mut BlocksPage {
 }
 
 struct WidgetsPage {
-    sparkline: Rc<RefCell<Vec<u64>>>,
-    bars: Rc<RefCell<Vec<Bar>>>,
+    sparkline: Vec<u64>,
+    bars: Vec<(&'static str, u64)>,
 }
 
 impl Default for WidgetsPage {
     fn default() -> Self {
         Self {
-            sparkline: Rc::new(RefCell::new(vec![0; 80])),
-            bars: Rc::new(RefCell::new(vec![
-                Bar::new(32, "Mon".into()),
-                Bar::new(67, "Tue".into()),
-                Bar::new(45, "Wed".into()),
-                Bar::new(86, "Thu".into()),
-                Bar::new(58, "Fri".into()),
-                Bar::new(93, "Sat".into()),
-                Bar::new(74, "Sun".into()),
-            ])),
+            sparkline: vec![0; 80],
+            bars: vec![
+                ("Mon", 32),
+                ("Tue", 67),
+                ("Wed", 45),
+                ("Thu", 86),
+                ("Fri", 58),
+                ("Sat", 93),
+                ("Sun", 74),
+            ],
         }
     }
 }
@@ -1093,7 +1093,7 @@ impl Widget<TuiContext> for &mut WidgetsPage {
     fn build(self, mut ui: Ui<'_>) {
         let phase = ui.animate_loop(Tween::new(3.0, Easing::LINEAR));
         let ratio = (phase * std::f32::consts::TAU).sin() * 0.25 + 0.5;
-        for (x, value) in self.sparkline.borrow_mut().iter_mut().enumerate() {
+        for (x, value) in self.sparkline.iter_mut().enumerate() {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;
         }
 
@@ -1106,13 +1106,13 @@ impl Widget<TuiContext> for &mut WidgetsPage {
                 .label_color(colors::SURFACE),
         );
         body.child().item(flex::item().height(5)).insert(
-            Sparkline::new(self.sparkline.clone())
+            Sparkline::new(&self.sparkline)
                 .maximum(100)
                 .color(colors::ACCENT)
                 .background(colors::CANVAS),
         );
         body.child().item(flex::item().grow()).insert(
-            BarChart::new(self.bars.clone())
+            BarChart::new(self.bars.iter().copied())
                 .maximum(100)
                 .bar_width(5)
                 .gap(2)
