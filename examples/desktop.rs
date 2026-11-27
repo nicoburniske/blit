@@ -342,7 +342,7 @@ impl Default for AnimationPage {
             spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
             right: false,
             scroll: ScrollState::default(),
-            split: SplitState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
         }
     }
 }
@@ -568,13 +568,13 @@ impl Default for TextPage {
         Self {
             text,
             spans,
-            resize: ResizeState::default(),
+            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
         }
     }
 }
@@ -594,7 +594,6 @@ impl Widget<DesktopContext> for &mut TextPage {
             max_lines,
             split: split_state,
         } = self;
-        let screen = ui.screen().size();
         let mut body = ui.layout(flex::row());
         split(split_state)
             .begin(body.child().item(flex::item().grow()))
@@ -679,9 +678,6 @@ impl Widget<DesktopContext> for &mut TextPage {
                             .radius(BorderRadius::all(sz::XS)),
                     );
                     Resize::new(resize)
-                        .initial(Size::new(560.0, 360.0))
-                        .minimum(Size::new(260.0, 160.0))
-                        .maximum(screen)
                         .grip_size(Size::uniform(sz::MD))
                         .begin(viewport.child())
                         .content(|ui| {
@@ -761,12 +757,22 @@ impl Widget<DesktopContext> for &mut InputPage {
     }
 }
 
-#[derive(Default)]
 struct LayoutPage {
     canvas: CanvasConfig,
     resize: ResizeState,
     scroll: ScrollState,
     split: SplitState,
+}
+
+impl Default for LayoutPage {
+    fn default() -> Self {
+        Self {
+            canvas: CanvasConfig::default(),
+            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
+            scroll: ScrollState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
+        }
+    }
 }
 
 impl Widget<DesktopContext> for &mut LayoutPage {
@@ -779,7 +785,6 @@ impl Widget<DesktopContext> for &mut LayoutPage {
             scroll: controls_scroll,
             split: split_state,
         } = self;
-        let screen = ui.screen().size();
         let unit = Size::uniform(sz::SM);
         let mut body = ui.layout(flex::row());
         split(split_state)
@@ -909,11 +914,7 @@ impl Widget<DesktopContext> for &mut LayoutPage {
                             .background(colors::TRACK)
                             .radius(BorderRadius::all(sz::XS)),
                     );
-                    let initial =
-                        (screen - sz::CANVAS_INITIAL_OFFSET).max(sz::CANVAS_INITIAL_MIN) * sz::CANVAS_INITIAL_SCALE;
                     Resize::new(resize)
-                        .initial(initial)
-                        .minimum(sz::CANVAS_MIN)
                         .grip_size(Size::uniform(sz::MD))
                         .begin(viewport.child())
                         .content(|ui| ui.build(Canvas { config: *canvas, unit }))
@@ -923,10 +924,18 @@ impl Widget<DesktopContext> for &mut LayoutPage {
     }
 }
 
-#[derive(Default)]
 struct ScrollPage {
     demo: ScrollDemo<f32>,
     split: SplitState,
+}
+
+impl Default for ScrollPage {
+    fn default() -> Self {
+        Self {
+            demo: ScrollDemo::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
+        }
+    }
 }
 
 impl Widget<DesktopContext> for &mut ScrollPage {
@@ -1081,7 +1090,7 @@ impl Widget<DesktopContext> for &mut ScrollPage {
 }
 
 fn split(state: &mut SplitState) -> Split<'_, f32> {
-    Split::new(state).initial_extent(sz::SIDEBAR).divider_extent(sz::LG)
+    Split::new(state).divider_extent(sz::LG)
 }
 
 fn split_divider(ui: Ui<'_>, divider: SplitDivider) {
@@ -1375,7 +1384,6 @@ fn panel(background: Color) -> Rectangle<'static> {
 }
 
 mod sz {
-    use blit::Size;
 
     pub const BORDER: f32 = 1.0;
     pub const BORDER_STRONG: f32 = 2.0;
@@ -1393,11 +1401,6 @@ mod sz {
     pub const SIDEBAR: f32 = 360.0;
     pub const SCROLL_ITEM_WIDTH: f32 = 110.0;
     pub const BADGE_WIDTH: f32 = 36.0;
-
-    pub const CANVAS_INITIAL_SCALE: f32 = 0.8;
-    pub const CANVAS_INITIAL_OFFSET: Size<f32> = Size::new(430.0, 150.0);
-    pub const CANVAS_INITIAL_MIN: Size<f32> = Size::new(280.0, 220.0);
-    pub const CANVAS_MIN: Size<f32> = Size::new(240.0, 180.0);
 }
 
 mod graphics;

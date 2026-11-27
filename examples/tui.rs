@@ -297,7 +297,7 @@ impl Default for AnimationPage {
             spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
             right: false,
             scroll: ScrollState::default(),
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -314,7 +314,6 @@ impl Widget<TuiContext> for &mut AnimationPage {
         } = self;
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut sidebar = ui.layout(flex::column()).clip(0).pad(1);
@@ -587,12 +586,22 @@ impl Widget<TuiContext> for &mut Modal {
     }
 }
 
-#[derive(Default)]
 struct LayoutPage {
     canvas: CanvasConfig,
     resize: ResizeState,
     scroll: ScrollState,
     split: SplitState,
+}
+
+impl Default for LayoutPage {
+    fn default() -> Self {
+        Self {
+            canvas: CanvasConfig::default(),
+            resize: ResizeState::new().size(Size::new(64, 16)),
+            scroll: ScrollState::default(),
+            split: SplitState::new().extent(40),
+        }
+    }
 }
 
 impl Widget<TuiContext> for &mut LayoutPage {
@@ -605,11 +614,8 @@ impl Widget<TuiContext> for &mut LayoutPage {
             scroll: layout_scroll,
             split: split_state,
         } = self;
-        let screen = ui.screen();
-        let screen_size = screen.size();
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut sidebar = ui.layout(flex::column()).pad(1);
@@ -733,9 +739,6 @@ impl Widget<TuiContext> for &mut LayoutPage {
                         .pad(1);
                     viewport.insert(Block::new().background(colors::TRACK));
                     Resize::new(resize)
-                        .initial(Size::new(64, 16))
-                        .minimum(Size::new(18, 9))
-                        .maximum(screen_size)
                         .begin(viewport.child())
                         .content(|ui| ui.build(Canvas { config: *canvas }))
                         .grip(draw_grip);
@@ -762,14 +765,14 @@ impl Default for TextPage {
         Self {
             input: String::new(),
             input_state: TextInputState::default(),
-            resize: ResizeState::default(),
+            resize: ResizeState::new().size(Size::new(64, 16)),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -790,11 +793,8 @@ impl Widget<TuiContext> for &mut TextPage {
             max_lines: text_max_lines,
             split: split_state,
         } = self;
-        let screen = ui.screen();
-        let screen_size = screen.size();
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut controls = ui.layout(flex::column().gap(1)).pad(1);
@@ -924,9 +924,6 @@ impl Widget<TuiContext> for &mut TextPage {
                         options = options.max_lines(max_lines);
                     }
                     Resize::new(text_resize)
-                        .initial(Size::new(64, 16))
-                        .minimum(Size::new(12, 6))
-                        .maximum(screen_size)
                         .begin(viewport.child())
                         .content(|ui| {
                             let mut paragraph = ui.layout(flex::column()).clip(0).pad(1);
@@ -978,7 +975,7 @@ impl Default for BlocksPage {
             sides: BorderSides::ALL,
             shadow: true,
             background: true,
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -996,7 +993,6 @@ impl Widget<TuiContext> for &mut BlocksPage {
         } = self;
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut controls = ui.layout(flex::column().gap(1)).pad(1);

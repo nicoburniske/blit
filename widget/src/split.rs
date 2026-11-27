@@ -8,7 +8,6 @@ use crate::{Context, interact};
 blit::builder! {
     pub struct Split<'a, T: Scalar> {
         new(state: &'a mut SplitState<T>),
-        initial_extent: T = T::ZERO,
         axis: Axis = Axis::Horizontal,
         divider_extent: T = T::from_f32(1.0),
         minimum_first: T = T::ZERO,
@@ -25,25 +24,12 @@ pub struct SplitDivider {
     pub active: bool,
 }
 
-#[derive(Debug, Default)]
-pub struct SplitState<T> {
-    extent: Option<T>,
-    changed: bool,
-}
-
-impl<T: Scalar> SplitState<T> {
-    pub fn extent(&self) -> Option<T> {
-        self.extent
-    }
-
-    pub fn set_extent(&mut self, extent: T) {
-        self.extent = Some(extent.max(T::ZERO));
-        self.changed = true;
-    }
-
-    pub fn reset(&mut self) {
-        self.extent = None;
-        self.changed = true;
+blit::builder! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SplitState<T> {
+        new(),
+        #[into]
+        extent: Option<T> = None,
     }
 }
 
@@ -67,21 +53,14 @@ impl<T: Scalar> Split<'_, T> {
             Axis::Horizontal => drag.delta.x,
             Axis::Vertical => drag.delta.y,
         };
-        if !state.changed
-            && let Some(measured) = measured
-        {
-            state.extent = Some(measured);
-        }
         if delta != T::ZERO {
-            let extent = state.extent.unwrap_or(self.initial_extent);
-            state.extent = Some(extent + delta);
+            let base = measured.or(state.extent).unwrap_or(T::ZERO);
+            state.extent = Some((base + delta).max(T::ZERO));
         }
-        let extent = state.extent.unwrap_or(self.initial_extent);
-        state.changed = false;
         let panes = ui.layout(Layout {
             axis,
             divider_extent: self.divider_extent,
-            extent,
+            extent: state.extent,
             minimum_first: self.minimum_first,
             minimum_second: self.minimum_second,
         });
@@ -142,7 +121,7 @@ const DIVIDER: u8 = 1;
 struct Layout<T> {
     axis: Axis,
     divider_extent: T,
-    extent: T,
+    extent: Option<T>,
     minimum_first: T,
     minimum_second: T,
 }
@@ -162,7 +141,10 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
         let available = (main - divider_extent).max(T::ZERO);
         let minimum_first = self.minimum_first.max(T::ZERO);
         let minimum_second = self.minimum_second.max(T::ZERO);
-        let desired = self.extent.max(T::ZERO);
+        let desired = self
+            .extent
+            .unwrap_or_else(|| T::from_f32(available.to_f32() * 0.5))
+            .max(T::ZERO);
         let first_extent = if minimum_first <= available - minimum_second {
             desired.clamp(minimum_first, available - minimum_second)
         } else {
