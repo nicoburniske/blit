@@ -14,7 +14,7 @@ use blit_util::cache::{DeferredCache, Equivalent, Scale};
 pub use parley;
 use parley::{
     Alignment, AlignmentOptions, BreakReason, FontContext, FontFamily, FontFamilyName, FontFeature, FontFeatures,
-    FontVariation, FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext,
+    FontVariation, FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext, OverflowWrap,
     PositionedLayoutItem, StyleProperty, WordBreak, setting::Tag,
 };
 use swash::{
@@ -592,6 +592,9 @@ impl Backend {
             builder.push_default(StyleProperty::Brush(0));
             if break_all {
                 builder.push_default(StyleProperty::WordBreak(WordBreak::BreakAll));
+            } else {
+                // a word wider than the line breaks where it overflows
+                builder.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));
             }
             let base = (0..text.len(), &source_key.style);
             let spans = source_key.spans.iter().map(|span| (span.range.clone(), &span.style));
@@ -1113,6 +1116,8 @@ mod tests {
             let layout = backend.prepare_layout(run, wrap, Some(40.0)).unwrap();
             assert!(layout.len() > 1, "{wrap:?}");
         }
+        let word = backend.text_run("abcdefghijklmnopqrstuvwxyz", TextStyle::new());
+        assert!(backend.prepare_layout(word, TextWrap::Word, Some(40.0)).unwrap().len() > 1);
 
         let ellipsis_request = TextRequest::new(run).options(TextOptions::new().overflow(TextOverflow::Ellipsis));
         let scratch = ScratchBuffer::default();
