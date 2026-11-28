@@ -64,7 +64,7 @@ where
             Input::Text(text) => text.as_str(),
             _ => "",
         };
-        let response = state.update(value, if focused { editing } else { None }, input_text);
+        let response = state.update(value, if focused { editing } else { None }, input_text, ui.time());
         let moved = matches!(
             ui.input(),
             Input::MouseMove { .. }
@@ -136,7 +136,7 @@ where
         } else {
             text
         };
-        let state = *state;
+        let (cursor, anchor, offset_x) = (state.cursor, state.anchor, state.offset_x);
         ui.measure(move |cx, constraints| {
             let size = cx.as_mut().renderer.measure_text(&TextLayoutRequest {
                 text: display,
@@ -156,11 +156,11 @@ where
             }
             let request = TextRequest {
                 text,
-                offset_x: state.offset_x,
+                offset_x,
                 options,
             };
-            let start = state.cursor.min(state.anchor);
-            let end = state.cursor.max(state.anchor);
+            let start = cursor.min(anchor);
+            let end = cursor.max(anchor);
             if start != end {
                 let start = renderer.text_cursor_rect(area, &request, start);
                 let end = renderer.text_cursor_rect(area, &request, end);
@@ -174,7 +174,7 @@ where
             }
             if focused
                 && let Some(cursor) = renderer
-                    .text_cursor_rect(area, &request, state.cursor)
+                    .text_cursor_rect(area, &request, cursor)
                     .intersection(area)
             {
                 renderer
@@ -185,7 +185,7 @@ where
             let text = FrameText::new(display)
                 .color(color)
                 .attributes(attributes)
-                .offset_x(state.offset_x)
+                .offset_x(offset_x)
                 .options(options);
             cx.context_mut().paint(area, &text);
         });

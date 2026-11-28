@@ -62,7 +62,7 @@ where
             Input::Text(text) => text.as_str(),
             _ => "",
         };
-        let response = state.update(value, if focused { editing } else { None }, input_text);
+        let response = state.update(value, if focused { editing } else { None }, input_text, ui.time());
         let moved = matches!(
             ui.input(),
             Input::MouseMove { .. }
@@ -127,7 +127,7 @@ where
         } else {
             (text, style.color)
         };
-        let state = *state;
+        let (cursor, anchor, offset_x) = (state.cursor, state.anchor, state.offset_x);
         ui.measure(move |cx, constraints| {
             let size = cx.text().measure(display, None, options);
             constraints.constrain(size + padding.size())
@@ -138,10 +138,10 @@ where
             if background != Color::TRANSPARENT {
                 Rectangle::new().background(background).paint(area, context);
             }
-            let offset = LogicalPoint::new(state.offset_x, 0.0);
+            let offset = LogicalPoint::new(offset_x, 0.0);
             let request = TextRequest::new(text).offset(offset).options(options);
-            let start_offset = state.cursor.min(state.anchor);
-            let end_offset = state.cursor.max(state.anchor);
+            let start_offset = cursor.min(anchor);
+            let end_offset = cursor.max(anchor);
             if start_offset != end_offset {
                 let start = context.text().cursor_rect(area, &request, start_offset, 1.0);
                 let end = context.text().cursor_rect(area, &request, end_offset, 1.0);
@@ -156,7 +156,7 @@ where
             if focused
                 && let Some(cursor) = context
                     .text()
-                    .cursor_rect(area, &request, state.cursor, 1.0)
+                    .cursor_rect(area, &request, cursor, 1.0)
                     .intersection(area)
             {
                 Rectangle::new().background(cursor_background).paint(cursor, context);
