@@ -15,12 +15,11 @@ blit::builder! {
     /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
     /// return `None` to let an event bubble.
     /// the edited text lives in [`TextInputState`]
+    /// only the text, selection, and caret are painted so callers draw any frame behind it
     pub struct TextInput<'a> {
         new(state: &'a mut TextInputState),
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
-        #[into]
-        background: Option<Color> = None,
         placeholder: &'a str = "",
         padding: Sides<i32> = Sides::all(0),
         color: Color = Color::Reset,
@@ -42,7 +41,6 @@ where
             state,
             multiline,
             keymap,
-            background,
             placeholder,
             padding,
             color,
@@ -88,11 +86,6 @@ where
             let scratch = cx.scratch();
             let renderer = &mut cx.context_mut().as_mut().renderer;
             let area = area.inset(padding);
-            if let Some(background) = background {
-                renderer
-                    .cells(area)
-                    .clear(Cell::default().style(CellStyle::new().background(background)));
-            }
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {

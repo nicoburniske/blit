@@ -917,21 +917,20 @@ impl Widget<TuiContext> for &mut TextPage {
                 let mut preview = ui.layout(flex::column().gap(1)).pad(1);
                 {
                     let mut input_preview = preview.child().item(flex::item().width(Sizing::grow()).height(3));
-                    input_preview.insert(panel(colors::SURFACE, " input "));
+                    input_preview.insert(panel(colors::TRACK, " input "));
                     input_preview.build(
                         TextInput::new(input_state)
                             .placeholder("type here")
                             .padding(Sides::all(1))
                             .color(colors::TEXT)
                             .placeholder_color(colors::TEXT_DIM)
-                            .background(colors::TRACK)
                             .selection_background(colors::SELECTED)
                             .cursor_background(colors::ACCENT_DARK),
                     );
                 }
                 {
                     let mut area_preview = preview.child().item(flex::item().width(Sizing::grow()).height(6));
-                    area_preview.insert(panel(colors::SURFACE, " text area "));
+                    area_preview.insert(panel(colors::TRACK, " text area "));
                     area_preview.build(
                         TextInput::new(area_state)
                             .multiline(true)
@@ -939,7 +938,6 @@ impl Widget<TuiContext> for &mut TextPage {
                             .padding(Sides::all(1))
                             .color(colors::TEXT)
                             .placeholder_color(colors::TEXT_DIM)
-                            .background(colors::TRACK)
                             .selection_background(colors::SELECTED)
                             .cursor_background(colors::ACCENT_DARK),
                     );
