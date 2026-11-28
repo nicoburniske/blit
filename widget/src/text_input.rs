@@ -68,6 +68,8 @@ pub struct State<T> {
     pub anchor: usize,
     pub offset: Point<T>,
     pub preferred_x: Option<T>,
+    /// keeps a cursor at a soft wrap on the line it ends until the next edit
+    pub upstream: bool,
     pub max_undos: usize,
     value: String,
     undos: VecDeque<Change>,
@@ -88,6 +90,7 @@ impl<T: Scalar> State<T> {
             anchor: 0,
             offset: Point::ZERO,
             preferred_x: None,
+            upstream: false,
             max_undos: DEFAULT_MAX_UNDOS,
             value: String::new(),
             undos: VecDeque::new(),
@@ -162,7 +165,7 @@ pub fn drive<C: Context, R: Copy>(
     padding: Sides<C::Scalar>,
     text_run: impl FnOnce(&mut C, &str) -> R,
     mut offset_at: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
-    mut caret_rect: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, usize) -> Option<Rect<C::Scalar>>,
+    mut caret_rect: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, usize, bool) -> Rect<C::Scalar>,
 ) -> (Response, R) {
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
@@ -181,7 +184,8 @@ pub fn drive<C: Context, R: Copy>(
         Input::Text(text) => text.as_str(),
         _ => "",
     };
-    let before = (state.cursor, state.anchor);
+    // line moves start from the caret as drawn before the edit clears upstream
+    let (before, upstream) = ((state.cursor, state.anchor), state.upstream);
     let mut response = state.update(if focused { editing } else { None }, input_text, multiline, ui.time());
     response.focused = focused;
     let run = text_run(ui.context_mut(), &state.value);
@@ -195,22 +199,24 @@ pub fn drive<C: Context, R: Copy>(
                 | Edit::MoveToLineStart { extend }
                 | Edit::MoveToLineEnd { extend }),
             ) = editing
-            && let Some(caret) = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor)
         {
+            let caret = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor, upstream);
             let left = area.x - state.offset.x - one;
             let below = caret.y + caret.height.max(one);
             let offset = match edit {
                 Edit::MoveToLineStart { .. } => {
                     offset_at(ui.context_mut(), run, area, state.offset, Point::new(left, caret.y))
                 }
-                // a line ends one grapheme before the next line starts
+                // a soft wrap ends a line at the next line's start, a hard break or trimmed space a grapheme before it
                 Edit::MoveToLineEnd { .. } => {
                     let next = offset_at(ui.context_mut(), run, area, state.offset, Point::new(left, below));
-                    if caret_rect(ui.context_mut(), run, area, state.offset, next).is_some_and(|next| next.y != caret.y)
-                    {
-                        previous_boundary(&state.value, next)
-                    } else {
+                    if caret_rect(ui.context_mut(), run, area, state.offset, next, false).y == caret.y {
                         state.value.len()
+                    } else if caret_rect(ui.context_mut(), run, area, state.offset, next, true).y == caret.y {
+                        state.upstream = true;
+                        next
+                    } else {
+                        previous_boundary(&state.value, next)
                     }
                 }
                 _ => {
@@ -224,9 +230,7 @@ pub fn drive<C: Context, R: Copy>(
                         state.offset,
                         Point::new(target_x, target_y),
                     );
-                    if caret_rect(ui.context_mut(), run, area, state.offset, offset)
-                        .is_some_and(|next| next.y == caret.y)
-                    {
+                    if caret_rect(ui.context_mut(), run, area, state.offset, offset, false).y == caret.y {
                         if up { 0 } else { state.value.len() }
                     } else {
                         offset
@@ -258,12 +262,11 @@ pub fn drive<C: Context, R: Copy>(
             let offset = offset_at(ui.context_mut(), run, area, state.offset, position);
             state.move_to(offset, extend);
             state.preferred_x = None;
+            state.upstream = false;
         }
         let moved = (state.cursor, state.anchor) != before;
-        if focused
-            && (response.changed || moved)
-            && let Some(caret) = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor)
-        {
+        if focused && (response.changed || moved) {
+            let caret = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor, state.upstream);
             if multiline {
                 if caret.y < area.y {
                     state.offset.y = (state.offset.y - area.y + caret.y).max(C::Scalar::ZERO);
@@ -280,11 +283,9 @@ pub fn drive<C: Context, R: Copy>(
             }
         }
         // the end caret bounds scrolling so shrinking text or a growing area never leaves empty space
-        let end = caret_rect(ui.context_mut(), run, area, state.offset, state.value.len());
+        let end = caret_rect(ui.context_mut(), run, area, state.offset, state.value.len(), false);
         if multiline {
-            let max_offset_y = end.map_or(C::Scalar::ZERO, |end| {
-                (end.y + end.height + state.offset.y - area.y - area.height).max(C::Scalar::ZERO)
-            });
+            let max_offset_y = (end.y + end.height + state.offset.y - area.y - area.height).max(C::Scalar::ZERO);
             if max_offset_y > C::Scalar::ZERO {
                 let scroll = ui.interact(interact::scroll().axis(Axis::Vertical));
                 if scroll.delta.y != 0.0 {
@@ -293,9 +294,7 @@ pub fn drive<C: Context, R: Copy>(
             }
             state.offset.y = state.offset.y.clamp(C::Scalar::ZERO, max_offset_y);
         } else {
-            let max_offset_x = end.map_or(C::Scalar::ZERO, |end| {
-                (end.x + end.width.max(one) + state.offset.x - area.x - area.width).max(C::Scalar::ZERO)
-            });
+            let max_offset_x = (end.x + end.width.max(one) + state.offset.x - area.x - area.width).max(C::Scalar::ZERO);
             state.offset.x = state.offset.x.clamp(C::Scalar::ZERO, max_offset_x);
         }
     } else if focused && (response.changed || (state.cursor, state.anchor) != before) {
@@ -314,6 +313,7 @@ impl<T: Scalar> State<T> {
         if edit.is_some_and(|edit| !matches!(edit, Edit::MoveUp { .. } | Edit::MoveDown { .. })) {
             self.preferred_x = None;
         }
+        self.upstream &= edit.is_none();
         let mut response = Response::default();
         match edit {
             Some(Edit::Insert) => response.changed = self.insert_text(text, multiline, now),

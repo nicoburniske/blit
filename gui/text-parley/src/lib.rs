@@ -13,9 +13,9 @@ use blit_gui::text::{
 use blit_util::cache::{DeferredCache, Equivalent, Scale};
 pub use parley;
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontVariation,
-    FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext, PositionedLayoutItem,
-    StyleProperty, WordBreak, setting::Tag,
+    Alignment, AlignmentOptions, BreakReason, FontContext, FontFamily, FontFamilyName, FontFeature, FontFeatures,
+    FontVariation, FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext,
+    PositionedLayoutItem, StyleProperty, WordBreak, setting::Tag,
 };
 use swash::{
     FontRef,
@@ -226,6 +226,43 @@ impl TextSystem for Backend {
         best.map_or(line.text_range().start, |(_, byte)| byte)
     }
 
+    fn caret_rect(&mut self, area: LogicalRect, request: &TextRequest, offset: usize, upstream: bool) -> LogicalRect {
+        let area_width = area.width.max(0.0);
+        let area_height = area.height.max(0.0);
+        let max_width = (request.options.wrap != TextWrap::None).then_some(area_width);
+        let origin = LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0);
+        let Some(layout) = self.prepare_layout(request.text, request.options.wrap, max_width) else {
+            return origin;
+        };
+        let (visible, total_height) = visible_layout(layout, request.options, area_height);
+        let align_y = align_offset_y(request.options.vertical_align, area_height, total_height);
+        let soft_end = |line: &parley::Line<'_, usize>| {
+            let range = line.text_range();
+            range.start < offset && range.end == offset && line.break_reason() != BreakReason::Explicit
+        };
+        let Some(line) = upstream
+            .then(|| layout.lines().take(visible).find(soft_end))
+            .flatten()
+            .or_else(|| {
+                layout
+                    .lines()
+                    .take(visible)
+                    .rfind(|line| offset >= line.text_range().start)
+            })
+        else {
+            return origin;
+        };
+        let metrics = line.metrics();
+        let line_width = metrics.advance - metrics.hanging_advance;
+        let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
+        LogicalRect::new(
+            area.x + caret_x(&line, offset) + align_x - request.offset.x,
+            area.y + metrics.block_min_coord + align_y - request.offset.y,
+            0.0,
+            metrics.block_max_coord - metrics.block_min_coord,
+        )
+    }
+
     fn range_rects<'a>(
         &mut self,
         area: LogicalRect,
@@ -237,70 +274,10 @@ impl TextSystem for Backend {
         let area_height = area.height.max(0.0);
         let max_width = (request.options.wrap != TextWrap::None).then_some(area_width);
         let Some(layout) = self.prepare_layout(request.text, request.options.wrap, max_width) else {
-            let mut rects = scratch.alloc(usize::from(range.start == range.end));
-            if range.start == range.end {
-                rects.push(LogicalRect::new(
-                    area.x - request.offset.x,
-                    area.y - request.offset.y,
-                    0.0,
-                    0.0,
-                ));
-            }
-            return rects;
+            return scratch.alloc(0);
         };
         let (visible, total_height) = visible_layout(layout, request.options, area_height);
         let align_y = align_offset_y(request.options.vertical_align, area_height, total_height);
-        let caret_x = |line: &parley::Line<'_, usize>, byte_offset: usize| {
-            let mut best: Option<(usize, bool, f32)> = None;
-            let mut x = line.metrics().offset;
-            for run in line.runs() {
-                for cluster in run.visual_clusters() {
-                    let cluster_range = cluster.text_range();
-                    let advance = cluster.advance();
-                    let (start, end) = if cluster.is_rtl() {
-                        (x + advance, x)
-                    } else {
-                        (x, x + advance)
-                    };
-                    for (byte, caret_x, is_end) in [(cluster_range.start, start, false), (cluster_range.end, end, true)]
-                    {
-                        let key = (byte.abs_diff(byte_offset), is_end);
-                        if best.is_none_or(|(best_diff, best_end, _)| key < (best_diff, best_end)) {
-                            best = Some((key.0, key.1, caret_x));
-                        }
-                    }
-                    x += advance;
-                }
-            }
-            best.map_or(0.0, |(_, _, caret_x)| caret_x)
-        };
-        if range.start == range.end {
-            let mut rects = scratch.alloc(1);
-            let byte_offset = range.start;
-            let Some(line) = layout
-                .lines()
-                .take(visible)
-                .rfind(|line| byte_offset >= line.text_range().start)
-            else {
-                rects.push(LogicalRect::new(
-                    area.x - request.offset.x,
-                    area.y - request.offset.y,
-                    0.0,
-                    0.0,
-                ));
-                return rects;
-            };
-            let metrics = line.metrics();
-            let line_width = metrics.advance - metrics.hanging_advance;
-            let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
-            rects.push(LogicalRect::new(
-                area.x + caret_x(&line, byte_offset) + align_x - request.offset.x,
-                area.y + metrics.block_min_coord + align_y - request.offset.y,
-                0.0,
-                metrics.block_max_coord - metrics.block_min_coord,
-            ));
-            return rects;
-        }
         let mut rects = scratch.alloc(visible);
         for line in layout.lines().take(visible) {
             let line_range = line.text_range();
@@ -973,6 +950,31 @@ impl<K, V> Scale<K, V> for UnitWeight {
     }
 }
 
+/// the caret x nearest `byte_offset` on `line`, preferring a cluster start over an end
+fn caret_x(line: &parley::Line<'_, usize>, byte_offset: usize) -> f32 {
+    let mut best: Option<(usize, bool, f32)> = None;
+    let mut x = line.metrics().offset;
+    for run in line.runs() {
+        for cluster in run.visual_clusters() {
+            let cluster_range = cluster.text_range();
+            let advance = cluster.advance();
+            let (start, end) = if cluster.is_rtl() {
+                (x + advance, x)
+            } else {
+                (x, x + advance)
+            };
+            for (byte, caret_x, is_end) in [(cluster_range.start, start, false), (cluster_range.end, end, true)] {
+                let key = (byte.abs_diff(byte_offset), is_end);
+                if best.is_none_or(|(best_diff, best_end, _)| key < (best_diff, best_end)) {
+                    best = Some((key.0, key.1, caret_x));
+                }
+            }
+            x += advance;
+        }
+    }
+    best.map_or(0.0, |(_, _, caret_x)| caret_x)
+}
+
 fn visible_layout(layout: &Layout<usize>, options: TextOptions, max_height: f32) -> (usize, f32) {
     let limit = options.max_lines.map_or(usize::MAX, usize::from);
     let clip_height = (options.overflow == TextOverflow::Ellipsis).then_some(max_height);
@@ -1151,25 +1153,25 @@ mod tests {
         let mut paint_area = LogicalRect::new(10.0, 20.0, 120.0, 48.0);
         let mut paint = TextRequest::new(text);
         let scratch = ScratchBuffer::default();
-        let start = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
+        let start = backend.caret_rect(paint_area, &paint, 0, false);
         assert_eq!(start.width, 0.0);
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(1000.0, 20.0)),
             "hello world".len()
         );
         paint.offset = LogicalPoint::new(4.0, 2.0);
-        let scrolled = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
+        let scrolled = backend.caret_rect(paint_area, &paint, 0, false);
         assert_eq!(scrolled.x, start.x - 4.0);
         assert_eq!(scrolled.y, start.y - 2.0);
         paint_area.width += 0.5;
         paint_area.height += 0.25;
         paint.options.horizontal_align = HorizontalAlign::Center;
         paint.options.vertical_align = VerticalAlign::Bottom;
-        let placed = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
+        let placed = backend.caret_rect(paint_area, &paint, 0, false);
         assert!((placed.x - (start.x - 4.0 + (paint_area.width - unwrapped.width) / 2.0)).abs() < 0.001);
         assert!((placed.y - (start.y - 2.0 + paint_area.height - unwrapped.height)).abs() < 0.001);
         let len = "hello world".len();
-        let end = backend.range_rects(paint_area, &paint, len..len, &scratch)[0];
+        let end = backend.caret_rect(paint_area, &paint, len, false);
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(end.x, end.y)),
             len
@@ -1179,15 +1181,26 @@ mod tests {
         let multiline = backend.text_run("ab\ncd", TextStyle::default());
         let multiline_area = LogicalRect::new(0.0, 0.0, 200.0, 100.0);
         let multiline_req = TextRequest::new(multiline);
-        let line0 = backend.range_rects(multiline_area, &multiline_req, 0..0, &scratch)[0];
-        let line1 = backend.range_rects(multiline_area, &multiline_req, 3..3, &scratch)[0];
+        let line0 = backend.caret_rect(multiline_area, &multiline_req, 0, false);
+        let line1 = backend.caret_rect(multiline_area, &multiline_req, 3, false);
         assert_eq!(line1.x, 0.0);
         assert!(line1.y > line0.y);
         let trailing = backend.text_run("ab\n", TextStyle::default());
         let trailing_req = TextRequest::new(trailing);
-        let after_nl = backend.range_rects(multiline_area, &trailing_req, 3..3, &scratch)[0];
+        let after_nl = backend.caret_rect(multiline_area, &trailing_req, 3, false);
         assert_eq!(after_nl.x, 0.0);
         assert!(after_nl.y > line0.y);
+        assert_eq!(backend.caret_rect(multiline_area, &multiline_req, 3, true), line1);
+
+        // an upstream caret at a soft wrap stays at the end of the line it ends
+        let wrap_area = LogicalRect::new(0.0, 0.0, unwrapped.width / 2.0, 100.0);
+        let wrap_req = TextRequest::new(text).options(wrapped_options);
+        let next = backend.offset_at_position(wrap_area, &wrap_req, LogicalPoint::new(0.0, wrapped.height - 1.0));
+        let downstream = backend.caret_rect(wrap_area, &wrap_req, next, false);
+        let upstream = backend.caret_rect(wrap_area, &wrap_req, next, true);
+        assert_eq!(downstream.x, 0.0);
+        assert_eq!(upstream.y, backend.caret_rect(wrap_area, &wrap_req, 0, false).y);
+        assert!(upstream.x > 0.0 && upstream.y < downstream.y);
 
         // measure at constraint width then resolve at narrower measured width keeps resolved layout
         let wrapped_run = backend.text_run("hello world again", TextStyle::default());

@@ -284,6 +284,42 @@ impl TuiRenderer {
         }
     }
 
+    /// returns the one cell caret at `offset`
+    /// `upstream` keeps an offset at a soft wrap on the line it ends
+    pub fn text_caret_rect(
+        &mut self,
+        area: PhysicalRect,
+        request: &TextRequest,
+        offset: usize,
+        upstream: bool,
+    ) -> PhysicalRect {
+        let layout_index = self.layout_text(&TextLayoutRequest {
+            text: request.text,
+            wrap: request.options.wrap,
+            max_width: Some(area.width),
+            max_lines: request.options.max_lines,
+        });
+        let layout = self.text_layouts.get_index(layout_index);
+        let byte = offset as u32;
+        let line_index = layout
+            .lines
+            .iter()
+            .position(|line| upstream && line.byte_start < byte && line.byte_end == byte)
+            .or_else(|| layout.lines.iter().rposition(|line| byte >= line.byte_start))
+            .unwrap_or(0);
+        let mut column = column_at(layout, line_index, offset);
+        if request.options.wrap != TextWrap::None {
+            // a caret past a full row sits on its last cell like a terminal's pending wrap
+            column = column.min((area.width - 1).max(0));
+        }
+        PhysicalRect::new(
+            area.x + column - request.offset_x,
+            area.y + line_index as i32 - request.offset_y,
+            1,
+            1,
+        )
+    }
+
     pub fn text_range_rects<'a>(
         &mut self,
         area: PhysicalRect,
@@ -298,34 +334,6 @@ impl TuiRenderer {
             max_lines: request.options.max_lines,
         });
         let layout = self.text_layouts.get_index(layout_index);
-        let column_at = |line_index: usize, byte_offset: usize| {
-            let line = layout.lines[line_index];
-            let g_end = layout
-                .lines
-                .get(line_index + 1)
-                .map_or(layout.graphemes.len(), |next| next.start);
-            layout.graphemes[line.start..g_end]
-                .iter()
-                .take_while(|g| (g.start as usize) < byte_offset)
-                .map(|g| i32::from(g.width))
-                .sum::<i32>()
-        };
-        if range.start == range.end {
-            let mut rects = scratch.alloc(1);
-            let byte = range.start as u32;
-            let best = layout
-                .lines
-                .iter()
-                .rposition(|line| byte >= line.byte_start)
-                .unwrap_or(0);
-            rects.push(PhysicalRect::new(
-                area.x + column_at(best, range.start) - request.offset_x,
-                area.y + best as i32 - request.offset_y,
-                1,
-                1,
-            ));
-            return rects;
-        }
         let capacity = layout.lines.len().min(area.height.max(0) as usize);
         let mut rects = scratch.alloc(capacity);
         for (line_index, line) in layout.lines.iter().enumerate() {
@@ -337,8 +345,8 @@ impl TuiRenderer {
             if end <= range.start || start >= range.end {
                 continue;
             }
-            let x0 = column_at(line_index, range.start.max(start));
-            let x1 = column_at(line_index, range.end.min(end));
+            let x0 = column_at(layout, line_index, range.start.max(start));
+            let x1 = column_at(layout, line_index, range.end.min(end));
             if x1 > x0 {
                 rects.push(PhysicalRect::new(area.x + x0 - request.offset_x, y, x1 - x0, 1));
             }
@@ -621,6 +629,19 @@ struct TextLayout {
     graphemes: Box<[LayoutGrapheme]>,
     width: usize,
     truncated: bool,
+}
+
+/// the column of `byte_offset` within a laid out line
+fn column_at(layout: &TextLayout, line_index: usize, byte_offset: usize) -> i32 {
+    let end = layout
+        .lines
+        .get(line_index + 1)
+        .map_or(layout.graphemes.len(), |next| next.start);
+    layout.graphemes[layout.lines[line_index].start..end]
+        .iter()
+        .take_while(|grapheme| (grapheme.start as usize) < byte_offset)
+        .map(|grapheme| i32::from(grapheme.width))
+        .sum()
 }
 
 impl TuiRenderer {

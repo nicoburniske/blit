@@ -56,7 +56,6 @@ where
         } else {
             TextOptions::new().max_lines(1)
         };
-        let scratch = ui.scratch();
         let (response, text) = blit_widget::text_input::drive(
             &mut ui,
             state,
@@ -73,18 +72,14 @@ where
                 };
                 cx.as_mut().renderer.text_offset_at_position(area, &request, position)
             },
-            |cx, run, area, offset, cursor| {
+            |cx, run, area, offset, cursor, upstream| {
                 let request = TextRequest {
                     text: run,
                     offset_x: offset.x,
                     offset_y: offset.y,
                     options,
                 };
-                cx.as_mut()
-                    .renderer
-                    .text_range_rects(area, &request, cursor..cursor, scratch)
-                    .first()
-                    .copied()
+                cx.as_mut().renderer.text_caret_rect(area, &request, cursor, upstream)
             },
         );
         let display = if state.value().is_empty() && !placeholder.is_empty() {
@@ -92,7 +87,7 @@ where
         } else {
             text
         };
-        let (cursor, anchor, offset) = (state.cursor, state.anchor, state.offset);
+        let (cursor, anchor, upstream, offset) = (state.cursor, state.anchor, state.upstream, state.offset);
         ui.measure(move |cx, constraints| {
             let max_width = (multiline && constraints.max.width != i32::MAX)
                 .then_some((constraints.max.width - padding.size().width).max(0));
@@ -131,10 +126,9 @@ where
                 }
             }
             if response.focused
-                && let Some(&caret) = renderer
-                    .text_range_rects(area, &request, cursor..cursor, scratch)
-                    .first()
-                && let Some(caret) = caret.intersection(area)
+                && let Some(caret) = renderer
+                    .text_caret_rect(area, &request, cursor, upstream)
+                    .intersection(area)
             {
                 renderer
                     .cells(caret)

@@ -34,8 +34,11 @@ pub trait TextSystem: 'static {
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize;
 
+    /// returns the zero-width caret rectangle at `offset`
+    /// `upstream` keeps an offset at a soft wrap on the line it ends
+    fn caret_rect(&mut self, area: LogicalRect, request: &TextRequest, offset: usize, upstream: bool) -> LogicalRect;
+
     /// returns visual rectangles for `range` in `scratch`
-    /// an empty range `offset..offset` returns a zero-width caret rectangle
     fn range_rects<'a>(
         &mut self,
         area: LogicalRect,

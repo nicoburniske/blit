@@ -84,6 +84,14 @@ fn line_moves_follow_visual_lines() {
     state.cursor = 9;
     state.anchor = 9;
     assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::End))), 11);
+    // a word wider than the line breaks where the next line starts so end keeps to the upper line
+    state.set_value("abcdefgh ij");
+    state.cursor = 2;
+    state.anchor = 2;
+    next(&mut state, Input::None);
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::End))), 6);
+    assert!(state.upstream);
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::Home))), 0);
 }
 
 #[test]
