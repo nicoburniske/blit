@@ -3,7 +3,7 @@ use std::{
     ops::{BitOr, BitOrAssign},
 };
 
-use blit::{Paint, Widget, state};
+use blit::{Paint, PhysicalPoint, Widget, state};
 
 use crate::{Context, color::Color};
 
@@ -68,8 +68,7 @@ blit::builder! {
         new(text: TextRun),
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
-        offset_x: i32 = 0,
-        offset_y: i32 = 0,
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
         options: TextOptions = TextOptions::new(),
     }
 }
@@ -101,12 +100,7 @@ where
 impl FrameText {
     /// placement used for text queries
     pub fn request(&self) -> TextRequest {
-        TextRequest {
-            text: self.text,
-            offset_x: self.offset_x,
-            offset_y: self.offset_y,
-            options: self.options,
-        }
+        TextRequest::new(self.text).offset(self.offset).options(self.options)
     }
 }
 
@@ -151,13 +145,14 @@ impl<'a> From<fmt::Arguments<'a>> for TextSource<'a> {
     }
 }
 
-/// placed text for queries such as cursor and hit testing
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TextRequest {
-    pub text: TextRun,
-    pub offset_x: i32,
-    pub offset_y: i32,
-    pub options: TextOptions,
+blit::builder! {
+    /// placed text for text queries such as cursor and hit testing
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct TextRequest {
+        new(text: TextRun),
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
+        options: TextOptions = TextOptions::new(),
+    }
 }
 
 /// unplaced text for measuring

@@ -274,7 +274,7 @@ impl TuiRenderer {
         let area_height = area_bottom as isize - area_top as isize;
         let line_count = layout.lines.len() as isize;
         let start_y = match request.options.vertical_align {
-            VerticalAlign::Top => area_top as isize - request.offset_y as isize,
+            VerticalAlign::Top => area_top as isize - request.offset.y as isize,
             VerticalAlign::Center => area_top as isize + (area_height - line_count).div_euclid(2),
             VerticalAlign::Bottom => area_bottom as isize - line_count,
         };
@@ -299,7 +299,7 @@ impl TuiRenderer {
                 line_width += 1;
             }
             let start_x = match request.options.horizontal_align {
-                HorizontalAlign::Left => area_left as isize - request.offset_x as isize,
+                HorizontalAlign::Left => area_left as isize - request.offset.x as isize,
                 HorizontalAlign::Center => area_left as isize + (area_width - line_width as isize).div_euclid(2),
                 HorizontalAlign::Right => area_right as isize - line_width as isize,
             };

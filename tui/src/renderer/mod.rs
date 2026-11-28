@@ -257,13 +257,13 @@ impl TuiRenderer {
         });
         let layout = self.text_layouts.get_index(layout_index);
         let line_index =
-            (position.y - area.y + request.offset_y).clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
+            (position.y - area.y + request.offset.y).clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
         let line = layout.lines[line_index];
         let line_end = layout
             .lines
             .get(line_index + 1)
             .map_or(layout.graphemes.len(), |next| next.start);
-        let target = (position.x as isize - area.x as isize + request.offset_x as isize).max(0) as usize;
+        let target = (position.x as isize - area.x as isize + request.offset.x as isize).max(0) as usize;
         let mut column = 0;
         for grapheme in &layout.graphemes[line.start..line_end] {
             let next = column + usize::from(grapheme.width).max(1);
@@ -313,8 +313,8 @@ impl TuiRenderer {
             column = column.min((area.width - 1).max(0));
         }
         PhysicalRect::new(
-            area.x + column - request.offset_x,
-            area.y + line_index as i32 - request.offset_y,
+            area.x + column - request.offset.x,
+            area.y + line_index as i32 - request.offset.y,
             1,
             1,
         )
@@ -337,7 +337,7 @@ impl TuiRenderer {
         let capacity = layout.lines.len().min(area.height.max(0) as usize);
         let mut rects = scratch.alloc(capacity);
         for (line_index, line) in layout.lines.iter().enumerate() {
-            let y = area.y + line_index as i32 - request.offset_y;
+            let y = area.y + line_index as i32 - request.offset.y;
             if y < area.y || y >= area.y + area.height {
                 continue;
             }
@@ -348,7 +348,7 @@ impl TuiRenderer {
             let x0 = column_at(layout, line_index, range.start.max(start));
             let x1 = column_at(layout, line_index, range.end.min(end));
             if x1 > x0 {
-                rects.push(PhysicalRect::new(area.x + x0 - request.offset_x, y, x1 - x0, 1));
+                rects.push(PhysicalRect::new(area.x + x0 - request.offset.x, y, x1 - x0, 1));
             }
         }
         rects

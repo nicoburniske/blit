@@ -64,21 +64,11 @@ where
             padding,
             |cx, text| cx.as_mut().renderer.text_run(text),
             |cx, run, area, offset, position| {
-                let request = TextRequest {
-                    text: run,
-                    offset_x: offset.x,
-                    offset_y: offset.y,
-                    options,
-                };
+                let request = TextRequest::new(run).offset(offset).options(options);
                 cx.as_mut().renderer.text_offset_at_position(area, &request, position)
             },
             |cx, run, area, offset, cursor, upstream| {
-                let request = TextRequest {
-                    text: run,
-                    offset_x: offset.x,
-                    offset_y: offset.y,
-                    options,
-                };
+                let request = TextRequest::new(run).offset(offset).options(options);
                 cx.as_mut().renderer.text_caret_rect(area, &request, cursor, upstream)
             },
         );
@@ -108,12 +98,7 @@ where
                     .cells(area)
                     .clear(Cell::default().style(CellStyle::new().background(background)));
             }
-            let request = TextRequest {
-                text,
-                offset_x: offset.x,
-                offset_y: offset.y,
-                options,
-            };
+            let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
                 let rects = renderer.text_range_rects(area, &request, start..end, scratch);
@@ -138,8 +123,7 @@ where
             let text = FrameText::new(display)
                 .color(color)
                 .attributes(attributes)
-                .offset_x(offset.x)
-                .offset_y(offset.y)
+                .offset(offset)
                 .options(options);
             cx.context_mut().paint(area, &text);
         });
