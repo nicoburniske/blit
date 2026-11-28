@@ -54,6 +54,7 @@ where
         } else {
             TextOptions::new().max_lines(1)
         };
+        let scratch = ui.scratch();
         let (response, focused) = blit_widget::text_input::drive(
             &mut ui,
             state,
@@ -69,8 +70,7 @@ where
             |cx, text, area, offset, cursor| {
                 let run = cx.text().text_run(text, style);
                 let request = TextRequest::new(run).offset(offset).options(options);
-                let mut rect = [LogicalRect::default()];
-                (cx.text().range_rects(area, &request, cursor..cursor, &mut rect) != 0).then_some(rect[0])
+                cx.text().range_rects(area, &request, cursor..cursor, scratch).first().copied()
             },
         );
         let text = ui.context_mut().text().text_run(value, style);
@@ -87,6 +87,7 @@ where
             constraints.constrain(size + padding.size())
         });
         ui.paint(move |cx, area| {
+            let scratch = cx.scratch();
             let context = cx.context_mut();
             let area = area.inset(padding);
             if background != Color::TRANSPARENT {
@@ -95,9 +96,8 @@ where
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let mut rects = [LogicalRect::default(); 64];
-                let count = context.text().range_rects(area, &request, start..end, &mut rects);
-                for rect in &rects[..count] {
+                let rects = context.text().range_rects(area, &request, start..end, scratch);
+                for rect in &*rects {
                     if let Some(selection) = rect.intersection(area) {
                         Rectangle::new()
                             .background(selection_background)
@@ -105,14 +105,11 @@ where
                     }
                 }
             }
-            if focused {
-                let mut rect = [LogicalRect::default()];
-                if context.text().range_rects(area, &request, cursor..cursor, &mut rect) != 0 {
-                    let caret = LogicalRect::new(rect[0].x, rect[0].y, 1.0, rect[0].height);
-                    if let Some(caret) = caret.intersection(area) {
-                        Rectangle::new().background(cursor_background).paint(caret, context);
-                    }
-                }
+            if focused
+                && let Some(&caret) = context.text().range_rects(area, &request, cursor..cursor, scratch).first()
+                && let Some(caret) = LogicalRect::new(caret.x, caret.y, 1.0, caret.height).intersection(area)
+            {
+                Rectangle::new().background(cursor_background).paint(caret, context);
             }
             let colors = context.store_mut().slice_from(&[color]);
             let text = FrameText::new(display, colors).offset(offset).options(options);

@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, Paint, PhysicalRect, Sides, Ui, Widget};
+use blit::{KeyboardEvent, Paint, Sides, Ui, Widget};
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap, multiline_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -57,6 +57,7 @@ where
         } else {
             TextOptions::new().max_lines(1)
         };
+        let scratch = ui.scratch();
         let (response, focused) = blit_widget::text_input::drive(
             &mut ui,
             state,
@@ -82,12 +83,11 @@ where
                     offset_y: offset.y,
                     options,
                 };
-                let mut rect = [PhysicalRect::default()];
-                (cx.as_mut()
+                cx.as_mut()
                     .renderer
-                    .text_range_rects(area, &request, cursor..cursor, &mut rect)
-                    != 0)
-                    .then_some(rect[0])
+                    .text_range_rects(area, &request, cursor..cursor, scratch)
+                    .first()
+                    .copied()
             },
         );
         let text = ui.context_mut().as_mut().renderer.text_run(value);
@@ -109,6 +109,7 @@ where
             constraints.constrain(size + padding.size())
         });
         ui.paint(move |cx, area| {
+            let scratch = cx.scratch();
             let renderer = &mut cx.context_mut().as_mut().renderer;
             let area = area.inset(padding);
             if let Some(background) = background {
@@ -124,9 +125,8 @@ where
             };
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let mut rects = [PhysicalRect::default(); 64];
-                let count = renderer.text_range_rects(area, &request, start..end, &mut rects);
-                for rect in &rects[..count] {
+                let rects = renderer.text_range_rects(area, &request, start..end, scratch);
+                for rect in &*rects {
                     if let Some(selection) = rect.intersection(area) {
                         renderer
                             .cells(selection)
@@ -134,15 +134,13 @@ where
                     }
                 }
             }
-            if focused {
-                let mut rect = [PhysicalRect::default()];
-                if renderer.text_range_rects(area, &request, cursor..cursor, &mut rect) != 0
-                    && let Some(caret) = rect[0].intersection(area)
-                {
-                    renderer
-                        .cells(caret)
-                        .clear(Cell::default().style(CellStyle::new().background(cursor_background)));
-                }
+            if focused
+                && let Some(&caret) = renderer.text_range_rects(area, &request, cursor..cursor, scratch).first()
+                && let Some(caret) = caret.intersection(area)
+            {
+                renderer
+                    .cells(caret)
+                    .clear(Cell::default().style(CellStyle::new().background(cursor_background)));
             }
             let color = if display != text { placeholder_color } else { color };
             let text = FrameText::new(display)

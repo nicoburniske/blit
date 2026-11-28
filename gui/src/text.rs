@@ -5,7 +5,9 @@ use core::{
     ops::Range,
 };
 
-use blit::{FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Widget, state};
+use blit::{
+    FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, Widget, state,
+};
 
 use crate::{
     Context,
@@ -32,15 +34,15 @@ pub trait TextSystem: 'static {
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize;
 
-    /// writes visual rectangles for `range` into `out` and returns the count written
-    /// an empty range `offset..offset` writes a zero-width caret rectangle
-    fn range_rects(
+    /// returns visual rectangles for `range` in `scratch`
+    /// an empty range `offset..offset` returns a zero-width caret rectangle
+    fn range_rects<'a>(
         &mut self,
         area: LogicalRect,
         request: &TextRequest,
         range: Range<usize>,
-        out: &mut [LogicalRect],
-    ) -> usize;
+        scratch: &'a ScratchBuffer,
+    ) -> Scratch<'a, LogicalRect>;
 
     /// appends positioned glyphs for painting
     /// returned glyph keys remain valid for rasterize until finish_frame

@@ -63,6 +63,7 @@ pub struct State<T> {
     undos: VecDeque<Change>,
     redos: Vec<Change>,
     last_edit: Option<LastEdit>,
+    last_len: usize,
 }
 
 impl<T: Scalar> Default for State<T> {
@@ -82,6 +83,7 @@ impl<T: Scalar> State<T> {
             undos: VecDeque::new(),
             redos: Vec::new(),
             last_edit: None,
+            last_len: 0,
         }
     }
 
@@ -187,14 +189,20 @@ pub fn drive<C: Context>(
             && let Some(Edit::MoveUp { extend } | Edit::MoveDown { extend }) = editing
             && let Some(caret) = caret_rect(ui.context_mut(), value, area, state.offset, state.cursor)
         {
+            let up = matches!(editing, Some(Edit::MoveUp { .. }));
             let target_x = *state.preferred_x.get_or_insert(caret.x + state.offset.x) - state.offset.x;
-            let step = caret.height.max(C::Scalar::from_f32(1.0));
-            let target_y = if matches!(editing, Some(Edit::MoveUp { .. })) {
-                caret.y - C::Scalar::from_f32(step.to_f32() * 0.5)
+            let one = C::Scalar::from_f32(1.0);
+            let target_y = if up {
+                caret.y - one
             } else {
-                caret.y + C::Scalar::from_f32(step.to_f32() * 1.5)
+                caret.y + caret.height.max(one)
             };
-            let offset = offset_at(ui.context_mut(), value, area, state.offset, Point::new(target_x, target_y));
+            let mut offset = offset_at(ui.context_mut(), value, area, state.offset, Point::new(target_x, target_y));
+            if let Some(next_caret) = caret_rect(ui.context_mut(), value, area, state.offset, offset)
+                && next_caret.y == caret.y
+            {
+                offset = if up { 0 } else { value.len() };
+            }
             state.move_to(value, offset, extend);
         }
         let pointer = if drag.active || drag.released {
@@ -258,6 +266,9 @@ impl<T: Scalar> State<T> {
         self.cursor = boundary(value, self.cursor);
         self.anchor = boundary(value, self.anchor);
         self.offset = Point::new(self.offset.x.max(T::ZERO), self.offset.y.max(T::ZERO));
+        if (!self.undos.is_empty() || !self.redos.is_empty()) && value.len() != self.last_len {
+            self.clear_history();
+        }
         if edit.is_some_and(|edit| !matches!(edit, Edit::MoveUp { .. } | Edit::MoveDown { .. })) {
             self.preferred_x = None;
         }
@@ -275,6 +286,7 @@ impl<T: Scalar> State<T> {
             Some(Edit::SelectAll) => {
                 self.anchor = 0;
                 self.cursor = value.len();
+                self.last_edit = None;
             }
             Some(Edit::DeleteBackward) => response.changed = self.delete(value, EditKind::DeleteBackward, now),
             Some(Edit::DeleteForward) => response.changed = self.delete(value, EditKind::DeleteForward, now),
@@ -333,6 +345,9 @@ impl<T: Scalar> State<T> {
             Some(Edit::Submit) => response.submitted = true,
             _ => {}
         }
+        if response.changed {
+            self.last_len = value.len();
+        }
         response
     }
 
@@ -341,6 +356,7 @@ impl<T: Scalar> State<T> {
         if !extend {
             self.anchor = self.cursor;
         }
+        self.last_edit = None;
     }
 }
 
@@ -636,6 +652,11 @@ mod tests {
         let mut secret = String::new();
         disabled.update(&mut secret, Some(Edit::Insert), "a", false, Duration::ZERO);
         assert!(!disabled.update(&mut secret, Some(Edit::Undo), "", false, Duration::ZERO).changed);
+
+        // external mutation invalidates stale history
+        value.replace_range(.., "external");
+        assert!(!state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(7)).changed);
+        assert_eq!(value, "external");
     }
 
     #[test]
@@ -662,5 +683,12 @@ mod tests {
             Duration::ZERO,
         );
         assert_eq!((state.anchor, state.cursor), (3, 5));
+
+        assert!(state.update(&mut value, Some(Edit::Undo), "", true, Duration::from_secs(2)).changed);
+        assert_eq!(value, "ab\n");
+        assert!(state.update(&mut value, Some(Edit::Undo), "", true, Duration::from_secs(2)).changed);
+        assert_eq!(value, "ab");
+        assert!(state.update(&mut value, Some(Edit::Redo), "", true, Duration::from_secs(2)).changed);
+        assert_eq!(value, "ab\n");
     }
 }

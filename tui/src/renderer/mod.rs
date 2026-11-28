@@ -14,7 +14,7 @@ macro_rules! uwrite {
 pub mod cell;
 mod present;
 
-use blit::{PhysicalPoint, PhysicalRect, PhysicalSize};
+use blit::{PhysicalPoint, PhysicalRect, PhysicalSize, Scratch, ScratchBuffer};
 use blit_util::cache::{DeferredCache, Equivalent, Scale};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -295,16 +295,13 @@ impl TuiRenderer {
         }
     }
 
-    pub fn text_range_rects(
+    pub fn text_range_rects<'a>(
         &mut self,
         area: PhysicalRect,
         request: &TextRequest,
         range: std::ops::Range<usize>,
-        out: &mut [PhysicalRect],
-    ) -> usize {
-        if out.is_empty() {
-            return 0;
-        }
+        scratch: &'a ScratchBuffer,
+    ) -> Scratch<'a, PhysicalRect> {
         let layout_index = self.layout_text(&TextLayoutRequest {
             text: request.text,
             wrap: request.options.wrap,
@@ -313,11 +310,11 @@ impl TuiRenderer {
         });
         let layout = self.text_layouts.get_index(layout_index);
         if layout.lines.is_empty() {
+            let mut rects = scratch.alloc(usize::from(range.start == range.end));
             if range.start == range.end {
-                out[0] = PhysicalRect::new(area.x - request.offset_x, area.y - request.offset_y, 1, 1);
-                return 1;
+                rects.push(PhysicalRect::new(area.x - request.offset_x, area.y - request.offset_y, 1, 1));
             }
-            return 0;
+            return rects;
         }
         let column_at = |line_index: usize, byte_offset: usize| {
             let line = layout.lines[line_index];
@@ -332,27 +329,23 @@ impl TuiRenderer {
                 .sum::<i32>()
         };
         if range.start == range.end {
+            let mut rects = scratch.alloc(1);
             let byte = range.start as u32;
             let best = layout
                 .lines
                 .iter()
-                .position(|line| byte >= line.byte_start && byte <= line.byte_end)
-                .unwrap_or_else(|| {
-                    layout
-                        .lines
-                        .iter()
-                        .rposition(|line| byte > line.byte_end)
-                        .unwrap_or(0)
-                });
-            out[0] = PhysicalRect::new(
+                .rposition(|line| byte >= line.byte_start)
+                .unwrap_or(0);
+            rects.push(PhysicalRect::new(
                 area.x + column_at(best, range.start) - request.offset_x,
                 area.y + best as i32 - request.offset_y,
                 1,
                 1,
-            );
-            return 1;
+            ));
+            return rects;
         }
-        let mut count = 0;
+        let capacity = layout.lines.len().min(area.height.max(0) as usize);
+        let mut rects = scratch.alloc(capacity);
         for (line_index, line) in layout.lines.iter().enumerate() {
             let y = area.y + line_index as i32 - request.offset_y;
             if y < area.y || y >= area.y + area.height {
@@ -365,14 +358,10 @@ impl TuiRenderer {
             let x0 = column_at(line_index, range.start.max(start));
             let x1 = column_at(line_index, range.end.min(end));
             if x1 > x0 {
-                out[count] = PhysicalRect::new(area.x + x0 - request.offset_x, y, x1 - x0, 1);
-                count += 1;
-                if count == out.len() {
-                    break;
-                }
+                rects.push(PhysicalRect::new(area.x + x0 - request.offset_x, y, x1 - x0, 1));
             }
         }
-        count
+        rects
     }
 }
 

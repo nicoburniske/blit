@@ -4,7 +4,7 @@ use std::{
     ops::Range,
 };
 
-use blit::{LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint};
+use blit::{LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
 use blit_gui::text::{
     FontId, FontSettings, FontStyle, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, HorizontalAlign, OpticalSize,
     PositionedGlyph, Span, TextOptions, TextOverflow, TextRequest, TextRun, TextStyle, TextSystem, TextWrap,
@@ -238,25 +238,22 @@ impl TextSystem for Backend {
         best.map_or(line.text_range().start, |(_, byte)| byte)
     }
 
-    fn range_rects(
+    fn range_rects<'a>(
         &mut self,
         area: LogicalRect,
         request: &TextRequest,
         range: Range<usize>,
-        out: &mut [LogicalRect],
-    ) -> usize {
-        if out.is_empty() {
-            return 0;
-        }
+        scratch: &'a ScratchBuffer,
+    ) -> Scratch<'a, LogicalRect> {
         let area_width = area.width.max(0.0);
         let area_height = area.height.max(0.0);
         let max_width = (request.options.wrap != TextWrap::None).then_some(area_width);
         let Some(layout) = self.prepare_layout(request.text, request.options.wrap, max_width) else {
+            let mut rects = scratch.alloc(usize::from(range.start == range.end));
             if range.start == range.end {
-                out[0] = LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0);
-                return 1;
+                rects.push(LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0));
             }
-            return 0;
+            return rects;
         };
         let (visible, total_height) = visible_layout(layout, request.options, area_height);
         let align_y = align_offset_y(request.options.vertical_align, area_height, total_height);
@@ -285,6 +282,7 @@ impl TextSystem for Backend {
             best.map_or(0.0, |(_, _, caret_x)| caret_x)
         };
         if range.start == range.end {
+            let mut rects = scratch.alloc(1);
             let byte_offset = range.start;
             let Some(line) = layout.lines().take(visible).min_by_key(|line| {
                 let line_range = line.text_range();
@@ -294,21 +292,21 @@ impl TextSystem for Backend {
                     byte_offset.saturating_sub(line_range.end)
                 }
             }) else {
-                out[0] = LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0);
-                return 1;
+                rects.push(LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0));
+                return rects;
             };
             let metrics = line.metrics();
             let line_width = metrics.advance - metrics.hanging_advance;
             let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
-            out[0] = LogicalRect::new(
+            rects.push(LogicalRect::new(
                 area.x + caret_x(&line, byte_offset) + align_x - request.offset.x,
                 area.y + metrics.block_min_coord + align_y - request.offset.y,
                 0.0,
                 metrics.block_max_coord - metrics.block_min_coord,
-            );
-            return 1;
+            ));
+            return rects;
         }
-        let mut count = 0;
+        let mut rects = scratch.alloc(visible);
         for line in layout.lines().take(visible) {
             let line_range = line.text_range();
             if line_range.end <= range.start || line_range.start >= range.end {
@@ -327,14 +325,10 @@ impl TextSystem for Backend {
             let left = x0.min(x1);
             let width = (x1 - x0).abs();
             if width > 0.0 {
-                out[count] = LogicalRect::new(area.x + left + align_x - request.offset.x, y, width, height);
-                count += 1;
-                if count == out.len() {
-                    break;
-                }
+                rects.push(LogicalRect::new(area.x + left + align_x - request.offset.x, y, width, height));
             }
         }
-        count
+        rects
     }
 
     fn resolve(&mut self, area: LogicalRect, request: &TextRequest, scale: f32, glyphs: &mut Vec<PositionedGlyph>) {
@@ -1087,30 +1081,26 @@ mod tests {
 
         let mut paint_area = LogicalRect::new(10.0, 20.0, 120.0, 48.0);
         let mut paint = TextRequest::new(text);
-        let mut rect = [LogicalRect::default()];
-        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
-        let start = rect[0];
+        let scratch = ScratchBuffer::default();
+        let start = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
         assert_eq!(start.width, 0.0);
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(1000.0, 20.0)),
             "hello world".len()
         );
         paint.offset = LogicalPoint::new(4.0, 2.0);
-        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
-        let scrolled = rect[0];
+        let scrolled = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
         assert_eq!(scrolled.x, start.x - 4.0);
         assert_eq!(scrolled.y, start.y - 2.0);
         paint_area.width += 0.5;
         paint_area.height += 0.25;
         paint.options.horizontal_align = HorizontalAlign::Center;
         paint.options.vertical_align = VerticalAlign::Bottom;
-        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
-        let placed = rect[0];
+        let placed = backend.range_rects(paint_area, &paint, 0..0, &scratch)[0];
         assert!((placed.x - (start.x - 4.0 + (paint_area.width - unwrapped.width) / 2.0)).abs() < 0.001);
         assert!((placed.y - (start.y - 2.0 + paint_area.height - unwrapped.height)).abs() < 0.001);
         let len = "hello world".len();
-        assert_eq!(backend.range_rects(paint_area, &paint, len..len, &mut rect), 1);
-        let end = rect[0];
+        let end = backend.range_rects(paint_area, &paint, len..len, &scratch)[0];
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(end.x, end.y)),
             len
