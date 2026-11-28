@@ -13,8 +13,9 @@ blit::builder! {
     ///
     /// [`Self::keymap`] overrides [`default_keymap`] (or [`multiline_keymap`] when [`Self::multiline`] is set).
     /// return `None` to let an event bubble.
+    /// the edited text lives in [`TextInputState`]
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState, value: &'a mut String),
+        new(state: &'a mut TextInputState),
         multiline: bool = false,
         #[into]
         keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>> = None,
@@ -38,7 +39,6 @@ where
     fn build(self, mut ui: blit::Ui<'_, C>) -> Self::Response {
         let Self {
             state,
-            value,
             multiline,
             keymap,
             style,
@@ -55,26 +55,26 @@ where
             TextOptions::new().max_lines(1)
         };
         let scratch = ui.scratch();
-        let response = blit_widget::text_input::drive(
+        let (response, text) = blit_widget::text_input::drive(
             &mut ui,
             state,
-            value,
             multiline,
             keymap,
             padding,
-            |cx, text, area, offset, position| {
-                let run = cx.text().text_run(text, style);
+            |cx, text| cx.text().text_run(text, style),
+            |cx, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
                 cx.text().offset_at_position(area, &request, position)
             },
-            |cx, text, area, offset, cursor| {
-                let run = cx.text().text_run(text, style);
+            |cx, run, area, offset, cursor| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.text().range_rects(area, &request, cursor..cursor, scratch).first().copied()
+                cx.text()
+                    .range_rects(area, &request, cursor..cursor, scratch)
+                    .first()
+                    .copied()
             },
         );
-        let text = ui.context_mut().text().text_run(value, style);
-        let (display, color) = if value.is_empty() && !placeholder.is_empty() {
+        let (display, color) = if state.value().is_empty() && !placeholder.is_empty() {
             (ui.context_mut().text().text_run(placeholder, style), placeholder_color)
         } else {
             (text, style.color)
@@ -106,7 +106,10 @@ where
                 }
             }
             if response.focused
-                && let Some(&caret) = context.text().range_rects(area, &request, cursor..cursor, scratch).first()
+                && let Some(&caret) = context
+                    .text()
+                    .range_rects(area, &request, cursor..cursor, scratch)
+                    .first()
                 && let Some(caret) = LogicalRect::new(caret.x, caret.y, 1.0, caret.height).intersection(area)
             {
                 Rectangle::new().background(cursor_background).paint(caret, context);

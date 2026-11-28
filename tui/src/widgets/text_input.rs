@@ -14,8 +14,9 @@ blit::builder! {
     ///
     /// [`Self::keymap`] overrides [`default_keymap`] (or [`multiline_keymap`] when [`Self::multiline`] is set).
     /// return `None` to let an event bubble.
+    /// the edited text lives in [`TextInputState`]
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState, value: &'a mut String),
+        new(state: &'a mut TextInputState),
         multiline: bool = false,
         #[into]
         keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>> = None,
@@ -40,7 +41,6 @@ where
     fn build(self, mut ui: Ui<'_, C>) -> Self::Response {
         let Self {
             state,
-            value,
             multiline,
             keymap,
             background,
@@ -58,15 +58,14 @@ where
             TextOptions::new().max_lines(1)
         };
         let scratch = ui.scratch();
-        let response = blit_widget::text_input::drive(
+        let (response, text) = blit_widget::text_input::drive(
             &mut ui,
             state,
-            value,
             multiline,
             keymap,
             padding,
-            |cx, text, area, offset, position| {
-                let run = cx.as_mut().renderer.text_run(text);
+            |cx, text| cx.as_mut().renderer.text_run(text),
+            |cx, run, area, offset, position| {
                 let request = TextRequest {
                     text: run,
                     offset_x: offset.x,
@@ -75,8 +74,7 @@ where
                 };
                 cx.as_mut().renderer.text_offset_at_position(area, &request, position)
             },
-            |cx, text, area, offset, cursor| {
-                let run = cx.as_mut().renderer.text_run(text);
+            |cx, run, area, offset, cursor| {
                 let request = TextRequest {
                     text: run,
                     offset_x: offset.x,
@@ -90,8 +88,7 @@ where
                     .copied()
             },
         );
-        let text = ui.context_mut().as_mut().renderer.text_run(value);
-        let display = if value.is_empty() && !placeholder.is_empty() {
+        let display = if state.value().is_empty() && !placeholder.is_empty() {
             ui.context_mut().as_mut().renderer.text_run(placeholder)
         } else {
             text
@@ -135,7 +132,9 @@ where
                 }
             }
             if response.focused
-                && let Some(&caret) = renderer.text_range_rects(area, &request, cursor..cursor, scratch).first()
+                && let Some(&caret) = renderer
+                    .text_range_rects(area, &request, cursor..cursor, scratch)
+                    .first()
                 && let Some(caret) = caret.intersection(area)
             {
                 renderer

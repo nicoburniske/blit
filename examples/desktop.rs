@@ -706,7 +706,6 @@ impl Widget<DesktopContext> for &mut TextPage {
 
 #[derive(Default)]
 struct InputPage {
-    value: String,
     state: TextInputState,
 }
 
@@ -736,7 +735,7 @@ impl Widget<DesktopContext> for &mut InputPage {
                     .radius(BorderRadius::all(6.0)),
             );
             field.build(
-                TextInput::new(&mut self.state, &mut self.value)
+                TextInput::new(&mut self.state)
                     .style(TextStyle {
                         size: sz::MD,
                         color: colors::TEXT,

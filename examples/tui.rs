@@ -748,7 +748,6 @@ impl Widget<TuiContext> for &mut LayoutPage {
 }
 
 struct TextPage {
-    input: String,
     input_state: TextInputState,
     resize: ResizeState,
     attributes: TextAttributes,
@@ -763,7 +762,6 @@ struct TextPage {
 impl Default for TextPage {
     fn default() -> Self {
         Self {
-            input: String::new(),
             input_state: TextInputState::default(),
             resize: ResizeState::new().size(Size::new(64, 16)),
             attributes: TextAttributes::NONE,
@@ -782,7 +780,6 @@ impl Widget<TuiContext> for &mut TextPage {
 
     fn build(self, ui: Ui<'_>) {
         let TextPage {
-            input,
             input_state,
             resize: text_resize,
             attributes: text_attributes,
@@ -894,7 +891,7 @@ impl Widget<TuiContext> for &mut TextPage {
                         .item(flex::item().width(Sizing::grow()).height(3));
                     input_preview.insert(panel(colors::SURFACE, " input "));
                     input_preview.build(
-                        TextInput::new(input_state, input)
+                        TextInput::new(input_state)
                             .placeholder("type here")
                             .padding(Sides::all(1))
                             .color(colors::TEXT)

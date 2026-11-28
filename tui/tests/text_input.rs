@@ -17,7 +17,7 @@ fn selection_ignores_other_contacts() {
     let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(20).rows(1)));
     let mut kernel = Kernel::default();
     let mut state = TextInputState::default();
-    let mut value = String::from("abcdefghij");
+    state.set_value("abcdefghij");
     let mut next = |input| {
         kernel.build(
             &mut context,
@@ -26,7 +26,7 @@ fn selection_ignores_other_contacts() {
             input,
             |mut ui: Ui<'_>| {
                 ui.focus();
-                ui.build(TextInput::new(&mut state, &mut value));
+                ui.build(TextInput::new(&mut state));
             },
         );
         kernel.layout(&mut context);
@@ -51,4 +51,66 @@ fn selection_ignores_other_contacts() {
             selection
         );
     }
+}
+
+#[test]
+fn line_moves_follow_visual_lines() {
+    use blit::input::{Key, KeyInput};
+
+    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(6).rows(3)));
+    let mut kernel = Kernel::default();
+    let mut state = TextInputState::default();
+    state.set_value("abc def ghi");
+    let mut next = |state: &mut TextInputState, input| {
+        kernel.build(
+            &mut context,
+            FrameInfo::new(Size::new(6, 3)),
+            Duration::ZERO,
+            input,
+            |mut ui: Ui<'_>| {
+                ui.focus();
+                ui.build(TextInput::new(state).multiline(true));
+            },
+        );
+        kernel.layout(&mut context);
+        state.cursor
+    };
+    next(&mut state, Input::None);
+    next(&mut state, Input::None);
+    state.cursor = 5;
+    state.anchor = 5;
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::Home))), 4);
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::End))), 7);
+    state.cursor = 9;
+    state.anchor = 9;
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::End))), 11);
+}
+
+#[test]
+fn single_line_scroll_clamps_to_text() {
+    use blit::input::{Key, KeyInput};
+
+    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(5).rows(1)));
+    let mut kernel = Kernel::default();
+    let mut state = TextInputState::default();
+    state.set_value("abcdefghij");
+    let mut next = |state: &mut TextInputState, input| {
+        kernel.build(
+            &mut context,
+            FrameInfo::new(Size::new(5, 1)),
+            Duration::ZERO,
+            input,
+            |mut ui: Ui<'_>| {
+                ui.focus();
+                ui.build(TextInput::new(state));
+            },
+        );
+        kernel.layout(&mut context);
+        state.offset.x
+    };
+    next(&mut state, Input::None);
+    next(&mut state, Input::None);
+    assert_eq!(next(&mut state, Input::Key(KeyInput::new(Key::End))), 6);
+    state.set_value("ab");
+    assert_eq!(next(&mut state, Input::None), 0);
 }
