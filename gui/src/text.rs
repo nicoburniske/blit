@@ -60,7 +60,7 @@ pub trait TextSystem: 'static {
     /// equal keys must produce identical pixels and bearings
     fn rasterize(&mut self, key: GlyphKey) -> GlyphImage;
 
-    fn finish_frame(&mut self) {}
+    fn finish_frame(&mut self);
 }
 
 #[derive(Clone, Copy, Debug)]
