@@ -212,6 +212,48 @@ fn protocol_vectors_at_every_split() {
                 },
             ],
         ),
+        (
+            b"\x1bOP\x1bOQ\x1bOR\x1bOS",
+            &[
+                Event::Key(Key {
+                    code: KeyCode::Function(1),
+                    shifted: None,
+                    modifiers: Modifiers::default(),
+                    kind: KeyKind::Press,
+                    text: false,
+                }),
+                Event::Key(Key {
+                    code: KeyCode::Function(2),
+                    shifted: None,
+                    modifiers: Modifiers::default(),
+                    kind: KeyKind::Press,
+                    text: false,
+                }),
+                Event::Key(Key {
+                    code: KeyCode::Function(3),
+                    shifted: None,
+                    modifiers: Modifiers::default(),
+                    kind: KeyKind::Press,
+                    text: false,
+                }),
+                Event::Key(Key {
+                    code: KeyCode::Function(4),
+                    shifted: None,
+                    modifiers: Modifiers::default(),
+                    kind: KeyKind::Press,
+                    text: false,
+                }),
+            ],
+        ),
+        (
+            b"\x1b[<0;-4;0m",
+            &[Event::Mouse {
+                kind: MouseKind::Up(MouseButton::Left),
+                modifiers: Modifiers::default(),
+                column: -5,
+                row: -1,
+            }],
+        ),
     ];
     for &(bytes, expected) in fixtures {
         for split in 0..=bytes.len() {
@@ -263,7 +305,7 @@ fn malformed_and_oversized_sequences_recover() {
         "\x1b[97;257u",
         "\x1b[97;5:9u",
         "\x1b[97;;1114112u",
-        "\x1b[<0;0;2M",
+        "\x1b[<0;;2M",
         "\x1b[<0;1;2;3M",
         "\x1b[?1u",
         "\x1b[1;2R",

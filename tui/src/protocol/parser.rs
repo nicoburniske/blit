@@ -55,12 +55,32 @@ impl Parser {
                     self.sequence.clear();
                     self.state = match byte {
                         b'[' => State::Csi,
+                        b'O' => State::Ss3,
                         b']' => State::Osc,
                         b'P' | b'_' | b'^' | b'X' => State::Discard,
                         0x1b => State::Escape,
                         0x20..=0x2f => State::Escape,
                         _ => State::Ground,
                     };
+                }
+                State::Ss3 => {
+                    self.state = State::Ground;
+                    let code = match byte {
+                        b'P' => Some(KeyCode::Function(1)),
+                        b'Q' => Some(KeyCode::Function(2)),
+                        b'R' => Some(KeyCode::Function(3)),
+                        b'S' => Some(KeyCode::Function(4)),
+                        _ => None,
+                    };
+                    if let Some(code) = code {
+                        emit(Event::Key(Key {
+                            code,
+                            shifted: None,
+                            modifiers: Modifiers::default(),
+                            kind: KeyKind::Press,
+                            text: false,
+                        }));
+                    }
                 }
                 State::Csi => match byte {
                     0x40..=0x7e => {
@@ -143,8 +163,8 @@ impl Parser {
                     let parsed = (|| {
                         Some((
                             fields.next()?.parse::<u16>().ok()?,
-                            fields.next()?.parse::<u16>().ok()?.checked_sub(1)?,
-                            fields.next()?.parse::<u16>().ok()?.checked_sub(1)?,
+                            fields.next()?.parse::<i32>().ok()?.checked_sub(1)?,
+                            fields.next()?.parse::<i32>().ok()?.checked_sub(1)?,
                         ))
                     })();
                     if let Some((button, column, row)) = parsed
@@ -295,7 +315,9 @@ impl Parser {
         self.utf8.push(byte);
         match std::str::from_utf8(&self.utf8) {
             Ok(text) => {
-                emit(Event::Text(text.chars().next().unwrap()));
+                if let Some(character) = text.chars().next() {
+                    emit(Event::Text(character));
+                }
                 self.utf8.clear();
             }
             Err(error) if error.error_len().is_some() => self.utf8.clear(),
@@ -395,6 +417,7 @@ enum State {
     Ground,
     Paste(usize),
     Escape,
+    Ss3,
     Csi,
     DiscardCsi,
     Osc,

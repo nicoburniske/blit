@@ -641,7 +641,10 @@ impl TuiRenderer {
             true
         }
 
-        let max_columns = request.max_width.map(|width| width.max(0) as usize);
+        let max_columns = (request.wrap != TextWrap::None)
+            .then_some(request.max_width)
+            .flatten()
+            .map(|width| width.max(0) as usize);
         let max_lines = usize::from(request.max_lines.unwrap_or(u16::MAX)).max(1);
         let key = LayoutKey {
             text: request.text,

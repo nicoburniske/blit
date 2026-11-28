@@ -12,8 +12,8 @@ pub enum Event {
     Mouse {
         kind: MouseKind,
         modifiers: Modifiers,
-        column: u16,
-        row: u16,
+        column: i32,
+        row: i32,
     },
     Focus(bool),
     Theme(bool),

@@ -215,7 +215,7 @@ where
         }
         self.query_terminal()?;
         let mut result = Poll::default();
-        for _ in 0..inputs.len() {
+        while result.input_count < inputs.len() {
             let Some(event) = self.terminal.read(timeout)? else {
                 break;
             };
@@ -305,7 +305,7 @@ where
                     column,
                     row,
                 } => {
-                    let position = PhysicalPoint::new(i32::from(column), i32::from(row));
+                    let position = PhysicalPoint::new(column, row);
                     let modifiers =
                         Modifiers::new(modifiers.shift, modifiers.control, modifiers.alt, modifiers.super_key);
                     let button = |button| match button {
@@ -339,17 +339,21 @@ where
                         },
                     })
                 }
+                protocol::Event::Focus(false) => Some(Input::Cancel),
                 _ => None,
             };
             if let Some(input) = input {
-                if result.input_count != 0
-                    && matches!(input, Input::MouseMove { .. })
-                    && matches!(inputs[result.input_count - 1], Input::MouseMove { .. })
-                {
-                    inputs[result.input_count - 1] = input;
-                } else {
-                    inputs[result.input_count] = input;
-                    result.input_count += 1;
+                match (result.input_count.checked_sub(1).map(|i| &mut inputs[i]), input) {
+                    (Some(Input::MouseMove { .. }), input @ Input::MouseMove { .. }) => {
+                        inputs[result.input_count - 1] = input;
+                    }
+                    (Some(Input::Text(previous)), Input::Text(text)) => {
+                        previous.push_str(&text);
+                    }
+                    (_, input) => {
+                        inputs[result.input_count] = input;
+                        result.input_count += 1;
+                    }
                 }
             }
         }
