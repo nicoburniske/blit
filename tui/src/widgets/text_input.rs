@@ -2,7 +2,7 @@ use blit::{
     Axis, KeyboardEvent, Paint, Sides, Ui, Widget,
     input::{Input, MouseButton, TouchPhase},
 };
-use blit_widget::interact::{self, keyboard::Handler};
+use blit_widget::interact;
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -19,8 +19,7 @@ blit::builder! {
     /// [`Self::keymap`] replaces [`default_keymap`]. return `None` to let an event bubble.
     pub struct TextInput<'a> {
         new(state: &'a mut TextInputState, value: &'a mut String),
-        #[bounds(Handler<Action = Edit>)]
-        keymap<F = fn(KeyboardEvent<'_>) -> Option<Edit>>: F = default_keymap,
+        keymap: fn(KeyboardEvent<'_>) -> Option<Edit> = default_keymap,
         #[into]
         background: Option<Color> = None,
         placeholder: &'a str = "",
@@ -33,10 +32,9 @@ blit::builder! {
     }
 }
 
-impl<C, F> Widget<C> for TextInput<'_, F>
+impl<C> Widget<C> for TextInput<'_>
 where
     C: Context + Paint<FrameText>,
-    F: Handler<Action = Edit>,
 {
     type Response = TextInputResponse;
 
