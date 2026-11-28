@@ -213,6 +213,11 @@ impl<A: Application> Runner<A> {
         }
     }
 
+    fn cancel_inputs(&mut self) {
+        self.modifiers = Modifiers::NONE;
+        self.inputs.push(Input::Cancel);
+    }
+
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         let Some(State::Active(active)) = &mut self.state else {
             return;
@@ -341,6 +346,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             active.context.graphics.suspend();
             active.suspended = true;
             active.render_deferred = true;
+            self.cancel_inputs();
         }
     }
 
@@ -390,6 +396,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             WindowEvent::Occluded(true) => {
                 active.occluded = true;
                 active.render_deferred = true;
+                self.cancel_inputs();
             }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             WindowEvent::ModifiersChanged(state) => {
@@ -412,12 +419,11 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             WindowEvent::CursorLeft { .. } => {
                 active.window.request_redraw();
-                self.cursor = None;
                 self.inputs.push(Input::MouseLeave);
             }
             WindowEvent::Focused(false) => {
                 active.window.request_redraw();
-                self.inputs.push(Input::Cancel);
+                self.cancel_inputs();
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(position) = self.cursor {
@@ -538,7 +544,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 }
                 if event.state == ElementState::Pressed
                     && !self.modifiers.control()
-                    && !self.modifiers.alt()
+                    && (cfg!(target_os = "macos") || !self.modifiers.alt())
                     && !self.modifiers.super_key()
                     && let Some(text) = event.text
                 {
