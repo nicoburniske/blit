@@ -12,18 +12,13 @@ where
     type Action = A;
 }
 
-/// handles unclaimed keyboard and text input
-#[derive(Clone, Copy)]
-pub struct Interact<F> {
-    pub handler: F,
-    pub require_focus: bool,
-}
-
-impl<F> Interact<F> {
-    /// only handles events while this widget itself is focused
-    pub fn require_focus(mut self) -> Self {
-        self.require_focus = true;
-        self
+blit::builder! {
+    /// handles unclaimed keyboard and text input
+    #[derive(Clone, Copy)]
+    pub struct Interact<F> {
+        new(handler: F),
+        /// only handles events while this widget itself is focused
+        require_focus: bool = false,
     }
 }
 

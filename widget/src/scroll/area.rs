@@ -22,8 +22,8 @@ blit::builder! {
     }
 }
 
-impl<'a, T: Scalar> Scroll<'a, T> {
-    pub fn begin<C, S>(self, mut ui: Ui<'a, C, S>) -> ScrollContent<'a, C>
+impl<'state, T: Scalar> Scroll<'state, T> {
+    pub fn begin<'ui, C, S>(self, mut ui: Ui<'ui, C, S>) -> ScrollContent<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
         S: NoLayout,
@@ -85,9 +85,9 @@ impl<'a, T: Scalar> Scroll<'a, T> {
 }
 
 #[must_use]
-pub struct ScrollContent<'a, C: Context> {
-    state: &'a mut ScrollState<C::Scalar>,
-    viewport: Ui<'a, C, Open<ScrollLayout<C::Scalar>>>,
+pub struct ScrollContent<'state, 'ui, C: Context> {
+    state: &'state mut ScrollState<C::Scalar>,
+    viewport: Ui<'ui, C, Open<ScrollLayout<C::Scalar>>>,
     parts: Scope,
     axis: Axis,
     animation: Animation,
@@ -97,8 +97,8 @@ pub struct ScrollContent<'a, C: Context> {
     reveal: Option<Id>,
 }
 
-impl<'a, C: Context> ScrollContent<'a, C> {
-    pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ScrollBar<'a, C> {
+impl<'ui, C: Context> ScrollContent<'_, 'ui, C> {
+    pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ScrollBar<'ui, C> {
         let mut revealed = None;
         self.viewport
             .child_in(self.parts, CONTENT)

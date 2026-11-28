@@ -29,9 +29,9 @@ blit::builder! {
     }
 }
 
-impl<'a, T: Scalar> ScrollList<'a, T> {
+impl<'state, T: Scalar> ScrollList<'state, T> {
     /// starts the list in `ui`, whose rows then come from [`Rows::next`]
-    pub fn begin<C, S>(self, mut ui: Ui<'a, C, S>) -> Rows<'a, C>
+    pub fn begin<'ui, C, S>(self, mut ui: Ui<'ui, C, S>) -> Rows<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
         S: state::NoLayout,
@@ -211,12 +211,12 @@ impl<'a, T: Scalar> ScrollList<'a, T> {
 ///
 /// rows are keyed by their index unless [`Rows::keys`] names them.
 /// finish with [`Rows::scrollbar`] to draw a scrollbar
-pub struct Rows<'a, C: Context, K = fn(usize) -> usize> {
-    list: List<'a, C>,
+pub struct Rows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
+    list: List<'state, 'ui, C>,
     keys: K,
 }
 
-impl<'a, C: Context, K> Rows<'a, C, K> {
+impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
     /// the next row to build and its index, until the viewport is covered
     #[allow(clippy::should_implement_trait)]
     pub fn next<O: Key>(&mut self) -> Option<(usize, Ui<'_, C>)>
@@ -227,7 +227,7 @@ impl<'a, C: Context, K> Rows<'a, C, K> {
     }
 
     /// names the row at each index, so a row keeps its state as rows before it come and go
-    pub fn keys<F, O>(self, keys: F) -> Rows<'a, C, F>
+    pub fn keys<F, O>(self, keys: F) -> Rows<'state, 'ui, C, F>
     where
         F: FnMut(usize) -> O,
         O: Key,
@@ -255,9 +255,9 @@ impl<'a, C: Context, K> Rows<'a, C, K> {
 }
 
 // everything but the keys, which finishes state updates when dropped and so cannot be taken apart
-struct List<'a, C: Context> {
-    state: &'a mut ScrollListState<C::Scalar>,
-    content: Ui<'a, C, state::Open<VirtualLayout<C::Scalar>>>,
+struct List<'state, 'ui, C: Context> {
+    state: &'state mut ScrollListState<C::Scalar>,
+    content: Ui<'ui, C, state::Open<VirtualLayout<C::Scalar>>>,
     parts: Scope,
     rows: Scope,
     axis: Axis,
@@ -276,7 +276,7 @@ struct List<'a, C: Context> {
     progress: Option<ThumbProgress>,
 }
 
-impl<C: Context> List<'_, C> {
+impl<C: Context> List<'_, '_, C> {
     fn next<K: Key>(&mut self, key: impl FnOnce(usize) -> K) -> Option<(usize, Ui<'_, C>)> {
         if self.phase == Phase::Done {
             return None;
@@ -408,7 +408,7 @@ impl<C: Context> List<'_, C> {
     }
 }
 
-impl<C: Context> Drop for List<'_, C> {
+impl<C: Context> Drop for List<'_, '_, C> {
     fn drop(&mut self) {
         self.finish();
     }

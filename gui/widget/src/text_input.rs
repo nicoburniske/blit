@@ -54,7 +54,7 @@ where
         let press = ui.interact(interact::press());
         let mut focused = ui.interact(interact::focus());
         let drag = ui.interact(interact::drag().axis(Axis::Horizontal));
-        let editing = ui.interact(interact::keyboard(keymap).require_focus());
+        let editing = ui.interact(interact::keyboard(keymap).require_focus(true));
         if focused && editing == Some(Edit::Blur) {
             ui.clear_focus();
             focused = false;
