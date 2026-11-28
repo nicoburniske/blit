@@ -51,6 +51,7 @@ impl HasFrameStore for TuiContext {
 
 impl blit_widget::Context for TuiContext {
     const SLOP: i32 = 1;
+    const MOUSE_SLOP: i32 = 1;
 }
 
 impl AsMut<TuiContext> for TuiContext {

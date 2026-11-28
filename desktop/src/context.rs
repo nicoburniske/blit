@@ -50,6 +50,7 @@ impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
 
 impl<G: GraphicsBackend> blit_widget::Context for DesktopContext<G> {
     const SLOP: f32 = 6.0;
+    const MOUSE_SLOP: f32 = 2.0;
 }
 
 impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
