@@ -257,17 +257,33 @@ impl TuiRenderer {
         request: &TextRequest,
         position: PhysicalPoint,
     ) -> usize {
-        let text = &self.text_runs.get_key_index(self.text_run_index(request.text)).text;
-        let target = (position.x as isize - area.x as isize + request.offset_x as isize).max(0) as usize;
-        let mut width = 0;
-        for (offset, grapheme) in text.grapheme_indices(true) {
-            let next = width + UnicodeWidthStr::width(grapheme).max(1);
-            if target < next {
-                return offset;
-            }
-            width = next;
+        let layout_index = self.layout_text(&TextLayoutRequest {
+            text: request.text,
+            wrap: request.options.wrap,
+            max_width: Some(area.width),
+            max_lines: request.options.max_lines,
+        });
+        let layout = self.text_layouts.get_index(layout_index);
+        if layout.lines.is_empty() {
+            return 0;
         }
-        text.len()
+        let line_index = (position.y - area.y + request.offset_y)
+            .clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
+        let line = layout.lines[line_index];
+        let line_end = layout
+            .lines
+            .get(line_index + 1)
+            .map_or(layout.graphemes.len(), |next| next.start);
+        let target = (position.x as isize - area.x as isize + request.offset_x as isize).max(0) as usize;
+        let mut column = 0;
+        for grapheme in &layout.graphemes[line.start..line_end] {
+            let next = column + usize::from(grapheme.width).max(1);
+            if target < next {
+                return grapheme.start as usize;
+            }
+            column = next;
+        }
+        line.byte_end as usize
     }
 
     pub fn measure_text(&mut self, request: &TextLayoutRequest) -> PhysicalSize {
@@ -279,16 +295,84 @@ impl TuiRenderer {
         }
     }
 
-    pub fn text_cursor_rect(&mut self, area: PhysicalRect, request: &TextRequest, byte_offset: usize) -> PhysicalRect {
-        let text = &self.text_runs.get_key_index(self.text_run_index(request.text)).text;
-        let before = &text[..text.floor_char_boundary(byte_offset.min(text.len()))];
-        let line = before.rsplit_once('\n').map_or(before, |(_, line)| line);
-        PhysicalRect {
-            x: area.x + UnicodeWidthStr::width(line) as i32 - request.offset_x,
-            y: area.y + before.matches('\n').count() as i32,
-            width: 1,
-            height: 1,
+    pub fn text_range_rects(
+        &mut self,
+        area: PhysicalRect,
+        request: &TextRequest,
+        range: std::ops::Range<usize>,
+        out: &mut [PhysicalRect],
+    ) -> usize {
+        if out.is_empty() {
+            return 0;
         }
+        let layout_index = self.layout_text(&TextLayoutRequest {
+            text: request.text,
+            wrap: request.options.wrap,
+            max_width: Some(area.width),
+            max_lines: request.options.max_lines,
+        });
+        let layout = self.text_layouts.get_index(layout_index);
+        if layout.lines.is_empty() {
+            if range.start == range.end {
+                out[0] = PhysicalRect::new(area.x - request.offset_x, area.y - request.offset_y, 1, 1);
+                return 1;
+            }
+            return 0;
+        }
+        let column_at = |line_index: usize, byte_offset: usize| {
+            let line = layout.lines[line_index];
+            let g_end = layout
+                .lines
+                .get(line_index + 1)
+                .map_or(layout.graphemes.len(), |next| next.start);
+            layout.graphemes[line.start..g_end]
+                .iter()
+                .take_while(|g| (g.start as usize) < byte_offset)
+                .map(|g| i32::from(g.width))
+                .sum::<i32>()
+        };
+        if range.start == range.end {
+            let byte = range.start as u32;
+            let best = layout
+                .lines
+                .iter()
+                .position(|line| byte >= line.byte_start && byte <= line.byte_end)
+                .unwrap_or_else(|| {
+                    layout
+                        .lines
+                        .iter()
+                        .rposition(|line| byte > line.byte_end)
+                        .unwrap_or(0)
+                });
+            out[0] = PhysicalRect::new(
+                area.x + column_at(best, range.start) - request.offset_x,
+                area.y + best as i32 - request.offset_y,
+                1,
+                1,
+            );
+            return 1;
+        }
+        let mut count = 0;
+        for (line_index, line) in layout.lines.iter().enumerate() {
+            let y = area.y + line_index as i32 - request.offset_y;
+            if y < area.y || y >= area.y + area.height {
+                continue;
+            }
+            let (start, end) = (line.byte_start as usize, line.byte_end as usize);
+            if end <= range.start || start >= range.end {
+                continue;
+            }
+            let x0 = column_at(line_index, range.start.max(start));
+            let x1 = column_at(line_index, range.end.min(end));
+            if x1 > x0 {
+                out[count] = PhysicalRect::new(area.x + x0 - request.offset_x, y, x1 - x0, 1);
+                count += 1;
+                if count == out.len() {
+                    break;
+                }
+            }
+        }
+        count
     }
 }
 
@@ -534,6 +618,8 @@ struct LayoutKey {
 struct Line {
     start: usize,
     width: usize,
+    byte_start: u32,
+    byte_end: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -634,13 +720,16 @@ impl TuiRenderer {
             }
         }
 
-        fn start_line(lines: &mut Vec<Line>, grapheme: usize, limit: usize) -> bool {
+        fn start_line(lines: &mut Vec<Line>, grapheme: usize, byte_start: usize, limit: usize) -> bool {
             if lines.len() >= limit {
                 return false;
             }
+            let byte_start = byte_start as u32;
             lines.push(Line {
                 start: grapheme,
                 width: 0,
+                byte_start,
+                byte_end: byte_start,
             });
             true
         }
@@ -674,7 +763,7 @@ impl TuiRenderer {
         let (_, index) = self.text_layouts.get_or_insert(key, |key| {
             lines.clear();
             graphemes.clear();
-            start_line(lines, 0, max_lines);
+            start_line(lines, 0, 0, max_lines);
             let mut truncated = false;
             match request.wrap {
                 TextWrap::Word => {
@@ -712,8 +801,9 @@ impl TuiRenderer {
                             {
                                 let grapheme = graphemes.pop().unwrap();
                                 current.width -= usize::from(grapheme.width);
+                                current.byte_end = grapheme.start;
                             }
-                            if !start_line(lines, graphemes.len(), max_lines) {
+                            if !start_line(lines, graphemes.len(), token_offset, max_lines) {
                                 truncated = true;
                                 break;
                             }
@@ -723,7 +813,7 @@ impl TuiRenderer {
                             let end = run_graphemes[run_index + 1] as usize;
                             let grapheme = &text[start..end];
                             if grapheme == "\n" || grapheme == "\r\n" {
-                                if !start_line(lines, graphemes.len(), max_lines) {
+                                if !start_line(lines, graphemes.len(), end, max_lines) {
                                     truncated = true;
                                     break 'tokens;
                                 }
@@ -735,7 +825,7 @@ impl TuiRenderer {
                             if max_columns.is_some_and(|maximum| lines.last().unwrap().width + width > maximum)
                                 && lines.last().unwrap().width != 0
                             {
-                                if !start_line(lines, graphemes.len(), max_lines) {
+                                if !start_line(lines, graphemes.len(), start, max_lines) {
                                     truncated = true;
                                     break 'tokens;
                                 }
@@ -751,7 +841,9 @@ impl TuiRenderer {
                                 glyph: layout_glyph(grapheme, run_index),
                                 width: u16::try_from(width).expect("tui grapheme is too wide"),
                             });
-                            lines.last_mut().unwrap().width += width;
+                            let current = lines.last_mut().unwrap();
+                            current.width += width;
+                            current.byte_end = end as u32;
                         }
                     }
                 }
@@ -761,7 +853,7 @@ impl TuiRenderer {
                         let end = boundaries[1] as usize;
                         let grapheme = &text[start..end];
                         if grapheme == "\n" || grapheme == "\r\n" {
-                            if !start_line(lines, graphemes.len(), max_lines) {
+                            if !start_line(lines, graphemes.len(), end, max_lines) {
                                 truncated = true;
                                 break;
                             }
@@ -773,7 +865,7 @@ impl TuiRenderer {
                         if request.wrap == TextWrap::Character
                             && max_columns.is_some_and(|maximum| lines.last().unwrap().width + width > maximum)
                             && lines.last().unwrap().width != 0
-                            && !start_line(lines, graphemes.len(), max_lines)
+                            && !start_line(lines, graphemes.len(), start, max_lines)
                         {
                             truncated = true;
                             break 'graphemes;
@@ -783,7 +875,9 @@ impl TuiRenderer {
                             glyph: layout_glyph(grapheme, run_index),
                             width: u16::try_from(width).expect("tui grapheme is too wide"),
                         });
-                        lines.last_mut().unwrap().width += width;
+                        let current = lines.last_mut().unwrap();
+                        current.width += width;
+                        current.byte_end = end as u32;
                     }
                 }
             }

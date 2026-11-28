@@ -238,60 +238,103 @@ impl TextSystem for Backend {
         best.map_or(line.text_range().start, |(_, byte)| byte)
     }
 
-    fn cursor_rect(
+    fn range_rects(
         &mut self,
         area: LogicalRect,
         request: &TextRequest,
-        byte_offset: usize,
-        width: f32,
-    ) -> LogicalRect {
+        range: Range<usize>,
+        out: &mut [LogicalRect],
+    ) -> usize {
+        if out.is_empty() {
+            return 0;
+        }
         let area_width = area.width.max(0.0);
         let area_height = area.height.max(0.0);
         let max_width = (request.options.wrap != TextWrap::None).then_some(area_width);
         let Some(layout) = self.prepare_layout(request.text, request.options.wrap, max_width) else {
-            return LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, width, 0.0);
+            if range.start == range.end {
+                out[0] = LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0);
+                return 1;
+            }
+            return 0;
         };
         let (visible, total_height) = visible_layout(layout, request.options, area_height);
         let align_y = align_offset_y(request.options.vertical_align, area_height, total_height);
-        let Some(line) = layout.lines().take(visible).min_by_key(|line| {
-            let range = line.text_range();
-            if byte_offset < range.start {
-                range.start - byte_offset
-            } else {
-                byte_offset.saturating_sub(range.end)
-            }
-        }) else {
-            return LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, width, 0.0);
-        };
-        let metrics = line.metrics();
-        let line_width = metrics.advance - metrics.hanging_advance;
-        let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
-        let mut best: Option<(usize, bool, f32)> = None;
-        let mut x = metrics.offset;
-        for run in line.runs() {
-            for cluster in run.visual_clusters() {
-                let range = cluster.text_range();
-                let advance = cluster.advance();
-                let (start, end) = if cluster.is_rtl() {
-                    (x + advance, x)
-                } else {
-                    (x, x + advance)
-                };
-                for (byte, caret_x, is_end) in [(range.start, start, false), (range.end, end, true)] {
-                    let key = (byte.abs_diff(byte_offset), is_end);
-                    if best.is_none_or(|(best_diff, best_end, _)| key < (best_diff, best_end)) {
-                        best = Some((key.0, key.1, caret_x));
+        let caret_x = |line: &parley::Line<'_, usize>, byte_offset: usize| {
+            let mut best: Option<(usize, bool, f32)> = None;
+            let mut x = line.metrics().offset;
+            for run in line.runs() {
+                for cluster in run.visual_clusters() {
+                    let cluster_range = cluster.text_range();
+                    let advance = cluster.advance();
+                    let (start, end) = if cluster.is_rtl() {
+                        (x + advance, x)
+                    } else {
+                        (x, x + advance)
+                    };
+                    for (byte, caret_x, is_end) in [(cluster_range.start, start, false), (cluster_range.end, end, true)]
+                    {
+                        let key = (byte.abs_diff(byte_offset), is_end);
+                        if best.is_none_or(|(best_diff, best_end, _)| key < (best_diff, best_end)) {
+                            best = Some((key.0, key.1, caret_x));
+                        }
                     }
+                    x += advance;
                 }
-                x += advance;
+            }
+            best.map_or(0.0, |(_, _, caret_x)| caret_x)
+        };
+        if range.start == range.end {
+            let byte_offset = range.start;
+            let Some(line) = layout.lines().take(visible).min_by_key(|line| {
+                let line_range = line.text_range();
+                if byte_offset < line_range.start {
+                    line_range.start - byte_offset
+                } else {
+                    byte_offset.saturating_sub(line_range.end)
+                }
+            }) else {
+                out[0] = LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0);
+                return 1;
+            };
+            let metrics = line.metrics();
+            let line_width = metrics.advance - metrics.hanging_advance;
+            let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
+            out[0] = LogicalRect::new(
+                area.x + caret_x(&line, byte_offset) + align_x - request.offset.x,
+                area.y + metrics.block_min_coord + align_y - request.offset.y,
+                0.0,
+                metrics.block_max_coord - metrics.block_min_coord,
+            );
+            return 1;
+        }
+        let mut count = 0;
+        for line in layout.lines().take(visible) {
+            let line_range = line.text_range();
+            if line_range.end <= range.start || line_range.start >= range.end {
+                continue;
+            }
+            let metrics = line.metrics();
+            let y = area.y + metrics.block_min_coord + align_y - request.offset.y;
+            let height = metrics.block_max_coord - metrics.block_min_coord;
+            if y + height <= area.y || y >= area.y + area_height {
+                continue;
+            }
+            let line_width = metrics.advance - metrics.hanging_advance;
+            let align_x = align_offset_x(request.options.horizontal_align, area_width, line_width);
+            let x0 = caret_x(&line, range.start.max(line_range.start));
+            let x1 = caret_x(&line, range.end.min(line_range.end));
+            let left = x0.min(x1);
+            let width = (x1 - x0).abs();
+            if width > 0.0 {
+                out[count] = LogicalRect::new(area.x + left + align_x - request.offset.x, y, width, height);
+                count += 1;
+                if count == out.len() {
+                    break;
+                }
             }
         }
-        LogicalRect::new(
-            area.x + best.map_or(0.0, |(_, _, caret_x)| caret_x) + align_x - request.offset.x,
-            area.y + metrics.block_min_coord + align_y - request.offset.y,
-            width,
-            metrics.block_max_coord - metrics.block_min_coord,
-        )
+        count
     }
 
     fn resolve(&mut self, area: LogicalRect, request: &TextRequest, scale: f32, glyphs: &mut Vec<PositionedGlyph>) {
@@ -1044,27 +1087,33 @@ mod tests {
 
         let mut paint_area = LogicalRect::new(10.0, 20.0, 120.0, 48.0);
         let mut paint = TextRequest::new(text);
-        let start = backend.cursor_rect(paint_area, &paint, 0, 0.5);
-        assert_eq!(start.width, 0.5);
+        let mut rect = [LogicalRect::default()];
+        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
+        let start = rect[0];
+        assert_eq!(start.width, 0.0);
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(1000.0, 20.0)),
             "hello world".len()
         );
         paint.offset = LogicalPoint::new(4.0, 2.0);
-        let scrolled = backend.cursor_rect(paint_area, &paint, 0, 0.5);
+        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
+        let scrolled = rect[0];
         assert_eq!(scrolled.x, start.x - 4.0);
         assert_eq!(scrolled.y, start.y - 2.0);
         paint_area.width += 0.5;
         paint_area.height += 0.25;
         paint.options.horizontal_align = HorizontalAlign::Center;
         paint.options.vertical_align = VerticalAlign::Bottom;
-        let placed = backend.cursor_rect(paint_area, &paint, 0, 0.5);
+        assert_eq!(backend.range_rects(paint_area, &paint, 0..0, &mut rect), 1);
+        let placed = rect[0];
         assert!((placed.x - (start.x - 4.0 + (paint_area.width - unwrapped.width) / 2.0)).abs() < 0.001);
         assert!((placed.y - (start.y - 2.0 + paint_area.height - unwrapped.height)).abs() < 0.001);
-        let end = backend.cursor_rect(paint_area, &paint, "hello world".len(), 0.5);
+        let len = "hello world".len();
+        assert_eq!(backend.range_rects(paint_area, &paint, len..len, &mut rect), 1);
+        let end = rect[0];
         assert_eq!(
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(end.x, end.y)),
-            "hello world".len()
+            len
         );
     }
 

@@ -32,8 +32,15 @@ pub trait TextSystem: 'static {
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize;
 
-    fn cursor_rect(&mut self, area: LogicalRect, request: &TextRequest, byte_offset: usize, width: f32)
-    -> LogicalRect;
+    /// writes visual rectangles for `range` into `out` and returns the count written
+    /// an empty range `offset..offset` writes a zero-width caret rectangle
+    fn range_rects(
+        &mut self,
+        area: LogicalRect,
+        request: &TextRequest,
+        range: Range<usize>,
+        out: &mut [LogicalRect],
+    ) -> usize;
 
     /// appends positioned glyphs for painting
     /// returned glyph keys remain valid for rasterize until finish_frame

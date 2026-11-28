@@ -1,25 +1,23 @@
-use blit::{
-    Axis, KeyboardEvent, LogicalPoint, LogicalRect, Paint, Sides, Widget,
-    input::{Input, MouseButton, TouchPhase},
-};
-use blit_widget::interact;
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
-pub type TextInputState = blit_widget::text_input::State<f32>;
-
+use blit::{KeyboardEvent, LogicalRect, Paint, Sides, Widget};
 use blit_gui::{
     Context,
     color::Color,
     rectangle::{self, Rectangle},
-    text::{self, FrameText, TextOptions, TextRequest, TextStyle},
+    text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap},
 };
+pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap, multiline_keymap};
+pub type TextInputState = blit_widget::text_input::State<f32>;
 
 blit::builder! {
-    /// single line text editing with configurable keyboard bindings
+    /// single or multiline text editing with configurable keyboard bindings
     ///
-    /// [`Self::keymap`] replaces [`default_keymap`]. return `None` to let an event bubble.
+    /// [`Self::keymap`] overrides [`default_keymap`] (or [`multiline_keymap`] when [`Self::multiline`] is set).
+    /// return `None` to let an event bubble.
     pub struct TextInput<'a> {
         new(state: &'a mut TextInputState, value: &'a mut String),
-        keymap: fn(KeyboardEvent<'_>) -> Option<Edit> = default_keymap,
+        multiline: bool = false,
+        #[into]
+        keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>> = None,
         style: TextStyle<'a> = TextStyle::new(),
         padding: Sides<f32> = Sides::all(0.0),
         background: Color = Color::TRANSPARENT,
@@ -41,6 +39,7 @@ where
         let Self {
             state,
             value,
+            multiline,
             keymap,
             style,
             padding,
@@ -50,86 +49,41 @@ where
             selection_background,
             cursor_background,
         } = self;
-        let press = ui.interact(interact::press());
-        let mut focused = ui.interact(interact::focus());
-        let drag = ui.interact(interact::drag().axis(Axis::Horizontal));
-        let editing = ui.interact(interact::keyboard(keymap).require_focus(true));
-        if focused && editing == Some(Edit::Blur) {
-            ui.clear_focus();
-            focused = false;
-        }
-        let input_text = match ui.input() {
-            Input::Text(text) => text.as_str(),
-            _ => "",
-        };
-        let response = state.update(value, if focused { editing } else { None }, input_text, ui.time());
-        let moved = matches!(
-            ui.input(),
-            Input::MouseMove { .. }
-                | Input::Touch {
-                    phase: TouchPhase::Move,
-                    ..
-                }
-        );
-        let released = matches!(
-            ui.input(),
-            Input::MouseUp {
-                button: MouseButton::Primary,
-                ..
-            } | Input::Touch {
-                phase: TouchPhase::Up,
-                ..
-            }
-        );
-        let extend = match ui.input() {
-            Input::MouseDown { modifiers, .. } | Input::MouseUp { modifiers, .. } => modifiers.shift(),
-            _ => false,
-        };
-        let text = ui.context_mut().text().text_run(value.as_str(), style);
-        let options = TextOptions {
-            max_lines: Some(1),
-            ..TextOptions::default()
-        };
-        let press_position = press.contact.and_then(|id| ui.contact_position(id));
-        let pointer = if !focused {
-            None
-        } else if (drag.active || drag.released) && (moved || released) {
-            Some((drag.position, true))
-        } else if press.activated || press.clicked {
-            press_position.map(|position| (position, extend))
-        } else if press.active && moved {
-            press_position.map(|position| (position, true))
+        let options = if multiline {
+            TextOptions::new().wrap(TextWrap::Word)
         } else {
-            None
+            TextOptions::new().max_lines(1)
         };
-        if let Some(area) = ui.area() {
-            let area = area.inset(padding);
-            let request = TextRequest::new(text)
-                .offset(LogicalPoint::new(state.offset_x, 0.0))
-                .options(options);
-            if let Some((position, extend)) = pointer {
-                let offset = ui.context_mut().text().offset_at_position(area, &request, position);
-                state.move_to(value, offset, extend);
-            }
-            if area.width > 0.0 {
-                let cursor = ui.context_mut().text().cursor_rect(area, &request, state.cursor, 1.0);
-                if cursor.x < area.x {
-                    state.offset_x = (state.offset_x - area.x + cursor.x).max(0.0);
-                } else if cursor.x + cursor.width > area.x + area.width {
-                    state.offset_x += cursor.x + cursor.width - area.x - area.width;
-                }
-            }
-        } else {
-            ui.request_frame();
-        }
+        let (response, focused) = blit_widget::text_input::drive(
+            &mut ui,
+            state,
+            value,
+            multiline,
+            keymap,
+            padding,
+            |cx, text, area, offset, position| {
+                let run = cx.text().text_run(text, style);
+                let request = TextRequest::new(run).offset(offset).options(options);
+                cx.text().offset_at_position(area, &request, position)
+            },
+            |cx, text, area, offset, cursor| {
+                let run = cx.text().text_run(text, style);
+                let request = TextRequest::new(run).offset(offset).options(options);
+                let mut rect = [LogicalRect::default()];
+                (cx.text().range_rects(area, &request, cursor..cursor, &mut rect) != 0).then_some(rect[0])
+            },
+        );
+        let text = ui.context_mut().text().text_run(value, style);
         let (display, color) = if value.is_empty() && !placeholder.is_empty() {
             (ui.context_mut().text().text_run(placeholder, style), placeholder_color)
         } else {
             (text, style.color)
         };
-        let (cursor, anchor, offset_x) = (state.cursor, state.anchor, state.offset_x);
+        let (cursor, anchor, offset) = (state.cursor, state.anchor, state.offset);
         ui.measure(move |cx, constraints| {
-            let size = cx.text().measure(display, None, options);
+            let max_width = (multiline && constraints.max.width.is_finite())
+                .then_some((constraints.max.width - padding.size().width).max(0.0));
+            let size = cx.text().measure(display, max_width, options);
             constraints.constrain(size + padding.size())
         });
         ui.paint(move |cx, area| {
@@ -138,28 +92,27 @@ where
             if background != Color::TRANSPARENT {
                 Rectangle::new().background(background).paint(area, context);
             }
-            let offset = LogicalPoint::new(offset_x, 0.0);
             let request = TextRequest::new(text).offset(offset).options(options);
-            let start_offset = cursor.min(anchor);
-            let end_offset = cursor.max(anchor);
-            if start_offset != end_offset {
-                let start = context.text().cursor_rect(area, &request, start_offset, 1.0);
-                let end = context.text().cursor_rect(area, &request, end_offset, 1.0);
-                if let Some(selection) =
-                    LogicalRect::new(start.x, start.y, end.x - start.x, start.height).intersection(area)
-                {
-                    Rectangle::new()
-                        .background(selection_background)
-                        .paint(selection, context);
+            let (start, end) = (cursor.min(anchor), cursor.max(anchor));
+            if start != end {
+                let mut rects = [LogicalRect::default(); 64];
+                let count = context.text().range_rects(area, &request, start..end, &mut rects);
+                for rect in &rects[..count] {
+                    if let Some(selection) = rect.intersection(area) {
+                        Rectangle::new()
+                            .background(selection_background)
+                            .paint(selection, context);
+                    }
                 }
             }
-            if focused
-                && let Some(cursor) = context
-                    .text()
-                    .cursor_rect(area, &request, cursor, 1.0)
-                    .intersection(area)
-            {
-                Rectangle::new().background(cursor_background).paint(cursor, context);
+            if focused {
+                let mut rect = [LogicalRect::default()];
+                if context.text().range_rects(area, &request, cursor..cursor, &mut rect) != 0 {
+                    let caret = LogicalRect::new(rect[0].x, rect[0].y, 1.0, rect[0].height);
+                    if let Some(caret) = caret.intersection(area) {
+                        Rectangle::new().background(cursor_background).paint(caret, context);
+                    }
+                }
             }
             let colors = context.store_mut().slice_from(&[color]);
             let text = FrameText::new(display, colors).offset(offset).options(options);

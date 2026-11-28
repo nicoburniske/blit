@@ -1,9 +1,5 @@
-use blit::{
-    Axis, KeyboardEvent, Paint, Sides, Ui, Widget,
-    input::{Input, MouseButton, TouchPhase},
-};
-use blit_widget::interact;
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
+use blit::{KeyboardEvent, Paint, PhysicalRect, Sides, Ui, Widget};
+pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap, multiline_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
 use crate::{
@@ -14,12 +10,15 @@ use crate::{
 };
 
 blit::builder! {
-    /// single line text editing with configurable keyboard bindings
+    /// single or multiline text editing with configurable keyboard bindings
     ///
-    /// [`Self::keymap`] replaces [`default_keymap`]. return `None` to let an event bubble.
+    /// [`Self::keymap`] overrides [`default_keymap`] (or [`multiline_keymap`] when [`Self::multiline`] is set).
+    /// return `None` to let an event bubble.
     pub struct TextInput<'a> {
         new(state: &'a mut TextInputState, value: &'a mut String),
-        keymap: fn(KeyboardEvent<'_>) -> Option<Edit> = default_keymap,
+        multiline: bool = false,
+        #[into]
+        keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>> = None,
         #[into]
         background: Option<Color> = None,
         placeholder: &'a str = "",
@@ -42,6 +41,7 @@ where
         let Self {
             state,
             value,
+            multiline,
             keymap,
             background,
             placeholder,
@@ -52,97 +52,59 @@ where
             cursor_background,
             attributes,
         } = self;
-        let press = ui.interact(interact::press());
-        let drag = ui.interact(interact::drag().axis(Axis::Horizontal));
-        let mut focused = ui.interact(interact::focus());
-        let editing = ui.interact(interact::keyboard(keymap).require_focus(true));
-        if focused && editing == Some(Edit::Blur) {
-            ui.clear_focus();
-            focused = false;
-        }
-        let input_text = match ui.input() {
-            Input::Text(text) => text.as_str(),
-            _ => "",
+        let options = if multiline {
+            TextOptions::new().wrap(TextWrap::Word)
+        } else {
+            TextOptions::new().max_lines(1)
         };
-        let response = state.update(value, if focused { editing } else { None }, input_text, ui.time());
-        let moved = matches!(
-            ui.input(),
-            Input::MouseMove { .. }
-                | Input::Touch {
-                    phase: TouchPhase::Move,
-                    ..
-                }
+        let (response, focused) = blit_widget::text_input::drive(
+            &mut ui,
+            state,
+            value,
+            multiline,
+            keymap,
+            padding,
+            |cx, text, area, offset, position| {
+                let run = cx.as_mut().renderer.text_run(text);
+                let request = TextRequest {
+                    text: run,
+                    offset_x: offset.x,
+                    offset_y: offset.y,
+                    options,
+                };
+                cx.as_mut().renderer.text_offset_at_position(area, &request, position)
+            },
+            |cx, text, area, offset, cursor| {
+                let run = cx.as_mut().renderer.text_run(text);
+                let request = TextRequest {
+                    text: run,
+                    offset_x: offset.x,
+                    offset_y: offset.y,
+                    options,
+                };
+                let mut rect = [PhysicalRect::default()];
+                (cx.as_mut()
+                    .renderer
+                    .text_range_rects(area, &request, cursor..cursor, &mut rect)
+                    != 0)
+                    .then_some(rect[0])
+            },
         );
-        let released = matches!(
-            ui.input(),
-            Input::MouseUp {
-                button: MouseButton::Primary,
-                ..
-            } | Input::Touch {
-                phase: TouchPhase::Up,
-                ..
-            }
-        );
-        let extend = match ui.input() {
-            Input::MouseDown { modifiers, .. } | Input::MouseUp { modifiers, .. } => modifiers.shift(),
-            _ => false,
-        };
         let text = ui.context_mut().as_mut().renderer.text_run(value);
-        let options = TextOptions::new().max_lines(1);
-        let press_position = press.contact.and_then(|id| ui.contact_position(id));
-        let pointer = if !focused {
-            None
-        } else if (drag.active || drag.released) && (moved || released) {
-            Some((drag.position, true))
-        } else if press.activated || press.clicked {
-            press_position.map(|position| (position, extend))
-        } else if press.active && moved {
-            press_position.map(|position| (position, true))
-        } else {
-            None
-        };
-        if let Some(area) = ui.area() {
-            let area = area.inset(padding);
-            let request = TextRequest {
-                text,
-                offset_x: state.offset_x,
-                options,
-            };
-            if let Some((position, extend)) = pointer {
-                let offset = ui
-                    .context_mut()
-                    .as_mut()
-                    .renderer
-                    .text_offset_at_position(area, &request, position);
-                state.move_to(value, offset, extend);
-            }
-            if area.width > 0 {
-                let cursor = ui
-                    .context_mut()
-                    .as_mut()
-                    .renderer
-                    .text_cursor_rect(area, &request, state.cursor);
-                if cursor.x < area.x {
-                    state.offset_x = (state.offset_x - area.x + cursor.x).max(0);
-                } else if cursor.x + cursor.width > area.x + area.width {
-                    state.offset_x += cursor.x + cursor.width - area.x - area.width;
-                }
-            }
-        } else {
-            ui.request_frame();
-        }
         let display = if value.is_empty() && !placeholder.is_empty() {
             ui.context_mut().as_mut().renderer.text_run(placeholder)
         } else {
             text
         };
-        let (cursor, anchor, offset_x) = (state.cursor, state.anchor, state.offset_x);
+        let (cursor, anchor, offset) = (state.cursor, state.anchor, state.offset);
         ui.measure(move |cx, constraints| {
+            let max_width = (multiline && constraints.max.width != i32::MAX)
+                .then_some((constraints.max.width - padding.size().width).max(0));
             let size = cx.as_mut().renderer.measure_text(&TextLayoutRequest {
                 text: display,
-                wrap: TextWrap::None,
-                max_width: None,
-                max_lines: Some(1),
+                wrap: options.wrap,
+                max_width,
+                max_lines: options.max_lines,
             });
             constraints.constrain(size + padding.size())
         });
@@ -156,36 +118,38 @@ where
             }
             let request = TextRequest {
                 text,
-                offset_x,
+                offset_x: offset.x,
+                offset_y: offset.y,
                 options,
             };
-            let start = cursor.min(anchor);
-            let end = cursor.max(anchor);
+            let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let start = renderer.text_cursor_rect(area, &request, start);
-                let end = renderer.text_cursor_rect(area, &request, end);
-                if let Some(selection) =
-                    blit::PhysicalRect::new(start.x, start.y, end.x - start.x, 1).intersection(area)
-                {
-                    renderer
-                        .cells(selection)
-                        .clear(Cell::default().style(CellStyle::new().background(selection_background)));
+                let mut rects = [PhysicalRect::default(); 64];
+                let count = renderer.text_range_rects(area, &request, start..end, &mut rects);
+                for rect in &rects[..count] {
+                    if let Some(selection) = rect.intersection(area) {
+                        renderer
+                            .cells(selection)
+                            .clear(Cell::default().style(CellStyle::new().background(selection_background)));
+                    }
                 }
             }
-            if focused
-                && let Some(cursor) = renderer
-                    .text_cursor_rect(area, &request, cursor)
-                    .intersection(area)
-            {
-                renderer
-                    .cells(cursor)
-                    .clear(Cell::default().style(CellStyle::new().background(cursor_background)));
+            if focused {
+                let mut rect = [PhysicalRect::default()];
+                if renderer.text_range_rects(area, &request, cursor..cursor, &mut rect) != 0
+                    && let Some(caret) = rect[0].intersection(area)
+                {
+                    renderer
+                        .cells(caret)
+                        .clear(Cell::default().style(CellStyle::new().background(cursor_background)));
+                }
             }
             let color = if display != text { placeholder_color } else { color };
             let text = FrameText::new(display)
                 .color(color)
                 .attributes(attributes)
-                .offset_x(offset_x)
+                .offset_x(offset.x)
+                .offset_y(offset.y)
                 .options(options);
             cx.context_mut().paint(area, &text);
         });

@@ -69,6 +69,7 @@ blit::builder! {
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
         offset_x: i32 = 0,
+        offset_y: i32 = 0,
         options: TextOptions = TextOptions::new(),
     }
 }
@@ -103,6 +104,7 @@ impl FrameText {
         TextRequest {
             text: self.text,
             offset_x: self.offset_x,
+            offset_y: self.offset_y,
             options: self.options,
         }
     }
@@ -154,6 +156,7 @@ impl<'a> From<fmt::Arguments<'a>> for TextSource<'a> {
 pub struct TextRequest {
     pub text: TextRun,
     pub offset_x: i32,
+    pub offset_y: i32,
     pub options: TextOptions,
 }
 
