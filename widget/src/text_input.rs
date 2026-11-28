@@ -158,13 +158,12 @@ pub fn drive<C: Context, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,
     multiline: bool,
-    keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>>,
+    keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit>,
     padding: Sides<C::Scalar>,
     text_run: impl FnOnce(&mut C, &str) -> R,
     mut offset_at: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
     mut caret_rect: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, usize) -> Option<Rect<C::Scalar>>,
 ) -> (Response, R) {
-    let keymap = keymap.unwrap_or(if multiline { multiline_keymap } else { default_keymap });
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
     let drag = ui.interact(if multiline {
@@ -172,7 +171,7 @@ pub fn drive<C: Context, R: Copy>(
     } else {
         interact::drag().axis(Axis::Horizontal)
     });
-    let editing = ui.interact(interact::keyboard(keymap).require_focus(true));
+    let editing = ui.interact(interact::keyboard(move |event| keymap(event, multiline)).require_focus(true));
     let mut focused = focus;
     if focused && editing == Some(Edit::Blur) {
         ui.clear_focus();
@@ -381,10 +380,18 @@ impl<T: Scalar> State<T> {
     }
 }
 
-/// default single line text editing bindings
-pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
+/// default text editing bindings
+///
+/// multiline inputs insert newlines on enter and move by visual lines
+pub fn default_keymap(event: KeyboardEvent<'_>, multiline: bool) -> Option<Edit> {
     match event {
-        KeyboardEvent::Text(text) if text.chars().any(|character| !character.is_control()) => Some(Edit::Insert),
+        KeyboardEvent::Text(text)
+            if text
+                .chars()
+                .any(|character| !character.is_control() || (multiline && character == '\n')) =>
+        {
+            Some(Edit::Insert)
+        }
         KeyboardEvent::Key(key) if key.pressed => {
             let extend = key.modifiers.shift();
             let macos = cfg!(target_os = "macos");
@@ -403,8 +410,16 @@ pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
                 Key::Character('z' | 'Z') if shortcut && extend => Edit::Redo,
                 Key::Character('z' | 'Z') if shortcut => Edit::Undo,
                 Key::Character('y' | 'Y') if !macos && shortcut => Edit::Redo,
+                Key::ArrowLeft if macos && shortcut && multiline => Edit::MoveToLineStart { extend },
+                Key::ArrowRight if macos && shortcut && multiline => Edit::MoveToLineEnd { extend },
                 Key::ArrowLeft if macos && shortcut => Edit::MoveToStart { extend },
                 Key::ArrowRight if macos && shortcut => Edit::MoveToEnd { extend },
+                Key::Character('a' | 'A') if macos && multiline && key.modifiers.control() => {
+                    Edit::MoveToLineStart { extend }
+                }
+                Key::Character('e' | 'E') if macos && multiline && key.modifiers.control() => {
+                    Edit::MoveToLineEnd { extend }
+                }
                 Key::Character('a' | 'A') if macos && key.modifiers.control() => Edit::MoveToStart { extend },
                 Key::Character('e' | 'E') if macos && key.modifiers.control() => Edit::MoveToEnd { extend },
                 Key::Backspace if word => Edit::DeleteWordBackward,
@@ -415,56 +430,20 @@ pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
                 Key::Delete => Edit::DeleteForward,
                 Key::ArrowLeft => Edit::MoveLeft { extend },
                 Key::ArrowRight => Edit::MoveRight { extend },
+                Key::ArrowUp if multiline && !(macos && shortcut) => Edit::MoveUp { extend },
+                Key::ArrowDown if multiline && !(macos && shortcut) => Edit::MoveDown { extend },
                 Key::ArrowUp => Edit::MoveToStart { extend },
                 Key::ArrowDown => Edit::MoveToEnd { extend },
+                Key::Home if !macos && multiline && !shortcut => Edit::MoveToLineStart { extend },
+                Key::End if !macos && multiline && !shortcut => Edit::MoveToLineEnd { extend },
                 Key::Home if !macos => Edit::MoveToStart { extend },
                 Key::End if !macos => Edit::MoveToEnd { extend },
+                Key::Enter if multiline && !shortcut => Edit::InsertNewline,
                 Key::Enter if !key.repeat => Edit::Submit,
                 Key::Enter => Edit::Ignore,
                 Key::Escape => Edit::Blur,
                 _ => return None,
             })
-        }
-        _ => None,
-    }
-}
-
-/// default multiline text editing bindings
-pub fn multiline_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
-    match event {
-        KeyboardEvent::Text(text)
-            if text
-                .chars()
-                .any(|character| !character.is_control() || character == '\n') =>
-        {
-            Some(Edit::Insert)
-        }
-        KeyboardEvent::Key(key) if key.pressed => {
-            let extend = key.modifiers.shift();
-            let macos = cfg!(target_os = "macos");
-            let shortcut = if macos {
-                key.modifiers.super_key()
-            } else {
-                key.modifiers.control()
-            };
-            match key.key {
-                Key::Enter if shortcut && !key.repeat => Some(Edit::Submit),
-                Key::Enter if shortcut => Some(Edit::Ignore),
-                Key::Enter => Some(Edit::InsertNewline),
-                Key::ArrowUp if macos && shortcut => Some(Edit::MoveToStart { extend }),
-                Key::ArrowDown if macos && shortcut => Some(Edit::MoveToEnd { extend }),
-                Key::ArrowUp => Some(Edit::MoveUp { extend }),
-                Key::ArrowDown => Some(Edit::MoveDown { extend }),
-                Key::ArrowLeft if macos && shortcut => Some(Edit::MoveToLineStart { extend }),
-                Key::ArrowRight if macos && shortcut => Some(Edit::MoveToLineEnd { extend }),
-                Key::Character('a' | 'A') if macos && key.modifiers.control() => Some(Edit::MoveToLineStart { extend }),
-                Key::Character('e' | 'E') if macos && key.modifiers.control() => Some(Edit::MoveToLineEnd { extend }),
-                Key::Home if !macos && shortcut => Some(Edit::MoveToStart { extend }),
-                Key::End if !macos && shortcut => Some(Edit::MoveToEnd { extend }),
-                Key::Home if !macos => Some(Edit::MoveToLineStart { extend }),
-                Key::End if !macos => Some(Edit::MoveToLineEnd { extend }),
-                _ => default_keymap(event),
-            }
         }
         _ => None,
     }

@@ -5,20 +5,19 @@ use blit_gui::{
     rectangle::{self, Rectangle},
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap},
 };
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap, multiline_keymap};
+pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<f32>;
 
 blit::builder! {
     /// single or multiline text editing with configurable keyboard bindings
     ///
-    /// [`Self::keymap`] overrides [`default_keymap`] (or [`multiline_keymap`] when [`Self::multiline`] is set).
+    /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
     /// return `None` to let an event bubble.
     /// the edited text lives in [`TextInputState`]
     pub struct TextInput<'a> {
         new(state: &'a mut TextInputState),
         multiline: bool = false,
-        #[into]
-        keymap: Option<fn(KeyboardEvent<'_>) -> Option<Edit>> = None,
+        keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         style: TextStyle<'a> = TextStyle::new(),
         padding: Sides<f32> = Sides::all(0.0),
         background: Color = Color::TRANSPARENT,
