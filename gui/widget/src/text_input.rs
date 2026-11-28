@@ -3,7 +3,7 @@ use blit_gui::{
     Context,
     color::Color,
     rectangle::{self, Rectangle},
-    text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap},
+    text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},
 };
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<f32>;
@@ -51,7 +51,7 @@ where
         let options = if multiline {
             TextOptions::new().wrap(TextWrap::Word)
         } else {
-            TextOptions::new().max_lines(1)
+            TextOptions::new().max_lines(1).vertical_align(VerticalAlign::Center)
         };
         let (response, text) = blit_widget::text_input::drive(
             &mut ui,

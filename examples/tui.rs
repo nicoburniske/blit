@@ -752,6 +752,7 @@ impl Widget<TuiContext> for &mut LayoutPage {
 
 struct TextPage {
     input_state: TextInputState,
+    area_state: TextInputState,
     sample: String,
     sample_spans: Vec<Span>,
     resize: ResizeState,
@@ -795,6 +796,7 @@ impl Default for TextPage {
         }
         Self {
             input_state: TextInputState::default(),
+            area_state: TextInputState::default(),
             sample,
             sample_spans,
             resize: ResizeState::new().size(Size::new(64, 16)),
@@ -815,6 +817,7 @@ impl Widget<TuiContext> for &mut TextPage {
     fn build(self, ui: Ui<'_>) {
         let TextPage {
             input_state,
+            area_state,
             sample,
             sample_spans,
             resize: text_resize,
@@ -918,6 +921,21 @@ impl Widget<TuiContext> for &mut TextPage {
                     input_preview.build(
                         TextInput::new(input_state)
                             .placeholder("type here")
+                            .padding(Sides::all(1))
+                            .color(colors::TEXT)
+                            .placeholder_color(colors::TEXT_DIM)
+                            .background(colors::TRACK)
+                            .selection_background(colors::SELECTED)
+                            .cursor_background(colors::ACCENT_DARK),
+                    );
+                }
+                {
+                    let mut area_preview = preview.child().item(flex::item().width(Sizing::grow()).height(6));
+                    area_preview.insert(panel(colors::SURFACE, " text area "));
+                    area_preview.build(
+                        TextInput::new(area_state)
+                            .multiline(true)
+                            .placeholder("type a few lines")
                             .padding(Sides::all(1))
                             .color(colors::TEXT)
                             .placeholder_color(colors::TEXT_DIM)

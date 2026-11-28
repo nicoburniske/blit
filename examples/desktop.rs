@@ -707,6 +707,7 @@ impl Widget<DesktopContext> for &mut TextPage {
 #[derive(Default)]
 struct InputPage {
     state: TextInputState,
+    area: TextInputState,
 }
 
 impl Widget<DesktopContext> for &mut InputPage {
@@ -717,42 +718,43 @@ impl Widget<DesktopContext> for &mut InputPage {
         body.insert(panel(colors::SURFACE));
         body.child()
             .insert(Text::new("input").style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-        body.child().build(|ui: Ui<'_>| {
-            let mut field = ui.constrain(Constraints::tight(Size::new(420.0, 40.0)));
-            let focused = field.interact(interact::focus());
-            let hovered = field.interact(interact::press()).hovered;
-            let border = if focused {
-                Border::solid(sz::BORDER, colors::ACCENT_DARK)
-            } else if hovered {
-                Border::solid(sz::BORDER, colors::CANVAS_BORDER)
-            } else {
-                Border::solid(sz::BORDER, colors::BORDER)
-            };
-            field.insert(
-                Rectangle::new()
-                    .background(LinearGradient::new(&colors::INPUT).angle(90.0))
-                    .border(border)
-                    .radius(BorderRadius::all(6.0)),
-            );
-            field.build(
-                TextInput::new(&mut self.state)
-                    .style(TextStyle {
-                        size: sz::MD,
-                        color: colors::TEXT,
-                        ..TextStyle::default()
-                    })
-                    .padding(Sides::xy(sz::SM, 10.0))
-                    .placeholder("Type here")
-                    .placeholder_color(colors::TEXT_MUTED)
-                    .selection_background(colors::ACCENT_DARK)
-                    .cursor_background(colors::ACCENT),
-            )
-        });
-        body.child().insert(Text::new("esc to unfocus").style(TextStyle {
-            size: sz::SM,
-            color: colors::TEXT_DIM,
-            ..TextStyle::default()
-        }));
+        for (state, multiline, height, placeholder) in [
+            (&mut self.state, false, 40.0, "Type here"),
+            (&mut self.area, true, 160.0, "Type a few lines"),
+        ] {
+            body.child().build(|ui: Ui<'_>| {
+                let mut field = ui.constrain(Constraints::tight(Size::new(420.0, height)));
+                let focused = field.interact(interact::focus());
+                let hovered = field.interact(interact::press()).hovered;
+                let border = if focused {
+                    Border::solid(sz::BORDER, colors::ACCENT_DARK)
+                } else if hovered {
+                    Border::solid(sz::BORDER, colors::CANVAS_BORDER)
+                } else {
+                    Border::solid(sz::BORDER, colors::BORDER)
+                };
+                field.insert(
+                    Rectangle::new()
+                        .background(LinearGradient::new(&colors::INPUT).angle(90.0))
+                        .border(border)
+                        .radius(BorderRadius::all(6.0)),
+                );
+                field.build(
+                    TextInput::new(state)
+                        .multiline(multiline)
+                        .style(TextStyle {
+                            size: sz::MD,
+                            color: colors::TEXT,
+                            ..TextStyle::default()
+                        })
+                        .padding(Sides::xy(sz::SM, 10.0))
+                        .placeholder(placeholder)
+                        .placeholder_color(colors::TEXT_MUTED)
+                        .selection_background(colors::ACCENT_DARK)
+                        .cursor_background(colors::ACCENT),
+                )
+            });
+        }
     }
 }
 
