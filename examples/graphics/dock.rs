@@ -43,7 +43,7 @@ impl Dock {
         toolbar.insert(
             blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 88))
                 .radius(BorderRadius::all(16.0))
-                .offset(0.0, 3.0)
+                .offset(blit::LogicalPoint::new(0.0, 3.0))
                 .blur(12.0),
         );
         toolbar.insert(

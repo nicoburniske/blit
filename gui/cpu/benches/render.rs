@@ -133,7 +133,7 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
                     card.insert(
                         Shadow::new(Color::rgba(0, 0, 0, 90))
                             .blur(10.0)
-                            .offset_y(4.0)
+                            .offset(blit::LogicalPoint::new(0.0, 4.0))
                             .radius(BorderRadius::all(8.0)),
                     );
                     card.insert(

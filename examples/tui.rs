@@ -10,7 +10,10 @@ use blit_tui::{
     color::Color,
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
-    text::{HorizontalAlign, Span, Text, TextAttributes, TextOptions, TextOverflow, TextWrap, VerticalAlign},
+    text::{
+        HorizontalAlign, RichText, Span, SpanStyle, Text, TextAttributes, TextOptions, TextOverflow, TextWrap,
+        VerticalAlign,
+    },
     widgets::{
         bar_chart::BarChart,
         block::{Block, Border, BorderSides, BorderStyle, Title},
@@ -749,6 +752,8 @@ impl Widget<TuiContext> for &mut LayoutPage {
 
 struct TextPage {
     input_state: TextInputState,
+    sample: String,
+    sample_spans: Vec<Span>,
     resize: ResizeState,
     attributes: TextAttributes,
     wrap: TextWrap,
@@ -761,8 +766,37 @@ struct TextPage {
 
 impl Default for TextPage {
     fn default() -> Self {
+        let mut sample = String::new();
+        let mut sample_spans = Vec::new();
+        for (value, style) in [
+            ("The TUI renderer lays out ", SpanStyle::new()),
+            (
+                "rich text",
+                SpanStyle::new().color(colors::ACCENT).attributes(TextAttributes::BOLD),
+            ),
+            (
+                " as one paragraph. Style boundaries do not change wrapping, alignment, or measurement. Toggle the controls to combine attributes across every span while ",
+                SpanStyle::new(),
+            ),
+            (
+                "individual spans",
+                SpanStyle::new()
+                    .color(colors::SECTION)
+                    .attributes(TextAttributes::UNDERLINE),
+            ),
+            (
+                " retain their own emphasis and the words continue flowing through the same layout.",
+                SpanStyle::new(),
+            ),
+        ] {
+            let start = sample.len();
+            sample.push_str(value);
+            sample_spans.push(Span::new(start..sample.len()).style(style));
+        }
         Self {
             input_state: TextInputState::default(),
+            sample,
+            sample_spans,
             resize: ResizeState::new().size(Size::new(64, 16)),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
@@ -781,6 +815,8 @@ impl Widget<TuiContext> for &mut TextPage {
     fn build(self, ui: Ui<'_>) {
         let TextPage {
             input_state,
+            sample,
+            sample_spans,
             resize: text_resize,
             attributes: text_attributes,
             wrap: text_wrap,
@@ -799,12 +835,9 @@ impl Widget<TuiContext> for &mut TextPage {
                 controls.child().build(|ui: Ui<'_>| {
                     let mut group = ui.layout(flex::column());
                     group.child().insert(Text::new("attributes").color(colors::TEXT_MUTED));
-                    let mut toggles = group.child().layout(
-                        wrap::horizontal()
-                            .item_gap(1)
-                            .run_gap(1)
-                            .align(Align::Center),
-                    );
+                    let mut toggles = group
+                        .child()
+                        .layout(wrap::horizontal().item_gap(1).run_gap(1).align(Align::Center));
                     for (label, attribute) in [
                         (" Bold ", TextAttributes::BOLD),
                         (" Dim ", TextAttributes::DIM),
@@ -818,10 +851,7 @@ impl Widget<TuiContext> for &mut TextPage {
                     .into_iter()
                     {
                         let selected = text_attributes.contains(attribute);
-                        if toggles
-                            .child()
-                            .build(Button::new(label, selected))
-                        {
+                        if toggles.child().build(Button::new(label, selected)) {
                             text_attributes.set(attribute, !selected);
                         }
                     }
@@ -843,10 +873,7 @@ impl Widget<TuiContext> for &mut TextPage {
                         ui,
                         "overflow",
                         text_overflow,
-                        &[
-                            (" Clip ", TextOverflow::Clip),
-                            (" Ellipsis ", TextOverflow::Ellipsis),
-                        ],
+                        &[(" Clip ", TextOverflow::Clip), (" Ellipsis ", TextOverflow::Ellipsis)],
                     );
                 });
                 controls.child().build(|ui: Ui<'_>| {
@@ -886,9 +913,7 @@ impl Widget<TuiContext> for &mut TextPage {
             .second(|ui| {
                 let mut preview = ui.layout(flex::column().gap(1)).pad(1);
                 {
-                    let mut input_preview = preview
-                        .child()
-                        .item(flex::item().width(Sizing::grow()).height(3));
+                    let mut input_preview = preview.child().item(flex::item().width(Sizing::grow()).height(3));
                     input_preview.insert(panel(colors::SURFACE, " input "));
                     input_preview.build(
                         TextInput::new(input_state)
@@ -902,15 +927,9 @@ impl Widget<TuiContext> for &mut TextPage {
                     );
                 }
                 {
-                    let mut resizable = preview
-                        .child()
-                        .item(flex::item().grow())
-                        .layout(()).pad(1);
+                    let mut resizable = preview.child().item(flex::item().grow()).layout(()).pad(1);
                     resizable.insert(panel(colors::SURFACE, " text "));
-                    let mut viewport = resizable
-                        .child()
-                        .layout(flex::column())
-                        .clip(0);
+                    let mut viewport = resizable.child().layout(flex::column()).clip(0);
                     viewport.insert(Block::new().background(colors::TRACK));
                     let mut options = TextOptions::new()
                         .wrap(*text_wrap)
@@ -925,27 +944,12 @@ impl Widget<TuiContext> for &mut TextPage {
                         .content(|ui| {
                             let mut paragraph = ui.layout(flex::column()).clip(0).pad(1);
                             paragraph.insert(
-                                Block::new().background(colors::CANVAS).border(
-                                    Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded),
-                                ),
+                                Block::new()
+                                    .background(colors::CANVAS)
+                                    .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded)),
                             );
-                            let sample = [
-                                Span::new("The TUI renderer lays out "),
-                                Span::new("rich text")
-                                    .color(colors::ACCENT)
-                                    .attributes(TextAttributes::BOLD),
-                                Span::new(
-                                    " as one paragraph. Style boundaries do not change wrapping, alignment, or measurement. Toggle the controls to combine attributes across every span while ",
-                                ),
-                                Span::new("individual spans")
-                                    .color(colors::SECTION)
-                                    .attributes(TextAttributes::UNDERLINE),
-                                Span::new(
-                                    " retain their own emphasis and the words continue flowing through the same layout.",
-                                ),
-                            ];
                             paragraph.child().item(flex::item().grow()).insert(
-                                Text::rich(&sample)
+                                RichText::new(sample, sample_spans)
                                     .color(colors::TEXT)
                                     .attributes(*text_attributes)
                                     .options(options),

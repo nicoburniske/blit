@@ -22,7 +22,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     color::{Color, Palette, PaletteSlot},
     image::{ImageData, ImageHandle},
-    text::{Span, TextAttributes, TextLayoutRequest, TextRequest, TextRun, TextWrap},
+    text::{Span, TextAttributes, TextOptions, TextRequest, TextRun, TextWrap},
 };
 
 const TEXT_RUN_CACHE_CAPACITY: usize = 2 * 1024 * 1024;
@@ -206,33 +206,37 @@ impl TuiRenderer {
         });
         handle
     }
+}
 
+//
+// text
+//
+
+impl TuiRenderer {
     pub fn text_run(&mut self, text: &str) -> TextRun {
-        self.rich_text(&[Span::new(text)])
+        self.rich_text(text, &[])
     }
 
-    pub fn rich_text(&mut self, spans: &[Span<'_>]) -> TextRun {
-        let len = spans.iter().map(|span| span.text.len()).sum();
-        assert!(u32::try_from(len).is_ok(), "tui text run too long");
-        let (_, index) = self.text_runs.get_or_insert(RunQuery(spans), |query| {
-            let mut text = String::with_capacity(len);
-            let mut resolved = Vec::with_capacity(query.0.len());
-            for span in query.0 {
-                let start = text.len();
-                text.push_str(span.text);
-                resolved.push(ResolvedSpan {
-                    start,
-                    end: text.len(),
-                    color: span.color,
-                    background: span.background,
-                    attributes: span.attributes,
-                    remove_attributes: span.remove_attributes,
-                });
-            }
+    /// spans that do not partition the text in order lay out as one unstyled span
+    pub fn rich_text(&mut self, text: &str, spans: &[Span]) -> TextRun {
+        assert!(u32::try_from(text.len()).is_ok(), "tui text run too long");
+        let default = [Span::new(0..text.len())];
+        let mut end = 0;
+        let partitioned = spans.iter().all(|span| {
+            let valid = span.range.start == end && span.range.end >= end && text.is_char_boundary(span.range.end);
+            end = span.range.end;
+            valid
+        });
+        let spans = if partitioned && !spans.is_empty() && end == text.len() {
+            spans
+        } else {
+            &default
+        };
+        let (_, index) = self.text_runs.get_or_insert(RunQuery { text, spans }, |query| {
             (
                 RunKey {
-                    text: text.into_boxed_str(),
-                    spans: resolved.into_boxed_slice(),
+                    text: query.text.into(),
+                    spans: query.spans.into(),
                 },
                 CachedRun {
                     graphemes: Box::default(),
@@ -243,18 +247,8 @@ impl TuiRenderer {
         TextRun(self.text_runs.handle(index))
     }
 
-    pub fn text_offset_at_position(
-        &mut self,
-        area: PhysicalRect,
-        request: &TextRequest,
-        position: PhysicalPoint,
-    ) -> usize {
-        let layout_index = self.layout_text(&TextLayoutRequest {
-            text: request.text,
-            wrap: request.options.wrap,
-            max_width: Some(area.width),
-            max_lines: request.options.max_lines,
-        });
+    pub fn offset_at_position(&mut self, area: PhysicalRect, request: &TextRequest, position: PhysicalPoint) -> usize {
+        let layout_index = self.layout_text(request.text, Some(area.width), request.options);
         let layout = self.text_layouts.get_index(layout_index);
         let line_index =
             (position.y - area.y + request.offset.y).clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
@@ -275,8 +269,8 @@ impl TuiRenderer {
         line.byte_end as usize
     }
 
-    pub fn measure_text(&mut self, request: &TextLayoutRequest) -> PhysicalSize {
-        let layout = self.layout_text(request);
+    pub fn measure(&mut self, text: TextRun, max_width: Option<i32>, options: TextOptions) -> PhysicalSize {
+        let layout = self.layout_text(text, max_width, options);
         let layout = self.text_layouts.get_index(layout);
         PhysicalSize {
             width: layout.width as i32,
@@ -286,19 +280,14 @@ impl TuiRenderer {
 
     /// returns the one cell caret at `offset`
     /// `upstream` keeps an offset at a soft wrap on the line it ends
-    pub fn text_caret_rect(
+    pub fn caret_rect(
         &mut self,
         area: PhysicalRect,
         request: &TextRequest,
         offset: usize,
         upstream: bool,
     ) -> PhysicalRect {
-        let layout_index = self.layout_text(&TextLayoutRequest {
-            text: request.text,
-            wrap: request.options.wrap,
-            max_width: Some(area.width),
-            max_lines: request.options.max_lines,
-        });
+        let layout_index = self.layout_text(request.text, Some(area.width), request.options);
         let layout = self.text_layouts.get_index(layout_index);
         let byte = offset as u32;
         let line_index = layout
@@ -320,19 +309,14 @@ impl TuiRenderer {
         )
     }
 
-    pub fn text_range_rects<'a>(
+    pub fn range_rects<'a>(
         &mut self,
         area: PhysicalRect,
         request: &TextRequest,
         range: std::ops::Range<usize>,
         scratch: &'a ScratchBuffer,
     ) -> Scratch<'a, PhysicalRect> {
-        let layout_index = self.layout_text(&TextLayoutRequest {
-            text: request.text,
-            wrap: request.options.wrap,
-            max_width: Some(area.width),
-            max_lines: request.options.max_lines,
-        });
+        let layout_index = self.layout_text(request.text, Some(area.width), request.options);
         let layout = self.text_layouts.get_index(layout_index);
         let capacity = layout.lines.len().min(area.height.max(0) as usize);
         let mut rects = scratch.alloc(capacity);
@@ -488,7 +472,7 @@ impl Scale<RunKey, CachedRun> for RunScale {
             + size_of::<RunKey>()
             + key.text.len()
             + run.graphemes.len() * size_of::<u32>()
-            + key.spans.len() * size_of::<ResolvedSpan>()
+            + key.spans.len() * size_of::<Span>()
     }
 }
 
@@ -507,80 +491,33 @@ struct CachedRun {
     screen_references: usize,
 }
 
-#[derive(Clone, Copy)]
-struct ResolvedSpan {
-    start: usize,
-    end: usize,
-    color: Option<Color>,
-    background: Option<Color>,
-    attributes: TextAttributes,
-    remove_attributes: TextAttributes,
-}
-
 struct RunKey {
     text: Box<str>,
-    spans: Box<[ResolvedSpan]>,
+    spans: Box<[Span]>,
 }
 
-struct RunQuery<'a>(&'a [Span<'a>]);
-
-fn hash_run_span(
-    text: &str,
-    color: Option<Color>,
-    background: Option<Color>,
-    attributes: TextAttributes,
-    remove_attributes: TextAttributes,
-    state: &mut impl Hasher,
-) {
-    text.hash(state);
-    color.hash(state);
-    background.hash(state);
-    attributes.hash(state);
-    remove_attributes.hash(state);
+struct RunQuery<'a> {
+    text: &'a str,
+    spans: &'a [Span],
 }
 
 impl Hash for RunQuery<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.len().hash(state);
-        for span in self.0 {
-            hash_run_span(
-                span.text,
-                span.color,
-                span.background,
-                span.attributes,
-                span.remove_attributes,
-                state,
-            );
-        }
+        self.text.hash(state);
+        self.spans.hash(state);
     }
 }
 
 impl Equivalent<RunKey> for RunQuery<'_> {
     fn equivalent(&self, key: &RunKey) -> bool {
-        key.spans.len() == self.0.len()
-            && key.spans.iter().zip(self.0).all(|(resolved, span)| {
-                key.text[resolved.start..resolved.end] == *span.text
-                    && resolved.color == span.color
-                    && resolved.background == span.background
-                    && resolved.attributes == span.attributes
-                    && resolved.remove_attributes == span.remove_attributes
-            })
+        *key.text == *self.text && *key.spans == *self.spans
     }
 }
 
 impl Hash for RunKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.spans.len().hash(state);
-        for span in &self.spans {
-            hash_run_span(
-                &self.text[span.start..span.end],
-                span.color,
-                span.background,
-                span.attributes,
-                span.remove_attributes,
-                state,
-            );
-        }
+        self.text.hash(state);
+        self.spans.hash(state);
     }
 }
 
@@ -686,7 +623,7 @@ impl TuiRenderer {
         }
     }
 
-    fn layout_text(&mut self, request: &TextLayoutRequest) -> usize {
+    fn layout_text(&mut self, text: TextRun, max_width: Option<i32>, options: TextOptions) -> usize {
         fn grapheme_width(grapheme: &str) -> Option<usize> {
             if grapheme.contains(char::is_control) {
                 return None;
@@ -723,18 +660,18 @@ impl TuiRenderer {
             true
         }
 
-        let max_columns = (request.wrap != TextWrap::None)
-            .then_some(request.max_width)
+        let max_columns = (options.wrap != TextWrap::None)
+            .then_some(max_width)
             .flatten()
             .map(|width| width.max(0) as usize);
-        let max_lines = usize::from(request.max_lines.unwrap_or(u16::MAX)).max(1);
+        let max_lines = usize::from(options.max_lines.unwrap_or(u16::MAX)).max(1);
         let key = LayoutKey {
-            text: request.text,
+            text,
             max_columns,
             max_lines,
-            wrap: request.wrap,
+            wrap: options.wrap,
         };
-        let run = self.text_run_index(request.text);
+        let run = self.text_run_index(text);
         if self.text_runs.get_index(run).graphemes.is_empty() {
             let text = &self.text_runs.get_key_index(run).text;
             let graphemes = text
@@ -754,7 +691,7 @@ impl TuiRenderer {
             graphemes.clear();
             start_line(lines, 0, 0, max_lines);
             let mut truncated = false;
-            match request.wrap {
+            match options.wrap {
                 TextWrap::Word => {
                     let mut next_run_grapheme = 0;
                     'tokens: for (token_offset, token) in text.split_word_bound_indices() {
@@ -851,7 +788,7 @@ impl TuiRenderer {
                         let Some(width) = grapheme_width(grapheme) else {
                             continue;
                         };
-                        if request.wrap == TextWrap::Character
+                        if options.wrap == TextWrap::Character
                             && max_columns.is_some_and(|maximum| lines.last().unwrap().width + width > maximum)
                             && lines.last().unwrap().width != 0
                             && !start_line(lines, graphemes.len(), start, max_lines)
@@ -912,7 +849,7 @@ mod tests {
     use super::*;
     use crate::{
         cell::{Cell as SurfaceCell, CellStyle},
-        text::{FrameText, HorizontalAlign, TextOptions, TextOverflow, VerticalAlign},
+        text::{FrameText, HorizontalAlign, SpanStyle, TextOptions, TextOverflow, VerticalAlign},
     };
 
     fn renderer(columns: u16, rows: u16) -> TuiRenderer {
@@ -1158,15 +1095,17 @@ mod tests {
     fn text_alignment_preserves_span_styles() {
         let mut renderer = renderer(7, 3);
         let spans = [
-            Span::new("err")
-                .color(Color::RED)
-                .background(Color::BLUE)
-                .attributes(TextAttributes::BOLD)
-                .remove_attributes(TextAttributes::ITALIC),
-            Span::new("or").attributes(TextAttributes::RAPID_BLINK),
+            Span::new(0..3).style(
+                SpanStyle::new()
+                    .color(Color::RED)
+                    .background(Color::BLUE)
+                    .attributes(TextAttributes::BOLD)
+                    .remove_attributes(TextAttributes::ITALIC),
+            ),
+            Span::new(3..5).style(SpanStyle::new().attributes(TextAttributes::RAPID_BLINK)),
         ];
-        let text = renderer.rich_text(&spans);
-        assert_eq!(renderer.rich_text(&spans), text);
+        let text = renderer.rich_text("error", &spans);
+        assert_eq!(renderer.rich_text("error", &spans), text);
         let area = PhysicalRect::new(0, 0, 5, 3);
         renderer.begin_frame();
         renderer.paint_text(
@@ -1207,7 +1146,7 @@ mod tests {
         renderer.end_frame();
         assert_eq!(renderer.plain_text(), "abcd\nx\n");
 
-        let text = renderer.rich_text(&[Span::new("abcdef").color(Color::RED)]);
+        let text = renderer.rich_text("abcdef", &[Span::new(0..6).style(SpanStyle::new().color(Color::RED))]);
         renderer.begin_frame();
         renderer.paint_text(screen, &FrameText::new(text).options(overflow));
         renderer.end_frame();
@@ -1237,14 +1176,9 @@ mod tests {
         let mut renderer = renderer(20, 4);
         let text = renderer.text_run("hello world");
         assert_eq!(renderer.text_run("hello world"), text);
-        let request = TextLayoutRequest {
-            text,
-            wrap: TextWrap::Word,
-            max_width: Some(7),
-            max_lines: None,
-        };
-        let layout = renderer.layout_text(&request);
-        assert_eq!(renderer.layout_text(&request), layout);
+        let options = TextOptions::new().wrap(TextWrap::Word);
+        let layout = renderer.layout_text(text, Some(7), options);
+        assert_eq!(renderer.layout_text(text, Some(7), options), layout);
         let layout = renderer.text_layouts.get_index(layout);
         assert_eq!(layout.lines.len(), 2);
         assert_eq!(layout.lines[0].width, 5);

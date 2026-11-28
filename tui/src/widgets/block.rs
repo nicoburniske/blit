@@ -6,7 +6,7 @@ use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, TextAttributes, TextLayoutRequest, TextOptions, TextRun, TextWrap},
+    text::{FrameText, TextAttributes, TextOptions, TextRun},
     widgets::shadow::Shadow,
 };
 
@@ -226,13 +226,11 @@ fn paint_title_row(
         return;
     }
     let mut measure = |title: TitleRun| {
-        let request = TextLayoutRequest {
-            text: title.text,
-            wrap: TextWrap::None,
-            max_width: None,
-            max_lines: Some(1),
-        };
-        context.as_mut().renderer.measure_text(&request).width as usize
+        context
+            .as_mut()
+            .renderer
+            .measure(title.text, None, TextOptions::new().max_lines(1))
+            .width as usize
     };
     let left_width = titles[0].map_or(0, &mut measure);
     let right_width = titles[2].map_or(0, &mut measure);

@@ -91,7 +91,7 @@ fn shadows_match_reference_pixels_and_incremental_damage() {
                             bottom_right: 2.0,
                             bottom_left: 5.0,
                         })
-                        .offset(2.5, -1.5)
+                        .offset(blit::LogicalPoint::new(2.5, -1.5))
                         .blur(if index % 3 == 0 { 0.0 } else { 3.25 })
                         .spread(if index == 6 { -20.0 } else { index as f32 - 2.0 })
                         .inset(index % 2 != 0);

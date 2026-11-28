@@ -6,7 +6,7 @@ use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, TextAttributes, TextLayoutRequest, TextOptions, TextRequest, TextWrap},
+    text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
 };
 
 blit::builder! {
@@ -65,11 +65,11 @@ where
             |cx, text| cx.as_mut().renderer.text_run(text),
             |cx, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.text_offset_at_position(area, &request, position)
+                cx.as_mut().renderer.offset_at_position(area, &request, position)
             },
             |cx, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.text_caret_rect(area, &request, cursor, upstream)
+                cx.as_mut().renderer.caret_rect(area, &request, cursor, upstream)
             },
         );
         let display = if state.value().is_empty() && !placeholder.is_empty() {
@@ -81,12 +81,7 @@ where
         ui.measure(move |cx, constraints| {
             let max_width = (multiline && constraints.max.width != i32::MAX)
                 .then_some((constraints.max.width - padding.size().width).max(0));
-            let size = cx.as_mut().renderer.measure_text(&TextLayoutRequest {
-                text: display,
-                wrap: options.wrap,
-                max_width,
-                max_lines: options.max_lines,
-            });
+            let size = cx.as_mut().renderer.measure(display, max_width, options);
             constraints.constrain(size + padding.size())
         });
         ui.paint(move |cx, area| {
@@ -101,7 +96,7 @@ where
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let rects = renderer.text_range_rects(area, &request, start..end, scratch);
+                let rects = renderer.range_rects(area, &request, start..end, scratch);
                 for rect in &*rects {
                     if let Some(selection) = rect.intersection(area) {
                         renderer
@@ -111,9 +106,7 @@ where
                 }
             }
             if response.focused
-                && let Some(caret) = renderer
-                    .text_caret_rect(area, &request, cursor, upstream)
-                    .intersection(area)
+                && let Some(caret) = renderer.caret_rect(area, &request, cursor, upstream).intersection(area)
             {
                 renderer
                     .cells(caret)

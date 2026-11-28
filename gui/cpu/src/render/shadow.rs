@@ -77,8 +77,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                     height: shape.height,
                     blur: math::ceilf(shadow.blur.max(0.0) * scale_factor).min(P::MAX_BLUR_RADIUS as f32) as i32,
                     radii: Radii::new(shadow.radius, scale_factor, shape.width, shape.height),
-                    offset_x: math::roundf(shadow.offset_x * scale_factor) as i32,
-                    offset_y: math::roundf(shadow.offset_y * scale_factor) as i32,
+                    offset_x: math::roundf(shadow.offset.x * scale_factor) as i32,
+                    offset_y: math::roundf(shadow.offset.y * scale_factor) as i32,
                     spread: math::roundf(shadow.spread * scale_factor) as i32,
                     inset: true,
                 },
@@ -86,8 +86,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
             )
         } else {
             let area = LogicalRect {
-                x: cx.area.x + shadow.offset_x - shadow.spread,
-                y: cx.area.y + shadow.offset_y - shadow.spread,
+                x: cx.area.x + shadow.offset.x - shadow.spread,
+                y: cx.area.y + shadow.offset.y - shadow.spread,
                 width: cx.area.width + shadow.spread * 2.0,
                 height: cx.area.height + shadow.spread * 2.0,
             };

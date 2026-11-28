@@ -4,7 +4,7 @@ use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, HorizontalAlign, TextAttributes, TextLayoutRequest, TextOptions, TextWrap},
+    text::{FrameText, HorizontalAlign, TextAttributes, TextOptions},
 };
 
 blit::builder! {
@@ -39,12 +39,7 @@ where
                 |label| {
                     cx.as_mut()
                         .renderer
-                        .measure_text(&TextLayoutRequest {
-                            text: label,
-                            wrap: TextWrap::None,
-                            max_width: None,
-                            max_lines: Some(1),
-                        })
+                        .measure(label, None, TextOptions::new().max_lines(1))
                         .width
                 },
             );

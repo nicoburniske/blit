@@ -31,8 +31,8 @@ fn draw(shadow: &Shadow, cx: &mut DrawContext<'_>) {
             return;
         };
         let blur = (shadow.blur.max(0.0) * scale).ceil() as i32;
-        let offset_x = (shadow.offset_x * scale).round() as i32;
-        let offset_y = (shadow.offset_y * scale).round() as i32;
+        let offset_x = (shadow.offset.x * scale).round() as i32;
+        let offset_y = (shadow.offset.y * scale).round() as i32;
         let spread = (shadow.spread * scale).round() as i32;
         renderer.instances.push(Instance {
             shape: physical_rect(shape),
@@ -45,8 +45,8 @@ fn draw(shadow: &Shadow, cx: &mut DrawContext<'_>) {
         });
     } else {
         let area = LogicalRect {
-            x: cx.area.x + shadow.offset_x - shadow.spread,
-            y: cx.area.y + shadow.offset_y - shadow.spread,
+            x: cx.area.x + shadow.offset.x - shadow.spread,
+            y: cx.area.y + shadow.offset.y - shadow.spread,
             width: cx.area.width + shadow.spread * 2.0,
             height: cx.area.height + shadow.spread * 2.0,
         };

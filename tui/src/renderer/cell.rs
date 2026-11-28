@@ -6,7 +6,7 @@ use unicode_width::UnicodeWidthChar;
 use super::{Cells, Glyph, TuiRenderer};
 use crate::{
     color::Color,
-    text::{FrameText, HorizontalAlign, TextAttributes, TextLayoutRequest, TextOverflow, VerticalAlign},
+    text::{FrameText, HorizontalAlign, Span, TextAttributes, TextOverflow, VerticalAlign},
 };
 
 blit::builder! {
@@ -241,15 +241,9 @@ impl TuiRenderer {
         if left >= right || top >= bottom {
             return;
         }
-        let layout_request = TextLayoutRequest {
-            text: request.text,
-            wrap: request.options.wrap,
-            max_width: Some(area.width),
-            max_lines: request.options.max_lines,
-        };
         let run = self.text_run_index(request.text);
         let cell_run = run as u32;
-        let layout = self.layout_text(&layout_request);
+        let layout = self.layout_text(request.text, Some(area.width), request.options);
         let layout = self.text_layouts.get_index(layout);
         let spans = &self.text_runs.get_key_index(run).spans;
         let mut span_index = 0;
@@ -258,12 +252,13 @@ impl TuiRenderer {
             foreground: request.color,
             attributes: request.attributes,
         };
-        let resolve_style = |span: &super::ResolvedSpan| {
-            let mut attributes = request.attributes | span.attributes;
-            attributes.set(span.remove_attributes, false);
+        let resolve_style = |span: &Span| {
+            let style = span.style;
+            let mut attributes = request.attributes | style.attributes;
+            attributes.set(style.remove_attributes, false);
             CellStyle {
-                background: span.background.or(background),
-                foreground: span.color.unwrap_or(request.color),
+                background: style.background.or(background),
+                foreground: style.color.unwrap_or(request.color),
                 attributes,
             }
         };
@@ -322,7 +317,7 @@ impl TuiRenderer {
             for (grapheme, width, byte_offset) in graphemes {
                 let style = if let Some(byte_offset) = byte_offset {
                     let previous = span_index;
-                    while span_index + 1 < spans.len() && byte_offset >= spans[span_index].end {
+                    while span_index + 1 < spans.len() && byte_offset >= spans[span_index].range.end {
                         span_index += 1;
                     }
                     if span_index != previous {
