@@ -379,7 +379,7 @@ fn scrollbar_input<C: Context, S: Local>(
 
 /// wheel scrolling and touch panning over the content
 fn content_input<C: Context, S: Local>(ui: &mut Ui<'_, C, S>, axis: Axis) -> interact::scroll::Response {
-    let scroll = ui.interact(interact::scroll());
+    let scroll = ui.interact(interact::scroll().axis(axis));
     let pan = ui.interact(interact::drag().axis(axis).touch_only(true));
     if !pan.active && !pan.deactivated {
         return scroll;
@@ -414,13 +414,10 @@ fn content_motion<C: Context, S: Local>(
         return 0.0;
     }
     let moving = motion.active || motion.deactivated || motion.delta != Point::ZERO;
-    let mut delta = match axis {
+    let delta = match axis {
         Axis::Horizontal => motion.delta.x,
         Axis::Vertical => motion.delta.y,
     };
-    if axis == Axis::Horizontal && delta == 0.0 {
-        delta = motion.delta.y;
-    }
     let mut direct_delta = delta * scroll_speed;
     if motion.continuous {
         if motion.activated || motion.deactivated && !motion.released {
