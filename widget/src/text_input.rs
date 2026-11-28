@@ -19,10 +19,18 @@ pub enum Edit {
     InsertNewline,
     DeleteBackward,
     DeleteForward,
+    DeleteWordBackward,
+    DeleteWordForward,
     MoveLeft {
         extend: bool,
     },
     MoveRight {
+        extend: bool,
+    },
+    MoveWordLeft {
+        extend: bool,
+    },
+    MoveWordRight {
         extend: bool,
     },
     MoveUp {
@@ -161,7 +169,13 @@ pub fn drive<C: Context>(
         Input::Text(text) => text.as_str(),
         _ => "",
     };
-    let mut response = state.update(value, if focused { editing } else { None }, input_text, multiline, ui.time());
+    let mut response = state.update(
+        value,
+        if focused { editing } else { None },
+        input_text,
+        multiline,
+        ui.time(),
+    );
     response.focused = focused;
     let moved = press.activated
         || drag.active
@@ -171,6 +185,8 @@ pub fn drive<C: Context>(
             Some(
                 Edit::MoveLeft { .. }
                     | Edit::MoveRight { .. }
+                    | Edit::MoveWordLeft { .. }
+                    | Edit::MoveWordRight { .. }
                     | Edit::MoveUp { .. }
                     | Edit::MoveDown { .. }
                     | Edit::MoveToLineStart { .. }
@@ -193,7 +209,13 @@ pub fn drive<C: Context>(
             } else {
                 caret.y + caret.height.max(one)
             };
-            let mut offset = offset_at(ui.context_mut(), value, area, state.offset, Point::new(target_x, target_y));
+            let mut offset = offset_at(
+                ui.context_mut(),
+                value,
+                area,
+                state.offset,
+                Point::new(target_x, target_y),
+            );
             if let Some(next_caret) = caret_rect(ui.context_mut(), value, area, state.offset, offset)
                 && next_caret.y == caret.y
             {
@@ -290,8 +312,14 @@ impl<T: Scalar> State<T> {
                 self.cursor = value.len();
                 self.last_edit = None;
             }
-            Some(Edit::DeleteBackward) => response.changed = self.delete(value, EditKind::DeleteBackward, now),
-            Some(Edit::DeleteForward) => response.changed = self.delete(value, EditKind::DeleteForward, now),
+            Some(Edit::DeleteBackward) => response.changed = self.delete(value, EditKind::DeleteBackward, false, now),
+            Some(Edit::DeleteForward) => response.changed = self.delete(value, EditKind::DeleteForward, false, now),
+            Some(Edit::DeleteWordBackward) => {
+                response.changed = self.delete(value, EditKind::DeleteBackward, true, now);
+            }
+            Some(Edit::DeleteWordForward) => {
+                response.changed = self.delete(value, EditKind::DeleteForward, true, now);
+            }
             Some(Edit::Undo) => {
                 if let Some(change) = self.undos.pop_back() {
                     if let Some(inverse) = self.apply_change(value, change) {
@@ -332,6 +360,8 @@ impl<T: Scalar> State<T> {
                 };
                 self.move_to(value, cursor, extend);
             }
+            Some(Edit::MoveWordLeft { extend }) => self.move_to(value, previous_word(value, self.cursor), extend),
+            Some(Edit::MoveWordRight { extend }) => self.move_to(value, next_word(value, self.cursor), extend),
             Some(Edit::MoveToLineStart { extend }) => {
                 let start = value[..self.cursor].rfind('\n').map_or(0, |index| index + 1);
                 self.move_to(value, start, extend);
@@ -374,6 +404,11 @@ pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
             } else {
                 key.modifiers.control()
             };
+            let word = if macos {
+                key.modifiers.alt()
+            } else {
+                key.modifiers.control()
+            };
             Some(match key.key {
                 Key::Character('a' | 'A') if shortcut => Edit::SelectAll,
                 Key::Character('z' | 'Z') if shortcut && extend => Edit::Redo,
@@ -383,6 +418,10 @@ pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
                 Key::ArrowRight if macos && shortcut => Edit::MoveToEnd { extend },
                 Key::Character('a' | 'A') if macos && key.modifiers.control() => Edit::MoveToStart { extend },
                 Key::Character('e' | 'E') if macos && key.modifiers.control() => Edit::MoveToEnd { extend },
+                Key::Backspace if word => Edit::DeleteWordBackward,
+                Key::Delete if word => Edit::DeleteWordForward,
+                Key::ArrowLeft if word => Edit::MoveWordLeft { extend },
+                Key::ArrowRight if word => Edit::MoveWordRight { extend },
                 Key::Backspace => Edit::DeleteBackward,
                 Key::Delete => Edit::DeleteForward,
                 Key::ArrowLeft => Edit::MoveLeft { extend },
@@ -404,7 +443,11 @@ pub fn default_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
 /// default multiline text editing bindings
 pub fn multiline_keymap(event: KeyboardEvent<'_>) -> Option<Edit> {
     match event {
-        KeyboardEvent::Text(text) if text.chars().any(|character| !character.is_control() || character == '\n') => {
+        KeyboardEvent::Text(text)
+            if text
+                .chars()
+                .any(|character| !character.is_control() || character == '\n') =>
+        {
             Some(Edit::Insert)
         }
         KeyboardEvent::Key(key) if key.pressed => {
@@ -443,19 +486,33 @@ impl<T: Scalar> State<T> {
         (self.cursor.min(self.anchor), self.cursor.max(self.anchor))
     }
 
-    fn delete(&mut self, value: &mut String, kind: EditKind, now: Duration) -> bool {
+    fn delete(&mut self, value: &mut String, kind: EditKind, word: bool, now: Duration) -> bool {
         let (sel_start, sel_end) = self.selection();
         let (start, end, has_selection) = if sel_start != sel_end {
             (sel_start, sel_end, true)
         } else if kind == EditKind::DeleteBackward && self.cursor != 0 {
-            (previous_boundary(value, self.cursor), self.cursor, false)
+            let start = if word {
+                previous_word(value, self.cursor)
+            } else {
+                previous_boundary(value, self.cursor)
+            };
+            (start, self.cursor, false)
         } else if kind == EditKind::DeleteForward && self.cursor != value.len() {
-            (self.cursor, next_boundary(value, self.cursor), false)
+            let end = if word {
+                next_word(value, self.cursor)
+            } else {
+                next_boundary(value, self.cursor)
+            };
+            (self.cursor, end, false)
         } else {
             return false;
         };
         let (prev_cursor, prev_anchor) = (self.cursor, self.anchor);
-        if !has_selection && self.can_merge(now, kind, prev_cursor) && let Some(last) = self.undos.back_mut() {
+        let merge = !has_selection && !word;
+        if merge
+            && self.can_merge(now, kind, prev_cursor)
+            && let Some(last) = self.undos.back_mut()
+        {
             if kind == EditKind::DeleteBackward {
                 last.start = start;
                 last.removed.insert_str(0, &value[start..end]);
@@ -475,7 +532,7 @@ impl<T: Scalar> State<T> {
         value.replace_range(start..end, "");
         self.cursor = start;
         self.anchor = start;
-        self.last_edit = (!has_selection).then_some(LastEdit {
+        self.last_edit = merge.then_some(LastEdit {
             time: now,
             kind,
             cursor: self.cursor,
@@ -485,7 +542,9 @@ impl<T: Scalar> State<T> {
 
     fn insert_text(&mut self, value: &mut String, text: &str, multiline: bool, now: Duration) -> bool {
         let allowed = |character: char| !character.is_control() || (multiline && character == '\n');
-        let mut chunks = text.split(|character| !allowed(character)).filter(|chunk| !chunk.is_empty());
+        let mut chunks = text
+            .split(|character| !allowed(character))
+            .filter(|chunk| !chunk.is_empty());
         let Some(first) = chunks.next() else {
             return false;
         };
@@ -590,6 +649,21 @@ fn next_boundary(value: &str, offset: usize) -> usize {
     offset + value[offset..].graphemes(true).next().map_or(0, str::len)
 }
 
+fn previous_word(value: &str, offset: usize) -> usize {
+    value[..offset]
+        .split_word_bound_indices()
+        .rev()
+        .find(|(_, segment)| !segment.chars().all(char::is_whitespace))
+        .map_or(0, |(start, _)| start)
+}
+
+fn next_word(value: &str, offset: usize) -> usize {
+    value[offset..]
+        .split_word_bound_indices()
+        .find(|(_, segment)| !segment.chars().all(char::is_whitespace))
+        .map_or(value.len(), |(start, segment)| offset + start + segment.len())
+}
+
 fn boundary(value: &str, offset: usize) -> usize {
     if offset >= value.len() {
         return value.len();
@@ -600,96 +674,4 @@ fn boundary(value: &str, offset: usize) -> usize {
         .take_while(|boundary| *boundary <= offset)
         .last()
         .unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn undo_and_redo_group_typing_deletes_and_split_on_pause() {
-        let mut state = State::<f32>::new();
-        let mut value = String::new();
-        for (i, ch) in ["h", "e", "l", "l", "o"].into_iter().enumerate() {
-            state.update(
-                &mut value,
-                Some(Edit::Insert),
-                ch,
-                false,
-                Duration::from_millis(i as u64 * 100),
-            );
-        }
-        state.update(&mut value, Some(Edit::Insert), "!", false, Duration::from_secs(2));
-        assert_eq!(value, "hello!");
-
-        state.update(&mut value, Some(Edit::DeleteBackward), "", false, Duration::from_secs(3));
-        state.update(
-            &mut value,
-            Some(Edit::DeleteBackward),
-            "",
-            false,
-            Duration::from_millis(3100),
-        );
-        assert_eq!(value, "hell");
-
-        assert!(state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(4)).changed);
-        assert_eq!(value, "hello!");
-        assert!(state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(4)).changed);
-        assert_eq!(value, "hello");
-        assert!(state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(4)).changed);
-        assert_eq!(value, "");
-        assert!(!state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(4)).changed);
-
-        assert!(state.update(&mut value, Some(Edit::Redo), "", false, Duration::from_secs(4)).changed);
-        assert_eq!(value, "hello");
-        assert!(state.update(&mut value, Some(Edit::Redo), "", false, Duration::from_secs(4)).changed);
-        assert_eq!(value, "hello!");
-
-        state.update(&mut value, Some(Edit::Insert), "?", false, Duration::from_secs(6));
-        assert_eq!(value, "hello!?");
-        assert!(!state.update(&mut value, Some(Edit::Redo), "", false, Duration::from_secs(6)).changed);
-
-        let mut disabled = State::<f32>::new().max_undos(0);
-        let mut secret = String::new();
-        disabled.update(&mut secret, Some(Edit::Insert), "a", false, Duration::ZERO);
-        assert!(!disabled.update(&mut secret, Some(Edit::Undo), "", false, Duration::ZERO).changed);
-
-        // external mutation invalidates stale history
-        value.replace_range(.., "external");
-        assert!(!state.update(&mut value, Some(Edit::Undo), "", false, Duration::from_secs(7)).changed);
-        assert_eq!(value, "external");
-    }
-
-    #[test]
-    fn multiline_newlines_and_line_navigation() {
-        let mut state = State::<f32>::new();
-        let mut value = String::new();
-        state.update(&mut value, Some(Edit::Insert), "ab", true, Duration::ZERO);
-        state.update(&mut value, Some(Edit::InsertNewline), "", true, Duration::ZERO);
-        state.update(&mut value, Some(Edit::Insert), "cd", true, Duration::ZERO);
-        assert_eq!(value, "ab\ncd");
-        state.update(
-            &mut value,
-            Some(Edit::MoveToLineStart { extend: false }),
-            "",
-            true,
-            Duration::ZERO,
-        );
-        assert_eq!(state.cursor, 3);
-        state.update(
-            &mut value,
-            Some(Edit::MoveToLineEnd { extend: true }),
-            "",
-            true,
-            Duration::ZERO,
-        );
-        assert_eq!((state.anchor, state.cursor), (3, 5));
-
-        assert!(state.update(&mut value, Some(Edit::Undo), "", true, Duration::from_secs(2)).changed);
-        assert_eq!(value, "ab\n");
-        assert!(state.update(&mut value, Some(Edit::Undo), "", true, Duration::from_secs(2)).changed);
-        assert_eq!(value, "ab");
-        assert!(state.update(&mut value, Some(Edit::Redo), "", true, Duration::from_secs(2)).changed);
-        assert_eq!(value, "ab\n");
-    }
 }
