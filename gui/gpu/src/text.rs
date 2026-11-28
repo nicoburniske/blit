@@ -26,14 +26,11 @@ fn draw(value: &FrameText, cx: &mut DrawContext<'_>) {
     let Some(visible_area) = area.intersection(bounds) else {
         return;
     };
-    renderer.resolved_glyphs.clear();
-    renderer
-        .text
-        .resolve(cx.area, &request, scale, &mut renderer.resolved_glyphs);
+    let resolved = renderer.text.resolve(cx.area, &request, scale, &renderer.scratch);
     let mut current_span = None::<u32>;
     let mut color = 0u32;
     let mut alpha = 0u8;
-    for &prepared in &renderer.resolved_glyphs {
+    for &prepared in &*resolved {
         if current_span != Some(prepared.span) {
             current_span = Some(prepared.span);
             let span_color = value.span_color(cx.list, prepared.span as usize);
@@ -412,13 +409,14 @@ mod tests {
         let run = text.text_run("a ", TextStyle::new());
         let area = blit::LogicalRect::new(0.0, 0.0, 100.0, 100.0);
         let mut request = TextRequest::new(run);
-        let mut resolved = Vec::new();
-        text.resolve(area, &request, 1.0, &mut resolved);
-        let keys = [resolved[0].key, resolved[1].key];
+        let scratch = blit::ScratchBuffer::default();
+        let keys = {
+            let resolved = text.resolve(area, &request, 1.0, &scratch);
+            [resolved[0].key, resolved[1].key]
+        };
         text.finish_frame();
         request.text = text.text_run("a other", TextStyle::new());
-        resolved.clear();
-        text.resolve(area, &request, 1.0, &mut resolved);
+        let resolved = text.resolve(area, &request, 1.0, &scratch);
         assert_eq!(keys[0], resolved[0].key);
 
         let size = [PAGE_SIZE * 4; 2];

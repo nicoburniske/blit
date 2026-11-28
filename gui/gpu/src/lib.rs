@@ -12,13 +12,13 @@ mod timestamp;
 
 use std::hash::Hasher;
 
-use blit::{LogicalRect, PhysicalRect, Scale2};
+use blit::{LogicalRect, PhysicalRect, Scale2, ScratchBuffer};
 use blit_gui::{
     color::Color,
     display_list::{Compare, DisplayList},
     image::{ImageData, ImageFormat, ImageHandle},
     style::BorderRadius,
-    text::{PositionedGlyph, TextSystem},
+    text::TextSystem,
 };
 use blit_profile::{FrameId, FrameProfiler, StageId};
 use blit_util::arena::Arena;
@@ -69,7 +69,7 @@ pub struct Renderer {
     images: Arena<StoredImage>,
     empty_image: ImageHandle,
     glyphs: text::GlyphAtlas,
-    resolved_glyphs: Vec<PositionedGlyph>,
+    scratch: ScratchBuffer,
     empty_texture: wgpu::BindGroup,
     upload: Vec<u8>,
     text: Box<dyn TextSystem>,
@@ -361,7 +361,7 @@ impl Renderer {
             images,
             empty_image,
             glyphs,
-            resolved_glyphs: Vec::new(),
+            scratch: ScratchBuffer::default(),
             empty_texture,
             upload: Vec::new(),
             text,
@@ -806,6 +806,7 @@ impl Renderer {
         self.calls.clear();
         self.paint_clip = 0;
         self.paint_clips.clear();
+        self.scratch.prepare();
         self.text.finish_frame();
         self.images.retain(|image| !image.handle.is_uniquely_owned());
     }

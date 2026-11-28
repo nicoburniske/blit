@@ -1,12 +1,12 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem::size_of, ops::Range, ptr::NonNull};
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{LogicalRect, Paint, PhysicalRect, Scale2, ScratchBuffer};
 use blit_gui::{
     color::Color,
     damage::DamageTracker,
     display_list::DisplayList,
-    text::{FrameText, GlyphFormat, GlyphImage, GlyphKey, PositionedGlyph, TextSystem},
+    text::{FrameText, GlyphFormat, GlyphImage, GlyphKey, TextSystem},
 };
 use blit_util::cache::{DeferredCache, Scale};
 
@@ -43,7 +43,7 @@ fn draw_text<P: Pixel>(_: &FrameText, cx: &mut DrawContext<'_, P>) {
 pub struct TextRenderer {
     pub system: Box<dyn TextSystem>,
     glyphs: DeferredCache<GlyphKey, GlyphImage, GlyphScale>,
-    resolved: Vec<PositionedGlyph>,
+    scratch: ScratchBuffer,
     prepared: Vec<PreparedGlyph>,
     runs: Vec<PreparedRun>,
     coverage: Vec<u8>,
@@ -54,7 +54,7 @@ impl TextRenderer {
         Self {
             system,
             glyphs: DeferredCache::new(GlyphScale, config.glyph_cache_capacity),
-            resolved: Vec::new(),
+            scratch: ScratchBuffer::default(),
             prepared: Vec::new(),
             runs: Vec::new(),
             coverage: Vec::new(),
@@ -70,9 +70,7 @@ impl TextRenderer {
     ) -> (PreparedText, PhysicalRect) {
         let request = text.request();
         let area = placement.to_physical(Scale2::uniform(scale_factor));
-        self.resolved.clear();
-        self.system
-            .resolve(placement, &request, scale_factor, &mut self.resolved);
+        let resolved = self.system.resolve(placement, &request, scale_factor, &self.scratch);
         let glyph_start = self.prepared.len() as u32;
         let run_start = self.runs.len() as u32;
         let mut bounds = None::<PhysicalRect>;
@@ -82,7 +80,7 @@ impl TextRenderer {
         let mut start = self.prepared.len() as u32;
         let mut top = i32::MAX;
         let mut bottom = i32::MIN;
-        for &prepared in &self.resolved {
+        for &prepared in &*resolved {
             if current_span != Some(prepared.span) || prepared.origin.y != current_baseline {
                 if start != self.prepared.len() as u32 {
                     self.runs.push(PreparedRun {
@@ -275,6 +273,7 @@ impl TextRenderer {
     pub fn finish_frame(&mut self) {
         self.prepared.clear();
         self.runs.clear();
+        self.scratch.prepare();
         self.glyphs.trim_to_weight();
         self.system.finish_frame();
     }

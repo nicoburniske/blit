@@ -313,13 +313,19 @@ impl TextSystem for Backend {
         rects
     }
 
-    fn resolve(&mut self, area: LogicalRect, request: &TextRequest, scale: f32, glyphs: &mut Vec<PositionedGlyph>) {
+    fn resolve<'a>(
+        &mut self,
+        area: LogicalRect,
+        request: &TextRequest,
+        scale: f32,
+        scratch: &'a ScratchBuffer,
+    ) -> Scratch<'a, PositionedGlyph> {
         let width = area.width.max(0.0);
         let height = area.height.max(0.0);
         let options = request.options;
         let max_width = (options.wrap != TextWrap::None || options.overflow == TextOverflow::Ellipsis).then_some(width);
         let Some(source_index) = self.prepare_source(request.text, options.wrap, max_width) else {
-            return;
+            return scratch.alloc(0);
         };
         let cache_key = ResolvedKey {
             max_width: (options.overflow == TextOverflow::Ellipsis).then(|| width.to_bits()),
@@ -461,7 +467,7 @@ impl TextSystem for Backend {
             }
         }
         let resolved = shaped.resolved.as_ref().unwrap();
-        glyphs.reserve(resolved.glyphs.len());
+        let mut glyphs = scratch.alloc(resolved.glyphs.len());
         let align_y = align_offset_y(options.vertical_align, height, resolved.total_height);
         let origin_y = area.y - request.offset.y + align_y;
         let shift = self.subpixel_shift;
@@ -488,6 +494,7 @@ impl TextSystem for Backend {
                 }
             }));
         }
+        glyphs
     }
 
     fn rasterize(&mut self, key: GlyphKey) -> GlyphImage {
@@ -1019,8 +1026,8 @@ mod tests {
             let area = LogicalRect::new(0.0, 0.0, 200.0, 200.0);
             let request = TextRequest::new(run);
             let measured = backend.measure(run, None, TextOptions::new());
-            let mut glyphs = Vec::new();
-            backend.resolve(area, &request, 1.0, &mut glyphs);
+            let scratch = ScratchBuffer::default();
+            let glyphs = backend.resolve(area, &request, 1.0, &scratch);
             let metrics = FontRef::from_index(FONT, 0).unwrap().metrics(&[]).scale(size);
             let height = size * 1.2;
             let baseline = (height - metrics.ascent - metrics.descent) / 2.0 + metrics.ascent;
@@ -1066,8 +1073,8 @@ mod tests {
         }
 
         let ellipsis_request = TextRequest::new(run).options(TextOptions::new().overflow(TextOverflow::Ellipsis));
-        let mut glyphs = Vec::new();
-        backend.resolve(area, &ellipsis_request, 1.0, &mut glyphs);
+        let scratch = ScratchBuffer::default();
+        let glyphs = backend.resolve(area, &ellipsis_request, 1.0, &scratch);
         let ellipsis = FontRef::from_index(FONT, 0).unwrap().charmap().map('…');
         assert_eq!(glyphs.last().unwrap().key.glyph, ellipsis);
         assert!(backend.rasterize(glyphs[0].key).metrics.width > 0);
@@ -1146,9 +1153,8 @@ mod tests {
         let wrapped_run = backend.text_run("hello world again", TextStyle::default());
         let measured = backend.measure(wrapped_run, Some(80.0), wrapped_options);
         assert!(measured.width < 80.0);
-        let mut glyphs = Vec::new();
         let req = TextRequest::new(wrapped_run).options(wrapped_options);
-        backend.resolve(LogicalRect::new(0.0, 0.0, measured.width, measured.height), &req, 1.0, &mut glyphs);
+        backend.resolve(LogicalRect::new(0.0, 0.0, measured.width, measured.height), &req, 1.0, &scratch);
         let index = backend.sources.index(wrapped_run.0).unwrap();
         assert!(backend.sources.get_index(index).word.as_ref().unwrap().resolved.is_some());
         backend.measure(wrapped_run, Some(80.0), wrapped_options);

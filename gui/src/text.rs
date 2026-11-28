@@ -1,4 +1,4 @@
-use alloc::{borrow::Cow, vec::Vec};
+use alloc::borrow::Cow;
 use core::{
     fmt,
     hash::{Hash, Hasher},
@@ -44,9 +44,15 @@ pub trait TextSystem: 'static {
         scratch: &'a ScratchBuffer,
     ) -> Scratch<'a, LogicalRect>;
 
-    /// appends positioned glyphs for painting
+    /// returns positioned glyphs for painting in `scratch`
     /// returned glyph keys remain valid for rasterize until finish_frame
-    fn resolve(&mut self, area: LogicalRect, request: &TextRequest, scale: f32, glyphs: &mut Vec<PositionedGlyph>);
+    fn resolve<'a>(
+        &mut self,
+        area: LogicalRect,
+        request: &TextRequest,
+        scale: f32,
+        scratch: &'a ScratchBuffer,
+    ) -> Scratch<'a, PositionedGlyph>;
 
     /// equal keys must produce identical pixels and bearings
     fn rasterize(&mut self, key: GlyphKey) -> GlyphImage;
