@@ -150,11 +150,7 @@ where
             }
         };
         let colors = ui.store_mut().slice_from(&[self.style.color]);
-        ui.insert(
-            FrameText::new(run, colors)
-                .offset(self.offset)
-                .options(self.options),
-        );
+        ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
     }
 }
 
@@ -189,11 +185,7 @@ where
             )
         }
         let colors = colors.finish();
-        ui.insert(
-            FrameText::new(run, colors)
-                .offset(self.offset)
-                .options(self.options),
-        );
+        ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
     }
 }
 
@@ -222,8 +214,8 @@ where
         let text = self.text;
         let options = self.options;
         ui.measure(move |cx, constraints| {
-            let max_width = (options.wrap != TextWrap::None && constraints.max.width.is_finite())
-                .then_some(constraints.max.width);
+            let max_width =
+                (options.wrap != TextWrap::None && constraints.max.width.is_finite()).then_some(constraints.max.width);
             constraints.constrain(cx.text().measure(text, max_width, options))
         });
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
@@ -234,9 +226,7 @@ impl FrameText {
     /// placement used for text system queries
     #[inline]
     pub fn request(&self) -> TextRequest {
-        TextRequest::new(self.text)
-            .offset(self.offset)
-            .options(self.options)
+        TextRequest::new(self.text).offset(self.offset).options(self.options)
     }
 
     /// missing spans repeat the last color
@@ -332,6 +322,7 @@ blit::builder! {
         new(),
         font: FontId = FontId(0),
         size: f32 = 16.0,
+        line_height: LineHeight = LineHeight::Metrics(1.0),
         weight: u16 = 400,
         stretch: u16 = 100,
         style: FontStyle = FontStyle::Normal,
@@ -349,6 +340,9 @@ blit::builder! {
         font: Option<FontId> = None,
         #[into]
         size: Option<f32> = None,
+        /// backends without per-span line height use the base style's
+        #[into]
+        line_height: Option<LineHeight> = None,
         #[into]
         weight: Option<u16> = None,
         #[into]
@@ -360,6 +354,14 @@ blit::builder! {
         #[into]
         settings: Option<FontSettings<'a>> = None,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineHeight {
+    /// multiple of the font's natural line height
+    Metrics(f32),
+    /// fixed line height in logical pixels
+    Absolute(f32),
 }
 
 blit::builder! {

@@ -6,16 +6,16 @@ use std::{
 
 use blit::{LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
 use blit_gui::text::{
-    FontId, FontSettings, FontStyle, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, HorizontalAlign, OpticalSize,
-    PositionedGlyph, Span, TextOptions, TextOverflow, TextRequest, TextRun, TextStyle, TextSystem, TextWrap,
-    VerticalAlign,
+    FontId, FontSettings, FontStyle, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, HorizontalAlign, LineHeight,
+    OpticalSize, PositionedGlyph, Span, TextOptions, TextOverflow, TextRequest, TextRun, TextStyle, TextSystem,
+    TextWrap, VerticalAlign,
 };
 use blit_util::cache::{DeferredCache, Equivalent, Scale};
 pub use parley;
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontVariation,
-    FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext, LineHeight,
-    PositionedLayoutItem, StyleProperty, WordBreak, setting::Tag,
+    FontVariations, FontWeight, FontWidth, GenericFamily, Language, Layout, LayoutContext, PositionedLayoutItem,
+    StyleProperty, WordBreak, setting::Tag,
 };
 use swash::{
     FontRef,
@@ -94,7 +94,9 @@ impl Default for Backend {
 
 impl TextSystem for Backend {
     fn rich_text(&mut self, text: &str, spans: &[Span<'_>], style: TextStyle) -> TextRun {
-        if !style.size.is_finite() || style.size <= 0.0 {
+        let invalid = |value: f32| !value.is_finite() || value <= 0.0;
+        let invalid_line_height = |(LineHeight::Metrics(value) | LineHeight::Absolute(value))| invalid(value);
+        if invalid(style.size) || invalid_line_height(style.line_height) {
             return TextRun::default();
         }
         let base_stack = self.stacks.iter().position(|(id, _)| *id == style.font).unwrap_or(0);
@@ -105,7 +107,8 @@ impl TextSystem for Backend {
             if span.range.start != end
                 || span.range.end < end
                 || !text.is_char_boundary(span.range.end)
-                || span.style.size.is_some_and(|size| !size.is_finite() || size <= 0.0)
+                || span.style.size.is_some_and(invalid)
+                || span.style.line_height.is_some_and(invalid_line_height)
             {
                 spans = &default;
                 break;
@@ -121,6 +124,7 @@ impl TextSystem for Backend {
             style: ResolvedStyle {
                 stack: base_stack,
                 size: style.size,
+                line_height: style.line_height,
                 weight: style.weight,
                 stretch: style.stretch,
                 style: style.style,
@@ -628,7 +632,10 @@ impl Backend {
                 for property in [
                     StyleProperty::FontFamily(FontFamily::List(Cow::Borrowed(&self.stacks[style.stack].1))),
                     StyleProperty::FontSize(style.size),
-                    StyleProperty::LineHeight(LineHeight::FontSizeRelative(1.2)),
+                    StyleProperty::LineHeight(match style.line_height {
+                        LineHeight::Metrics(factor) => parley::LineHeight::MetricsRelative(factor),
+                        LineHeight::Absolute(pixels) => parley::LineHeight::Absolute(pixels),
+                    }),
                     StyleProperty::FontWeight(FontWeight::new(f32::from(style.weight))),
                     StyleProperty::FontWidth(FontWidth::from_percentage(f32::from(style.stretch))),
                     StyleProperty::FontStyle(match style.style {
@@ -818,6 +825,7 @@ struct CachedSpan {
 struct ResolvedStyle<'a> {
     stack: usize,
     size: f32,
+    line_height: LineHeight,
     weight: u16,
     stretch: u16,
     style: FontStyle,
@@ -827,6 +835,7 @@ struct ResolvedStyle<'a> {
 struct CachedStyle {
     stack: usize,
     size: f32,
+    line_height: LineHeight,
     weight: u16,
     stretch: u16,
     style: FontStyle,
@@ -841,6 +850,7 @@ impl CachedStyle {
         Self {
             stack: style.stack,
             size: style.size,
+            line_height: style.line_height,
             weight: style.weight,
             stretch: style.stretch,
             style: style.style,
@@ -855,6 +865,7 @@ impl CachedStyle {
         ResolvedStyle {
             stack: self.stack,
             size: self.size,
+            line_height: self.line_height,
             weight: self.weight,
             stretch: self.stretch,
             style: self.style,
@@ -882,6 +893,7 @@ impl<'a> SourceQuery<'a> {
                 self.stacks.iter().position(|(stack_id, _)| *stack_id == id).unwrap_or(0)
             }),
             size: span.style.size.unwrap_or(self.style.size),
+            line_height: span.style.line_height.unwrap_or(self.style.line_height),
             weight: span.style.weight.unwrap_or(self.style.weight),
             stretch: span.style.stretch.unwrap_or(self.style.stretch),
             style: span.style.style.unwrap_or(self.style.style),
@@ -975,6 +987,9 @@ fn hash_style<H: Hasher>(style: ResolvedStyle<'_>, state: &mut H) {
     let float_bits = |value: f32| if value == 0.0 { 0 } else { value.to_bits() };
     style.stack.hash(state);
     float_bits(style.size).hash(state);
+    std::mem::discriminant(&style.line_height).hash(state);
+    let (LineHeight::Metrics(line_height) | LineHeight::Absolute(line_height)) = style.line_height;
+    float_bits(line_height).hash(state);
     style.weight.hash(state);
     style.stretch.hash(state);
     style.style.hash(state);
@@ -984,13 +999,9 @@ fn hash_style<H: Hasher>(style: ResolvedStyle<'_>, state: &mut H) {
         float_bits(*value).hash(state);
     }
     style.settings.language.hash(state);
-    match style.settings.optical_size {
-        OpticalSize::Auto => 0u8.hash(state),
-        OpticalSize::FontDefault => 1u8.hash(state),
-        OpticalSize::Fixed(size) => {
-            2u8.hash(state);
-            float_bits(size).hash(state);
-        }
+    std::mem::discriminant(&style.settings.optical_size).hash(state);
+    if let OpticalSize::Fixed(size) = style.settings.optical_size {
+        float_bits(size).hash(state);
     }
 }
 
@@ -1021,15 +1032,22 @@ mod tests {
     #[test]
     fn line_height_and_baseline_follow_the_text_style() {
         let mut backend = setup();
-        for size in [8.0, 14.0, 24.0] {
-            let run = backend.text_run("text", TextStyle::new().size(size));
+        for (size, line_height) in [
+            (8.0, LineHeight::Metrics(1.0)),
+            (14.0, LineHeight::Metrics(1.5)),
+            (24.0, LineHeight::Absolute(36.0)),
+        ] {
+            let run = backend.text_run("text", TextStyle::new().size(size).line_height(line_height));
             let area = LogicalRect::new(0.0, 0.0, 200.0, 200.0);
             let request = TextRequest::new(run);
             let measured = backend.measure(run, None, TextOptions::new());
             let scratch = ScratchBuffer::default();
             let glyphs = backend.resolve(area, &request, 1.0, &scratch);
             let metrics = FontRef::from_index(FONT, 0).unwrap().metrics(&[]).scale(size);
-            let height = size * 1.2;
+            let height = match line_height {
+                LineHeight::Metrics(factor) => (metrics.ascent + metrics.descent + metrics.leading) * factor,
+                LineHeight::Absolute(pixels) => pixels,
+            };
             let baseline = (height - metrics.ascent - metrics.descent) / 2.0 + metrics.ascent;
             assert!((measured.height - height).abs() < 0.001, "{size}");
             assert_eq!(glyphs[0].origin.y, baseline.round() as i32, "{size}");
@@ -1095,7 +1113,7 @@ mod tests {
         let larger_base = backend.rich_text("hello world", &spans, TextStyle::new().size(48.0));
         assert_ne!(mixed, larger_base);
         let larger_size = backend.measure(larger_base, None, TextOptions::new());
-        assert!((larger_size.height - 48.0 * 1.2).abs() < 0.001);
+        assert!(larger_size.height > mixed_size.height);
 
         let wrapped_options = TextOptions::new().wrap(TextWrap::Word);
         let wrapped = backend.measure(text, Some(unwrapped.width / 2.0), wrapped_options);
@@ -1180,6 +1198,8 @@ mod tests {
         assert_eq!(white, text);
         assert_ne!(backend.text_run("changed", style), text);
         assert_ne!(backend.text_run("same", style.weight(500)), text);
+        assert_ne!(backend.text_run("same", style.line_height(LineHeight::Metrics(1.5))), text);
+        assert_ne!(backend.text_run("same", style.line_height(LineHeight::Absolute(20.0))), text);
         for settings in [
             FontSettings::new().features(&[(*b"liga", 0)]),
             FontSettings::new().variations(&[(*b"wght", 550.0)]),
