@@ -220,7 +220,11 @@ fn make_renderer(text_cache: usize, glyph_cache: usize) -> BenchRenderer {
                 .collection
                 .register_fonts(Blob::new(std::sync::Arc::new(bytes)), None);
             Some(FontFamilyName::Named(
-                text.fonts.collection.family_name(registered.first()?.0)?.to_owned().into(),
+                text.fonts
+                    .collection
+                    .family_name(registered.first()?.0)?
+                    .to_owned()
+                    .into(),
             ))
         })
         .unwrap_or_else(|| FontFamilyName::named("monospace"));

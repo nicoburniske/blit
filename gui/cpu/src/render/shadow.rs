@@ -202,9 +202,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
             }
             let center_y = height / 2;
             let mut top = center_y;
-            while top > 0
-                && alpha[(top - 1) * width..top * width] == alpha[center_y * width..(center_y + 1) * width]
-            {
+            while top > 0 && alpha[(top - 1) * width..top * width] == alpha[center_y * width..(center_y + 1) * width] {
                 top -= 1;
             }
             let mut bottom_start = center_y + 1;

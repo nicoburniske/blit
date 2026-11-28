@@ -45,18 +45,17 @@ impl Backend {
             fonts,
             layouts: LayoutContext::new(),
             scale: ScaleContext::new(),
-            stacks: vec![(FontId::default(), Box::new([FontFamilyName::Generic(GenericFamily::SansSerif)]))],
+            stacks: vec![(
+                FontId::default(),
+                Box::new([FontFamilyName::Generic(GenericFamily::SansSerif)]),
+            )],
             sources: DeferredCache::new(UnitWeight, DEFAULT_CACHE_CAPACITY),
             font_faces: DeferredCache::new(UnitWeight, DEFAULT_FONT_FACE_CAPACITY),
             subpixel_shift: 2,
         }
     }
 
-    pub fn font(
-        mut self,
-        id: FontId,
-        families: impl IntoIterator<Item = impl Into<FontFamilyName<'static>>>,
-    ) -> Self {
+    pub fn font(mut self, id: FontId, families: impl IntoIterator<Item = impl Into<FontFamilyName<'static>>>) -> Self {
         let mut names = Vec::new();
         for family in families {
             let family = family.into();
@@ -240,7 +239,12 @@ impl TextSystem for Backend {
         let Some(layout) = self.prepare_layout(request.text, request.options.wrap, max_width) else {
             let mut rects = scratch.alloc(usize::from(range.start == range.end));
             if range.start == range.end {
-                rects.push(LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0));
+                rects.push(LogicalRect::new(
+                    area.x - request.offset.x,
+                    area.y - request.offset.y,
+                    0.0,
+                    0.0,
+                ));
             }
             return rects;
         };
@@ -278,7 +282,12 @@ impl TextSystem for Backend {
                 .take(visible)
                 .rfind(|line| byte_offset >= line.text_range().start)
             else {
-                rects.push(LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0));
+                rects.push(LogicalRect::new(
+                    area.x - request.offset.x,
+                    area.y - request.offset.y,
+                    0.0,
+                    0.0,
+                ));
                 return rects;
             };
             let metrics = line.metrics();
@@ -311,7 +320,12 @@ impl TextSystem for Backend {
             let left = x0.min(x1);
             let width = (x1 - x0).abs();
             if width > 0.0 {
-                rects.push(LogicalRect::new(area.x + left + align_x - request.offset.x, y, width, height));
+                rects.push(LogicalRect::new(
+                    area.x + left + align_x - request.offset.x,
+                    y,
+                    width,
+                    height,
+                ));
             }
         }
         rects
@@ -380,7 +394,12 @@ impl TextSystem for Backend {
                                     face_index: query.face_index,
                                     embolden: query.embolden,
                                     skew: query.skew,
-                                    coords: query.run.normalized_coords().iter().map(|coord| coord.to_bits()).collect(),
+                                    coords: query
+                                        .run
+                                        .normalized_coords()
+                                        .iter()
+                                        .map(|coord| coord.to_bits())
+                                        .collect(),
                                 },
                                 run.font().clone(),
                             )
@@ -890,7 +909,10 @@ impl<'a> SourceQuery<'a> {
     fn resolve(&self, span: &Span<'a>) -> ResolvedStyle<'a> {
         ResolvedStyle {
             stack: span.style.font.map_or(self.style.stack, |id| {
-                self.stacks.iter().position(|(stack_id, _)| *stack_id == id).unwrap_or(0)
+                self.stacks
+                    .iter()
+                    .position(|(stack_id, _)| *stack_id == id)
+                    .unwrap_or(0)
             }),
             size: span.style.size.unwrap_or(self.style.size),
             line_height: span.style.line_height.unwrap_or(self.style.line_height),
@@ -1172,11 +1194,34 @@ mod tests {
         let measured = backend.measure(wrapped_run, Some(80.0), wrapped_options);
         assert!(measured.width < 80.0);
         let req = TextRequest::new(wrapped_run).options(wrapped_options);
-        backend.resolve(LogicalRect::new(0.0, 0.0, measured.width, measured.height), &req, 1.0, &scratch);
+        backend.resolve(
+            LogicalRect::new(0.0, 0.0, measured.width, measured.height),
+            &req,
+            1.0,
+            &scratch,
+        );
         let index = backend.sources.index(wrapped_run.0).unwrap();
-        assert!(backend.sources.get_index(index).word.as_ref().unwrap().resolved.is_some());
+        assert!(
+            backend
+                .sources
+                .get_index(index)
+                .word
+                .as_ref()
+                .unwrap()
+                .resolved
+                .is_some()
+        );
         backend.measure(wrapped_run, Some(80.0), wrapped_options);
-        assert!(backend.sources.get_index(index).word.as_ref().unwrap().resolved.is_some());
+        assert!(
+            backend
+                .sources
+                .get_index(index)
+                .word
+                .as_ref()
+                .unwrap()
+                .resolved
+                .is_some()
+        );
     }
 
     #[test]
@@ -1198,8 +1243,14 @@ mod tests {
         assert_eq!(white, text);
         assert_ne!(backend.text_run("changed", style), text);
         assert_ne!(backend.text_run("same", style.weight(500)), text);
-        assert_ne!(backend.text_run("same", style.line_height(LineHeight::Metrics(1.5))), text);
-        assert_ne!(backend.text_run("same", style.line_height(LineHeight::Absolute(20.0))), text);
+        assert_ne!(
+            backend.text_run("same", style.line_height(LineHeight::Metrics(1.5))),
+            text
+        );
+        assert_ne!(
+            backend.text_run("same", style.line_height(LineHeight::Absolute(20.0))),
+            text
+        );
         for settings in [
             FontSettings::new().features(&[(*b"liga", 0)]),
             FontSettings::new().variations(&[(*b"wght", 550.0)]),

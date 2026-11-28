@@ -127,10 +127,11 @@ where
         }
         self.head = index;
         let slots = &self.slots;
-        self.table.insert_unique(hash, index, |&existing| match &slots[existing as usize].state {
-            SlotState::Occupied(entry) => entry.hash,
-            SlotState::Vacant { .. } => panic!("cache table points to vacant slot"),
-        });
+        self.table
+            .insert_unique(hash, index, |&existing| match &slots[existing as usize].state {
+                SlotState::Occupied(entry) => entry.hash,
+                SlotState::Vacant { .. } => panic!("cache table points to vacant slot"),
+            });
         self.weight += weight;
         Some((&self.entry(index as usize).value, index as usize))
     }

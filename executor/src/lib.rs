@@ -2,13 +2,7 @@
 #![cfg_attr(feature = "nightly", deny(must_not_suspend))]
 //! local task execution for blit platform runners
 
-use std::{
-    cell::Cell,
-    marker::PhantomData,
-    panic::Location,
-    ptr::NonNull,
-    rc::Rc,
-};
+use std::{cell::Cell, marker::PhantomData, panic::Location, ptr::NonNull, rc::Rc};
 
 mod scope;
 mod task;

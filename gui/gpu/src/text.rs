@@ -40,10 +40,9 @@ fn draw(value: &FrameText, cx: &mut DrawContext<'_>) {
         if alpha == 0 {
             continue;
         }
-        let cached =
-            renderer
-                .glyphs
-                .glyph(&renderer.device, &renderer.queue, &mut *renderer.text, prepared.key);
+        let cached = renderer
+            .glyphs
+            .glyph(&renderer.device, &renderer.queue, &mut *renderer.text, prepared.key);
         if cached.metrics.width == 0 || cached.metrics.height == 0 {
             continue;
         }

@@ -109,9 +109,11 @@ where
                     break;
                 }
                 let label = cx.context_mut().as_mut().store.view(bars)[index].label;
-                let text = FrameText::new(label)
-                    .color(label_color)
-                    .options(TextOptions::new().max_lines(1).horizontal_align(HorizontalAlign::Center));
+                let text = FrameText::new(label).color(label_color).options(
+                    TextOptions::new()
+                        .max_lines(1)
+                        .horizontal_align(HorizontalAlign::Center),
+                );
                 let label_area = PhysicalRect::new(
                     area.x + start as i32,
                     area.y + (rows - 1) as i32,

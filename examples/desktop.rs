@@ -15,7 +15,6 @@ use blit_gui::{
         TextWrap, VerticalAlign,
     },
 };
-use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 use blit_gui_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
@@ -25,6 +24,7 @@ use blit_gui_widget::{
     split::{Split, SplitDivider, SplitState},
     text_input::{TextInput, TextInputState},
 };
+use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 
 // the canvas is named in the root scope
 

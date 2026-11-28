@@ -256,8 +256,8 @@ impl TuiRenderer {
             max_lines: request.options.max_lines,
         });
         let layout = self.text_layouts.get_index(layout_index);
-        let line_index = (position.y - area.y + request.offset_y)
-            .clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
+        let line_index =
+            (position.y - area.y + request.offset_y).clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
         let line = layout.lines[line_index];
         let line_end = layout
             .lines

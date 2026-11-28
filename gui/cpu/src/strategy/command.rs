@@ -8,11 +8,7 @@ use super::clip::{ClipId, ClipStack};
 use crate::{
     DamageTracker, Pixel, RenderContext, StoredImage,
     damage::region::Region,
-    raster::{
-        fill::Gradients,
-        image_patch, mesh, rectangle,
-        rounded::RoundedLine,
-    },
+    raster::{fill::Gradients, image_patch, mesh, rectangle, rounded::RoundedLine},
     render::{ErasedCommand, RenderTarget},
     text::{PreparedText, TextRenderer},
 };
