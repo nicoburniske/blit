@@ -35,8 +35,7 @@ pub struct Backend {
     stacks: Vec<(FontId, Box<[FontFamilyName<'static>]>)>,
     sources: DeferredCache<SourceKey, CachedSource, UnitWeight>,
     font_faces: Vec<FontFace>,
-    next_source: u32,
-    subpixel_phases: u8,
+    subpixel_shift: u8,
 }
 
 impl Backend {
@@ -48,8 +47,7 @@ impl Backend {
             stacks: vec![(FontId::default(), Box::new([FontFamilyName::Generic(GenericFamily::SansSerif)]))],
             sources: DeferredCache::new(UnitWeight, DEFAULT_CACHE_CAPACITY),
             font_faces: Vec::new(),
-            next_source: 1,
-            subpixel_phases: 4,
+            subpixel_shift: 2,
         }
     }
 
@@ -80,9 +78,9 @@ impl Backend {
         self
     }
 
-    /// horizontal subpixel phases per pixel
+    /// horizontal subpixel phases per pixel, rounded up to a power of two
     pub fn subpixel_phases(mut self, phases: u8) -> Self {
-        self.subpixel_phases = phases.max(1);
+        self.subpixel_shift = phases.clamp(1, 128).next_power_of_two().trailing_zeros() as u8;
         self
     }
 }
@@ -98,9 +96,7 @@ impl TextSystem for Backend {
         if !style.size.is_finite() || style.size <= 0.0 {
             return TextRun::default();
         }
-        let Some(base_stack) = self.stacks.iter().position(|(id, _)| *id == style.font) else {
-            return TextRun::default();
-        };
+        let base_stack = self.stacks.iter().position(|(id, _)| *id == style.font).unwrap_or(0);
         let default = [Span::new(0..text.len())];
         let mut spans = if spans.is_empty() { &default } else { spans };
         let mut end = 0;
@@ -109,10 +105,6 @@ impl TextSystem for Backend {
                 || span.range.end < end
                 || !text.is_char_boundary(span.range.end)
                 || span.style.size.is_some_and(|size| !size.is_finite() || size <= 0.0)
-                || span
-                    .style
-                    .font
-                    .is_some_and(|id| !self.stacks.iter().any(|(stack_id, _)| *stack_id == id))
             {
                 spans = &default;
                 break;
@@ -135,9 +127,7 @@ impl TextSystem for Backend {
             },
             stacks: &self.stacks,
         };
-        let mut inserted = false;
         let (_, source_index) = self.sources.get_or_insert(query, |query| {
-            inserted = true;
             let spans = if query.spans.len() == 1 && query.resolve(&query.spans[0]) == query.style {
                 Box::default()
             } else {
@@ -157,18 +147,12 @@ impl TextSystem for Backend {
                     spans,
                 },
                 CachedSource {
-                    id: u64::from(self.next_source) << 32,
                     word: None,
                     character: None,
                 },
             )
         });
-        if inserted {
-            let slot = u32::try_from(source_index + 1).expect("too many cached text sources");
-            self.sources.get_mut_index(source_index).id |= u64::from(slot);
-            self.next_source = self.next_source.checked_add(1).expect("too many text sources");
-        }
-        TextRun(self.sources.get_index(source_index).id)
+        TextRun(self.sources.handle(source_index))
     }
 
     fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize {
@@ -284,14 +268,11 @@ impl TextSystem for Backend {
         if range.start == range.end {
             let mut rects = scratch.alloc(1);
             let byte_offset = range.start;
-            let Some(line) = layout.lines().take(visible).min_by_key(|line| {
-                let line_range = line.text_range();
-                if byte_offset < line_range.start {
-                    line_range.start - byte_offset
-                } else {
-                    byte_offset.saturating_sub(line_range.end)
-                }
-            }) else {
+            let Some(line) = layout
+                .lines()
+                .take(visible)
+                .rfind(|line| byte_offset >= line.text_range().start)
+            else {
                 rects.push(LogicalRect::new(area.x - request.offset.x, area.y - request.offset.y, 0.0, 0.0));
                 return rects;
             };
@@ -340,7 +321,7 @@ impl TextSystem for Backend {
             return;
         };
         let cache_key = ResolvedKey {
-            max_width: max_width.map(f32::to_bits),
+            max_width: (options.overflow == TextOverflow::Ellipsis).then(|| width.to_bits()),
             max_height: (options.overflow == TextOverflow::Ellipsis).then(|| height.to_bits()),
             max_lines: options.max_lines,
             overflow: options.overflow,
@@ -479,50 +460,29 @@ impl TextSystem for Backend {
         glyphs.reserve(resolved.glyphs.len());
         let align_y = align_offset_y(options.vertical_align, height, resolved.total_height);
         let origin_y = area.y - request.offset.y + align_y;
-        let phases = self.subpixel_phases;
+        let shift = self.subpixel_shift;
+        let scale_phases = scale * f32::from(1u8 << shift);
+        let mask = (1i32 << shift) - 1;
+        let phase_step = (256u16 >> shift) as u8;
         for run in &resolved.runs {
-            let line_width = resolved.line_widths.get(run.line as usize).copied().unwrap_or(0.0);
+            let line_width = resolved.line_widths[run.line as usize];
             let origin_x = area.x - request.offset.x + align_offset_x(options.horizontal_align, width, line_width);
             let size = (run.font_size * scale).to_bits();
             let span = run.span;
             let run_glyphs = &resolved.glyphs[run.glyphs.start as usize..run.glyphs.end as usize];
-            let glyph = |item: &Glyph, px: i32, phase: u8| PositionedGlyph {
-                key: GlyphKey {
-                    font: run.font_id,
-                    size,
-                    glyph: item.id,
-                    phase,
-                },
-                origin: PhysicalPoint::new(px, ((origin_y + item.y) * scale).round() as i32),
-                span,
-            };
-            match phases {
-                1 => glyphs.extend(
-                    run_glyphs
-                        .iter()
-                        .map(|item| glyph(item, ((origin_x + item.x) * scale).round() as i32, 0)),
-                ),
-                4 => {
-                    let scale4 = scale * 4.0;
-                    glyphs.extend(run_glyphs.iter().map(|item| {
-                        let quantized = ((origin_x + item.x) * scale4).round() as i32;
-                        glyph(item, quantized.div_euclid(4), (quantized.rem_euclid(4) as u8) * 64)
-                    }));
+            glyphs.extend(run_glyphs.iter().map(|item| {
+                let quantized = ((origin_x + item.x) * scale_phases).round() as i32;
+                PositionedGlyph {
+                    key: GlyphKey {
+                        font: run.font_id,
+                        size,
+                        glyph: item.id,
+                        phase: ((quantized & mask) as u8) * phase_step,
+                    },
+                    origin: PhysicalPoint::new(quantized >> shift, ((origin_y + item.y) * scale).round() as i32),
+                    span,
                 }
-                _ => {
-                    let scale_phases = scale * f32::from(phases);
-                    let divisor = i32::from(phases);
-                    glyphs.extend(run_glyphs.iter().map(|item| {
-                        let quantized = ((origin_x + item.x) * scale_phases).round() as i32;
-                        let step = quantized.rem_euclid(divisor) as u16;
-                        glyph(
-                            item,
-                            quantized.div_euclid(divisor),
-                            (step * 256 / u16::from(phases)) as u8,
-                        )
-                    }));
-                }
-            }
+            }));
         }
     }
 
@@ -570,12 +530,11 @@ impl TextSystem for Backend {
                 }
                 Content::SubpixelMask => return None,
             };
-            (usize::from(metrics.width) * usize::from(metrics.height) * format.bytes_per_pixel() == image.data.len())
-                .then_some(GlyphImage {
-                    metrics,
-                    format,
-                    pixels: Cow::Owned(image.data),
-                })
+            Some(GlyphImage {
+                metrics,
+                format,
+                pixels: Cow::Owned(image.data),
+            })
         })()
         .unwrap_or_default()
     }
@@ -595,14 +554,13 @@ impl Backend {
         if text.0 == 0 {
             return None;
         }
-        let source_index = (text.0 as u32).checked_sub(1).expect("invalid text") as usize;
-        assert!(
-            self.sources
-                .try_get_index(source_index)
-                .is_some_and(|source| source.id == text.0),
-            "expired text source"
-        );
+        let source_index = self.sources.index(text.0).expect("expired text source");
         self.sources.touch_index(source_index);
+        let target_width = (wrap != TextWrap::None)
+            .then_some(max_width)
+            .flatten()
+            .filter(|width| width.is_finite())
+            .map(|width| width.max(0.0));
         let break_all = wrap == TextWrap::Character;
         let missing = {
             let source = self.sources.get_index(source_index);
@@ -677,9 +635,13 @@ impl Backend {
                     builder.push(StyleProperty::Brush(index - 1), range);
                 }
             }
+            let mut layout = builder.build(text);
+            layout.break_all_lines(target_width);
+            layout.align(Alignment::Start, AlignmentOptions::default());
             let built = ShapedLayout {
-                layout: builder.build(text),
-                broken_width: None,
+                content_width: layout.width(),
+                layout,
+                broken_width: target_width,
                 resolved: None,
             };
             let source = self.sources.get_mut_index(source_index);
@@ -688,22 +650,24 @@ impl Backend {
             } else {
                 source.word = Some(built);
             }
+            return Some(source_index);
         }
-        let target_width = (wrap != TextWrap::None)
-            .then_some(max_width)
-            .flatten()
-            .filter(|width| width.is_finite())
-            .map(|width| width.max(0.0).to_bits());
         let source = self.sources.get_mut_index(source_index);
         let shaped = if break_all {
             source.character.as_mut().unwrap()
         } else {
             source.word.as_mut().unwrap()
         };
-        if shaped.broken_width != Some(target_width) {
-            shaped.layout.break_all_lines(target_width.map(f32::from_bits));
+        let keep = match (shaped.broken_width, target_width) {
+            (None, None) => true,
+            (broken, Some(width)) => width >= shaped.content_width && broken.is_none_or(|b| width <= b),
+            (Some(_), None) => false,
+        };
+        if !keep {
+            shaped.layout.break_all_lines(target_width);
             shaped.layout.align(Alignment::Start, AlignmentOptions::default());
-            shaped.broken_width = Some(target_width);
+            shaped.broken_width = target_width;
+            shaped.content_width = shaped.layout.width();
             shaped.resolved = None;
         }
         Some(source_index)
@@ -728,7 +692,6 @@ struct SourceKey {
 }
 
 struct CachedSource {
-    id: u64,
     word: Option<ShapedLayout>,
     /// built on first character wrapped layout since break opportunities are fixed at build
     character: Option<ShapedLayout>,
@@ -745,7 +708,8 @@ impl CachedSource {
 
 struct ShapedLayout {
     layout: Layout<usize>,
-    broken_width: Option<Option<u32>>,
+    broken_width: Option<f32>,
+    content_width: f32,
     resolved: Option<ResolvedLayout>,
 }
 
@@ -850,7 +814,7 @@ impl<'a> SourceQuery<'a> {
     fn resolve(&self, span: &Span<'a>) -> ResolvedStyle<'a> {
         ResolvedStyle {
             stack: span.style.font.map_or(self.style.stack, |id| {
-                self.stacks.iter().position(|(stack_id, _)| *stack_id == id).unwrap()
+                self.stacks.iter().position(|(stack_id, _)| *stack_id == id).unwrap_or(0)
             }),
             size: span.style.size.unwrap_or(self.style.size),
             weight: span.style.weight.unwrap_or(self.style.weight),
@@ -1105,6 +1069,32 @@ mod tests {
             backend.offset_at_position(paint_area, &paint, LogicalPoint::new(end.x, end.y)),
             len
         );
+
+        // caret after a newline lands at the start of the next line
+        let multiline = backend.text_run("ab\ncd", TextStyle::default());
+        let multiline_area = LogicalRect::new(0.0, 0.0, 200.0, 100.0);
+        let multiline_req = TextRequest::new(multiline);
+        let line0 = backend.range_rects(multiline_area, &multiline_req, 0..0, &scratch)[0];
+        let line1 = backend.range_rects(multiline_area, &multiline_req, 3..3, &scratch)[0];
+        assert_eq!(line1.x, 0.0);
+        assert!(line1.y > line0.y);
+        let trailing = backend.text_run("ab\n", TextStyle::default());
+        let trailing_req = TextRequest::new(trailing);
+        let after_nl = backend.range_rects(multiline_area, &trailing_req, 3..3, &scratch)[0];
+        assert_eq!(after_nl.x, 0.0);
+        assert!(after_nl.y > line0.y);
+
+        // measure at constraint width then resolve at narrower measured width keeps resolved layout
+        let wrapped_run = backend.text_run("hello world again", TextStyle::default());
+        let measured = backend.measure(wrapped_run, Some(80.0), wrapped_options);
+        assert!(measured.width < 80.0);
+        let mut glyphs = Vec::new();
+        let req = TextRequest::new(wrapped_run).options(wrapped_options);
+        backend.resolve(LogicalRect::new(0.0, 0.0, measured.width, measured.height), &req, 1.0, &mut glyphs);
+        let index = backend.sources.index(wrapped_run.0).unwrap();
+        assert!(backend.sources.get_index(index).word.as_ref().unwrap().resolved.is_some());
+        backend.measure(wrapped_run, Some(80.0), wrapped_options);
+        assert!(backend.sources.get_index(index).word.as_ref().unwrap().resolved.is_some());
     }
 
     #[test]

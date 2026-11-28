@@ -129,6 +129,7 @@ enum EditKind {
 pub struct Response {
     pub changed: bool,
     pub submitted: bool,
+    pub focused: bool,
 }
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
@@ -141,7 +142,7 @@ pub fn drive<C: Context>(
     padding: Sides<C::Scalar>,
     mut offset_at: impl FnMut(&mut C, &str, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
     mut caret_rect: impl FnMut(&mut C, &str, Rect<C::Scalar>, Point<C::Scalar>, usize) -> Option<Rect<C::Scalar>>,
-) -> (Response, bool) {
+) -> Response {
     let keymap = keymap.unwrap_or(if multiline { multiline_keymap } else { default_keymap });
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
@@ -150,7 +151,6 @@ pub fn drive<C: Context>(
     } else {
         interact::drag().axis(Axis::Horizontal)
     });
-    let scroll = multiline.then(|| ui.interact(interact::scroll().axis(Axis::Vertical)));
     let editing = ui.interact(interact::keyboard(keymap).require_focus(true));
     let mut focused = focus;
     if focused && editing == Some(Edit::Blur) {
@@ -161,7 +161,8 @@ pub fn drive<C: Context>(
         Input::Text(text) => text.as_str(),
         _ => "",
     };
-    let response = state.update(value, if focused { editing } else { None }, input_text, multiline, ui.time());
+    let mut response = state.update(value, if focused { editing } else { None }, input_text, multiline, ui.time());
+    response.focused = focused;
     let moved = press.activated
         || drag.active
         || drag.released
@@ -179,11 +180,6 @@ pub fn drive<C: Context>(
                     | Edit::SelectAll
             )
         );
-    if let Some(scroll) = scroll
-        && scroll.delta.y != 0.0
-    {
-        state.offset.y = (state.offset.y - C::Scalar::from_f32(scroll.delta.y)).max(C::Scalar::ZERO);
-    }
     if let Some(area) = ui.area().map(|area| area.inset(padding)) {
         if focused
             && let Some(Edit::MoveUp { extend } | Edit::MoveDown { extend }) = editing
@@ -248,10 +244,23 @@ pub fn drive<C: Context>(
                 }
             }
         }
+        if multiline {
+            let max_offset_y = caret_rect(ui.context_mut(), value, area, state.offset, value.len())
+                .map_or(C::Scalar::ZERO, |end| {
+                    (end.y + end.height + state.offset.y - area.y - area.height).max(C::Scalar::ZERO)
+                });
+            if max_offset_y > C::Scalar::ZERO {
+                let scroll = ui.interact(interact::scroll().axis(Axis::Vertical));
+                if scroll.delta.y != 0.0 {
+                    state.offset.y = state.offset.y - C::Scalar::from_f32(scroll.delta.y);
+                }
+            }
+            state.offset.y = state.offset.y.clamp(C::Scalar::ZERO, max_offset_y);
+        }
     } else if focused && (response.changed || moved) {
         ui.request_frame();
     }
-    (response, focused)
+    response
 }
 
 impl<T: Scalar> State<T> {
@@ -263,8 +272,8 @@ impl<T: Scalar> State<T> {
         multiline: bool,
         now: Duration,
     ) -> Response {
-        self.cursor = boundary(value, self.cursor);
-        self.anchor = boundary(value, self.anchor);
+        self.cursor = value.floor_char_boundary(self.cursor);
+        self.anchor = value.floor_char_boundary(self.anchor);
         self.offset = Point::new(self.offset.x.max(T::ZERO), self.offset.y.max(T::ZERO));
         if (!self.undos.is_empty() || !self.redos.is_empty()) && value.len() != self.last_len {
             self.clear_history();
@@ -273,16 +282,9 @@ impl<T: Scalar> State<T> {
             self.preferred_x = None;
         }
         let mut response = Response::default();
-        let allowed = |character: char| !character.is_control() || (multiline && character == '\n');
         match edit {
-            Some(Edit::Insert) if text.chars().any(allowed) => {
-                self.insert_text(value, text, multiline, now);
-                response.changed = true;
-            }
-            Some(Edit::InsertNewline) if multiline => {
-                self.insert_text(value, "\n", true, now);
-                response.changed = true;
-            }
+            Some(Edit::Insert) => response.changed = self.insert_text(value, text, multiline, now),
+            Some(Edit::InsertNewline) => response.changed = self.insert_text(value, "\n", multiline, now),
             Some(Edit::SelectAll) => {
                 self.anchor = 0;
                 self.cursor = value.len();
@@ -481,7 +483,12 @@ impl<T: Scalar> State<T> {
         true
     }
 
-    fn insert_text(&mut self, value: &mut String, text: &str, multiline: bool, now: Duration) {
+    fn insert_text(&mut self, value: &mut String, text: &str, multiline: bool, now: Duration) -> bool {
+        let allowed = |character: char| !character.is_control() || (multiline && character == '\n');
+        let mut chunks = text.split(|character| !allowed(character)).filter(|chunk| !chunk.is_empty());
+        let Some(first) = chunks.next() else {
+            return false;
+        };
         let single_char = text.chars().count() == 1 && text != "\n";
         let (sel_start, sel_end) = self.selection();
         let had_selection = sel_start != sel_end;
@@ -495,23 +502,16 @@ impl<T: Scalar> State<T> {
             value.replace_range(sel_start..sel_end, "");
             self.cursor = sel_start;
         }
-        let before = value.len();
-        let allowed = |character: char| !character.is_control() || (multiline && character == '\n');
-        if text.chars().all(allowed) {
-            value.insert_str(self.cursor, text);
-        } else {
-            let mut cursor = self.cursor;
-            for character in text.chars().filter(|&character| allowed(character)) {
-                value.insert(cursor, character);
-                cursor += character.len_utf8();
-            }
+        let mut cursor = self.cursor;
+        for chunk in core::iter::once(first).chain(chunks) {
+            value.insert_str(cursor, chunk);
+            cursor += chunk.len();
         }
-        let inserted = value.len() - before;
-        let end = self.cursor + inserted;
+        let inserted = cursor - self.cursor;
         self.cursor = value
             .grapheme_indices(true)
             .map(|(offset, _)| offset)
-            .find(|boundary| *boundary >= end)
+            .find(|boundary| *boundary >= cursor)
             .unwrap_or(value.len());
         self.anchor = self.cursor;
         if single_char
@@ -535,6 +535,7 @@ impl<T: Scalar> State<T> {
             kind: EditKind::Insert,
             cursor: self.cursor,
         });
+        true
     }
 
     fn can_merge(&self, now: Duration, kind: EditKind, cursor: usize) -> bool {

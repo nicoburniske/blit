@@ -48,7 +48,6 @@ pub struct TuiRenderer {
     palette: Palette,
     text_runs: DeferredCache<RunKey, CachedRun, RunScale>,
     text_layouts: DeferredCache<LayoutKey, TextLayout, LayoutScale>,
-    next_text_run: u32,
     layout_lines: Vec<Line>,
     layout_graphemes: Vec<LayoutGrapheme>,
     images: Vec<StoredImage>,
@@ -82,7 +81,6 @@ impl TuiRenderer {
             palette: Palette::default(),
             text_runs: DeferredCache::new(RunScale, TEXT_RUN_CACHE_CAPACITY),
             text_layouts: DeferredCache::new(LayoutScale, TEXT_LAYOUT_CACHE_CAPACITY),
-            next_text_run: 1,
             layout_lines: Vec::new(),
             layout_graphemes: Vec::new(),
             images: Vec::new(),
@@ -237,18 +235,12 @@ impl TuiRenderer {
                     spans: resolved.into_boxed_slice(),
                 },
                 CachedRun {
-                    id: TextRun(u64::from(self.next_text_run) << 32),
                     graphemes: Box::default(),
                     screen_references: 0,
                 },
             )
         });
-        if self.text_runs.get_index(index).id.0 as u32 == 0 {
-            let slot = u32::try_from(index + 1).expect("too many tui text runs");
-            self.text_runs.get_mut_index(index).id.0 |= u64::from(slot);
-            self.next_text_run = self.next_text_run.checked_add(1).expect("too many tui text runs");
-        }
-        self.text_runs.get_index(index).id
+        TextRun(self.text_runs.handle(index))
     }
 
     pub fn text_offset_at_position(
@@ -264,9 +256,6 @@ impl TuiRenderer {
             max_lines: request.options.max_lines,
         });
         let layout = self.text_layouts.get_index(layout_index);
-        if layout.lines.is_empty() {
-            return 0;
-        }
         let line_index = (position.y - area.y + request.offset_y)
             .clamp(0, layout.lines.len().saturating_sub(1) as i32) as usize;
         let line = layout.lines[line_index];
@@ -309,13 +298,6 @@ impl TuiRenderer {
             max_lines: request.options.max_lines,
         });
         let layout = self.text_layouts.get_index(layout_index);
-        if layout.lines.is_empty() {
-            let mut rects = scratch.alloc(usize::from(range.start == range.end));
-            if range.start == range.end {
-                rects.push(PhysicalRect::new(area.x - request.offset_x, area.y - request.offset_y, 1, 1));
-            }
-            return rects;
-        }
         let column_at = |line_index: usize, byte_offset: usize| {
             let line = layout.lines[line_index];
             let g_end = layout
@@ -513,7 +495,6 @@ impl Scale<LayoutKey, TextLayout> for LayoutScale {
 }
 
 struct CachedRun {
-    id: TextRun,
     graphemes: Box<[u32]>,
     screen_references: usize,
 }
@@ -653,9 +634,7 @@ impl TuiRenderer {
     }
 
     fn text_run_index(&self, id: TextRun) -> usize {
-        let index = (id.0 as u32).checked_sub(1).expect("invalid tui text run") as usize;
-        assert_eq!(self.text_runs.get_index(index).id, id, "expired text run");
-        index
+        self.text_runs.index(id.0).expect("expired text run")
     }
 
     fn glyphs_equal(text_runs: &DeferredCache<RunKey, CachedRun, RunScale>, left: Glyph, right: Glyph) -> bool {

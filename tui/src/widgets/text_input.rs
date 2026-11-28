@@ -58,7 +58,7 @@ where
             TextOptions::new().max_lines(1)
         };
         let scratch = ui.scratch();
-        let (response, focused) = blit_widget::text_input::drive(
+        let response = blit_widget::text_input::drive(
             &mut ui,
             state,
             value,
@@ -134,7 +134,7 @@ where
                     }
                 }
             }
-            if focused
+            if response.focused
                 && let Some(&caret) = renderer.text_range_rects(area, &request, cursor..cursor, scratch).first()
                 && let Some(caret) = caret.intersection(area)
             {

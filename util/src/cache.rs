@@ -1,10 +1,7 @@
 //! weighted SIEVE cache with deferred weight trimming
 
 use alloc::vec::Vec;
-use core::{
-    cell::Cell,
-    hash::{BuildHasher, Hash},
-};
+use core::hash::{BuildHasher, Hash};
 
 pub use hashbrown::Equivalent;
 
@@ -27,7 +24,12 @@ pub struct DeferredCache<K, V, S: Scale<K, V>> {
     max_weight: usize,
 }
 
-enum Slot<K, V> {
+struct Slot<K, V> {
+    generation: u32,
+    state: SlotState<K, V>,
+}
+
+enum SlotState<K, V> {
     Occupied(Entry<K, V>),
     Vacant { next_free: u32 },
 }
@@ -40,7 +42,7 @@ struct Entry<K, V> {
     // prev points toward head (newest), next points toward tail (oldest)
     prev: u32,
     next: u32,
-    visited: Cell<bool>,
+    visited: bool,
 }
 
 impl<K, V, S> DeferredCache<K, V, S>
@@ -64,23 +66,6 @@ where
         }
     }
 
-    /// returns the matching entry and marks it visited
-    #[inline]
-    pub fn get<Q>(&self, query: &Q) -> Option<(&V, usize)>
-    where
-        Q: Equivalent<K> + Hash + ?Sized,
-    {
-        let hash = self.hash_builder.hash_one(query);
-        let &index = self
-            .table
-            .find(hash, |&index| query.equivalent(&self.entry(index as usize).key))?;
-        let entry = self.entry(index as usize);
-        if !entry.visited.get() {
-            entry.visited.set(true);
-        }
-        Some((&entry.value, index as usize))
-    }
-
     /// returns the existing entry or inserts a new one, marking hits as visited
     pub fn get_or_insert<Q>(&mut self, query: Q, insert: impl FnOnce(Q) -> (K, V)) -> (&V, usize)
     where
@@ -100,10 +85,8 @@ where
             .table
             .find(hash, |&index| query.equivalent(&self.entry(index as usize).key))
         {
-            let entry = self.entry(index as usize);
-            if !entry.visited.get() {
-                entry.visited.set(true);
-            }
+            let entry = self.entry_mut(index as usize);
+            entry.visited = true;
             return Some((&entry.value, index as usize));
         }
         let (key, value) = insert(query)?;
@@ -116,20 +99,25 @@ where
             weight,
             prev: NONE,
             next: self.head,
-            visited: Cell::new(false),
+            visited: false,
         };
         let index = if self.free_head != NONE {
             let index = self.free_head;
-            let Slot::Vacant { next_free } = self.slots[index as usize] else {
+            let slot = &mut self.slots[index as usize];
+            let SlotState::Vacant { next_free } = slot.state else {
                 panic!("cache free list points to occupied slot");
             };
             self.free_head = next_free;
-            self.slots[index as usize] = Slot::Occupied(entry);
+            slot.generation = slot.generation.wrapping_add(1);
+            slot.state = SlotState::Occupied(entry);
             index
         } else {
             assert!(self.slots.len() < NONE as usize, "too many cache entries");
             let index = self.slots.len() as u32;
-            self.slots.push(Slot::Occupied(entry));
+            self.slots.push(Slot {
+                generation: 0,
+                state: SlotState::Occupied(entry),
+            });
             index
         };
         if self.head != NONE {
@@ -139,12 +127,29 @@ where
         }
         self.head = index;
         let slots = &self.slots;
-        self.table.insert_unique(hash, index, |&existing| match &slots[existing as usize] {
-            Slot::Occupied(entry) => entry.hash,
-            Slot::Vacant { .. } => panic!("cache table points to vacant slot"),
+        self.table.insert_unique(hash, index, |&existing| match &slots[existing as usize].state {
+            SlotState::Occupied(entry) => entry.hash,
+            SlotState::Vacant { .. } => panic!("cache table points to vacant slot"),
         });
         self.weight += weight;
         Some((&self.entry(index as usize).value, index as usize))
+    }
+
+    /// returns a non zero generational handle for the occupied slot at `index`
+    #[inline]
+    pub fn handle(&self, index: usize) -> u64 {
+        let slot = &self.slots[index];
+        debug_assert!(matches!(slot.state, SlotState::Occupied(_)));
+        (u64::from(slot.generation) << 32) | u64::from(index as u32 + 1)
+    }
+
+    /// resolves a generational handle to its slot index if still occupied by the same generation
+    #[inline]
+    pub fn index(&self, handle: u64) -> Option<usize> {
+        let index = (handle as u32).checked_sub(1)? as usize;
+        let slot = self.slots.get(index)?;
+        let generation = (handle >> 32) as u32;
+        (slot.generation == generation && matches!(slot.state, SlotState::Occupied(_))).then_some(index)
     }
 
     /// returns the key at `index` without marking it visited
@@ -159,15 +164,6 @@ where
         &self.entry(index).value
     }
 
-    /// returns the value at `index` if occupied without marking it visited
-    #[inline]
-    pub fn try_get_index(&self, index: usize) -> Option<&V> {
-        match self.slots.get(index)? {
-            Slot::Occupied(entry) => Some(&entry.value),
-            Slot::Vacant { .. } => None,
-        }
-    }
-
     /// returns mutable access to the value at `index` without marking it visited or reweighing
     #[inline]
     pub fn get_mut_index(&mut self, index: usize) -> &mut V {
@@ -176,11 +172,8 @@ where
 
     /// marks the entry at `index` as visited
     #[inline]
-    pub fn touch_index(&self, index: usize) {
-        let entry = self.entry(index);
-        if !entry.visited.get() {
-            entry.visited.set(true);
-        }
+    pub fn touch_index(&mut self, index: usize) {
+        self.entry_mut(index).visited = true;
     }
 
     /// updates the value at `index` and recalculates its tracked weight
@@ -215,10 +208,10 @@ where
             }
             let index = self.hand;
             let (prev, evict) = {
-                let entry = self.entry(index as usize);
+                let entry = self.entry_mut(index as usize);
                 let prev = entry.prev;
-                if entry.visited.get() {
-                    entry.visited.set(false);
+                if entry.visited {
+                    entry.visited = false;
                     (prev, false)
                 } else {
                     (prev, removable(&entry.key, &entry.value))
@@ -228,9 +221,9 @@ where
                 self.hand = prev;
                 continue;
             }
-            let Slot::Occupied(removed) = core::mem::replace(
-                &mut self.slots[index as usize],
-                Slot::Vacant {
+            let SlotState::Occupied(removed) = core::mem::replace(
+                &mut self.slots[index as usize].state,
+                SlotState::Vacant {
                     next_free: self.free_head,
                 },
             ) else {
@@ -260,7 +253,7 @@ where
 
     #[inline]
     fn entry(&self, index: usize) -> &Entry<K, V> {
-        let Slot::Occupied(entry) = &self.slots[index] else {
+        let SlotState::Occupied(entry) = &self.slots[index].state else {
             panic!("cache slot is vacant");
         };
         entry
@@ -268,7 +261,7 @@ where
 
     #[inline]
     fn entry_mut(&mut self, index: usize) -> &mut Entry<K, V> {
-        let Slot::Occupied(entry) = &mut self.slots[index] else {
+        let SlotState::Occupied(entry) = &mut self.slots[index].state else {
             panic!("cache slot is vacant");
         };
         entry
@@ -296,23 +289,32 @@ mod test {
     }
 
     #[test]
-    fn deferred_eviction() {
+    fn deferred_eviction_and_handles() {
         let mut cache = DeferredCache::new(UnitWeight, 2);
 
-        let (value, index) = cache.get_or_insert(1, |key| (key, 10));
-        assert_eq!((*value, index), (10, 0));
-        cache.get_or_insert(2, |key| (key, 20));
-        cache.get_or_insert(3, |key| (key, 30));
+        let (value, first) = cache.get_or_insert(1, |key| (key, 10));
+        assert_eq!((*value, first), (10, 0));
+        let h1 = cache.handle(first);
+        let (_, second) = cache.get_or_insert(2, |key| (key, 20));
+        let h2 = cache.handle(second);
+        let (_, third) = cache.get_or_insert(3, |key| (key, 30));
+        let h3 = cache.handle(third);
 
         assert_eq!(cache.table.len(), 3);
         assert_eq!(cache.weight, 3);
 
         cache.trim_to_weight();
 
-        assert_eq!(cache.get(&1).map(|(value, _)| value), None);
-        assert_eq!(cache.get(&2).map(|(value, _)| value), Some(&20));
-        assert_eq!(cache.get(&3).map(|(value, _)| value), Some(&30));
+        assert_eq!(cache.index(h1), None);
+        assert_eq!(cache.index(h2), Some(second));
+        assert_eq!(cache.index(h3), Some(third));
         assert_eq!(cache.weight, 2);
+
+        // reusing the evicted slot bumps its generation so the old handle stays invalid
+        let (_, reused) = cache.get_or_insert(4, |key| (key, 40));
+        assert_eq!(reused, first);
+        assert_eq!(cache.index(h1), None);
+        assert_eq!(cache.index(cache.handle(reused)), Some(reused));
     }
 
     #[test]
@@ -320,7 +322,9 @@ mod test {
         let mut cache = DeferredCache::new(ValueWeight, 2);
 
         let (_, first) = cache.get_or_insert(1, |key| (key, 1));
-        cache.get_or_insert(2, |key| (key, 1));
+        let h1 = cache.handle(first);
+        let (_, second) = cache.get_or_insert(2, |key| (key, 1));
+        let h2 = cache.handle(second);
         cache.touch_index(first);
         cache.update_index(first, |value| *value = 2);
 
@@ -329,23 +333,25 @@ mod test {
 
         cache.trim_to_weight();
 
-        assert_eq!(cache.get(&1).map(|(value, _)| value), Some(&2));
-        assert_eq!(cache.get(&2).map(|(value, _)| value), None);
+        assert_eq!(cache.index(h1), Some(first));
+        assert_eq!(cache.index(h2), None);
     }
 
     #[test]
     fn pinned_entries_terminate_and_skip() {
         let mut cache = DeferredCache::new(UnitWeight, 2);
+        let mut handles = Vec::new();
         for key in 0..5u32 {
-            cache.get_or_insert(key, |k| (k, k * 10));
-            cache.get(&key);
+            let (_, index) = cache.get_or_insert(key, |k| (k, k * 10));
+            cache.touch_index(index);
+            handles.push(cache.handle(index));
         }
         cache.trim_to_weight_if(|&key, _| key >= 3);
         assert_eq!(cache.weight, 3);
-        assert!(cache.get(&0).is_some());
-        assert!(cache.get(&1).is_some());
-        assert!(cache.get(&2).is_some());
-        assert!(cache.get(&3).is_none());
-        assert!(cache.get(&4).is_none());
+        assert!(cache.index(handles[0]).is_some());
+        assert!(cache.index(handles[1]).is_some());
+        assert!(cache.index(handles[2]).is_some());
+        assert!(cache.index(handles[3]).is_none());
+        assert!(cache.index(handles[4]).is_none());
     }
 }
