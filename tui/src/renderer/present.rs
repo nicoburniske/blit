@@ -18,8 +18,11 @@ impl TuiRenderer {
     }
 
     pub fn paint_image(&mut self, mut area: PhysicalRect, image: &Image) {
-        if image.fit == ImageFit::Contain && area.width > 0 && area.height > 0 {
-            let pixels = image.image.size();
+        let pixels = image.image.size();
+        if area.width <= 0 || area.height <= 0 || pixels.width == 0 || pixels.height == 0 {
+            return;
+        }
+        if image.fit == ImageFit::Contain {
             let aspect = (f64::from(pixels.width) * f64::from(self.cell_size.height))
                 / (f64::from(pixels.height) * f64::from(self.cell_size.width));
             let width = ((f64::from(area.height) * aspect).round() as i32).clamp(1, area.width);
@@ -31,15 +34,29 @@ impl TuiRenderer {
                 height,
             );
         }
-        if let Some(area) = area.intersection(self.clip) {
-            let (x, y, right, bottom) = self.cell_bounds(area);
+        if let Some(clipped) = area.intersection(self.clip) {
+            let (x, y, right, bottom) = self.cell_bounds(clipped);
             if right > x && bottom > y {
+                let crop = |start: i32, visible: usize, total: i32, extent: u32| {
+                    let start = start.max(0) as u64;
+                    let from = (start * u64::from(extent) / total as u64) as u32;
+                    let to = ((start + visible as u64) * u64::from(extent))
+                        .div_ceil(total as u64)
+                        .min(u64::from(extent)) as u32;
+                    (from.min(extent - 1), to.saturating_sub(from).max(1))
+                };
+                let (source_x, source_width) = crop(x as i32 - area.x, right - x, area.width, pixels.width);
+                let (source_y, source_height) = crop(y as i32 - area.y, bottom - y, area.height, pixels.height);
                 self.kitty_placements.push(KittyPlacement {
                     image: image.image.id() as u32,
                     x: x as u16,
                     y: y as u16,
                     width: (right - x) as u16,
                     height: (bottom - y) as u16,
+                    source_x,
+                    source_y,
+                    source_width,
+                    source_height,
                 });
             }
         }
@@ -186,13 +203,18 @@ impl TuiRenderer {
             if self.presented_kitty_placements.get(index) != Some(placement) {
                 uwrite!(
                     self.output,
-                    "\x1b[{};{}H\x1b_Ga=p,i={},p={},c={},r={},C=1,z=1,q=2\x1b\\",
+                    "\x1b[{};{}H\x1b_Ga=p,i={},p={},x={},y={},w={},h={},c={},r={},C=1,z={},q=2\x1b\\",
                     placement.y + 1,
                     placement.x + 1,
                     placement.image,
                     index + 1,
+                    placement.source_x,
+                    placement.source_y,
+                    placement.source_width,
+                    placement.source_height,
                     placement.width,
                     placement.height,
+                    index + 1,
                 );
             }
         }

@@ -306,6 +306,10 @@ struct KittyPlacement {
     y: u16,
     width: u16,
     height: u16,
+    source_x: u32,
+    source_y: u32,
+    source_width: u32,
+    source_height: u32,
 }
 
 // scalars use their Unicode value, bit 62 marks continuations, and bit 63 marks
