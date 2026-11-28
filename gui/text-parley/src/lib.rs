@@ -24,6 +24,7 @@ use swash::{
 };
 
 const DEFAULT_CACHE_CAPACITY: usize = 1024;
+const DEFAULT_FONT_FACE_CAPACITY: usize = 512;
 
 /// parley and swash text system
 /// parley has no ellipsis so trailing glyphs are trimmed and a single ellipsis glyph from the last font is appended
@@ -34,7 +35,7 @@ pub struct Backend {
     scale: ScaleContext,
     stacks: Vec<(FontId, Box<[FontFamilyName<'static>]>)>,
     sources: DeferredCache<SourceKey, CachedSource, UnitWeight>,
-    font_faces: Vec<FontFace>,
+    font_faces: DeferredCache<FontFaceKey, parley::FontData, UnitWeight>,
     subpixel_shift: u8,
 }
 
@@ -46,7 +47,7 @@ impl Backend {
             scale: ScaleContext::new(),
             stacks: vec![(FontId::default(), Box::new([FontFamilyName::Generic(GenericFamily::SansSerif)]))],
             sources: DeferredCache::new(UnitWeight, DEFAULT_CACHE_CAPACITY),
-            font_faces: Vec::new(),
+            font_faces: DeferredCache::new(UnitWeight, DEFAULT_FONT_FACE_CAPACITY),
             subpixel_shift: 2,
         }
     }
@@ -333,11 +334,14 @@ impl TextSystem for Backend {
         } else {
             source.word.as_mut().unwrap()
         };
-        if shaped.resolved.as_ref().is_none_or(|cached| cached.key != cache_key) {
+        let font_faces = &mut self.font_faces;
+        let valid = shaped.resolved.as_ref().is_some_and(|cached| {
+            cached.key == cache_key && cached.runs.iter().all(|run| font_faces.index(run.font_id).is_some())
+        });
+        if !valid {
             let layout = &shaped.layout;
             let (visible, total_height) = visible_layout(layout, options, height);
             let truncated = visible < layout.len();
-            let font_faces = &mut self.font_faces;
             let mut cached_glyphs = Vec::new();
             let mut runs = Vec::new();
             let mut line_widths = Vec::with_capacity(visible);
@@ -351,36 +355,28 @@ impl TextSystem for Backend {
                     };
                     let run = glyph_run.run();
                     let synthesis = run.synthesis();
-                    let blob_id = run.font().data.id();
-                    let face_index = run.font().index;
-                    let embolden = synthesis.embolden();
-                    let skew = synthesis.skew().unwrap_or(0.0) as i8;
-                    let coords = run.normalized_coords();
-                    let font_id = if let Some(index) = font_faces.iter().position(|face| {
-                        face.blob_id == blob_id
-                            && face.face_index == face_index
-                            && face.embolden == embolden
-                            && face.skew == skew
-                            && face.coords.len() == coords.len()
-                            && face
-                                .coords
-                                .iter()
-                                .zip(coords)
-                                .all(|(&cached, coord)| cached == coord.to_bits())
-                    }) {
-                        index as u64
-                    } else {
-                        let index = font_faces.len() as u64;
-                        font_faces.push(FontFace {
-                            blob_id,
-                            face_index,
-                            embolden,
-                            skew,
-                            coords: coords.iter().map(|coord| coord.to_bits()).collect(),
-                            font: run.font().clone(),
-                        });
-                        index
-                    };
+                    let (_, face_index) = font_faces.get_or_insert(
+                        FontFaceQuery {
+                            blob_id: run.font().data.id(),
+                            face_index: run.font().index,
+                            embolden: synthesis.embolden(),
+                            skew: synthesis.skew().unwrap_or(0.0) as i8,
+                            run,
+                        },
+                        |query| {
+                            (
+                                FontFaceKey {
+                                    blob_id: query.blob_id,
+                                    face_index: query.face_index,
+                                    embolden: query.embolden,
+                                    skew: query.skew,
+                                    coords: query.run.normalized_coords().iter().map(|coord| coord.to_bits()).collect(),
+                                },
+                                run.font().clone(),
+                            )
+                        },
+                    );
+                    let font_id = font_faces.handle(face_index);
                     let start = cached_glyphs.len() as u32;
                     cached_glyphs.extend(glyph_run.positioned_glyphs().map(|glyph| Glyph {
                         id: glyph.id as u16,
@@ -403,11 +399,13 @@ impl TextSystem for Backend {
                     && let Some(last_run) = runs.last().filter(|run| run.line as usize == line_index)
                 {
                     let (font_id, font_size, span) = (last_run.font_id, last_run.font_size, last_run.span);
-                    let face = &font_faces[font_id as usize];
-                    if let Some(swash_face) = FontRef::from_index(face.font.data.as_ref(), face.font.index as usize) {
+                    let face_index = font_faces.index(font_id).unwrap();
+                    let face_key = font_faces.get_key_index(face_index);
+                    let font_data = font_faces.get_index(face_index);
+                    if let Some(swash_face) = FontRef::from_index(font_data.data.as_ref(), font_data.index as usize) {
                         let ellipsis = swash_face.charmap().map('…');
                         let advance = swash_face
-                            .glyph_metrics(&face.coords)
+                            .glyph_metrics(&face_key.coords)
                             .scale(font_size)
                             .advance_width(ellipsis);
                         let available = width - advance;
@@ -455,6 +453,12 @@ impl TextSystem for Backend {
                 runs: runs.into_boxed_slice(),
                 glyphs: cached_glyphs.into_boxed_slice(),
             });
+        } else {
+            for run in &shaped.resolved.as_ref().unwrap().runs {
+                if let Some(index) = font_faces.index(run.font_id) {
+                    font_faces.touch_index(index);
+                }
+            }
         }
         let resolved = shaped.resolved.as_ref().unwrap();
         glyphs.reserve(resolved.glyphs.len());
@@ -488,13 +492,16 @@ impl TextSystem for Backend {
 
     fn rasterize(&mut self, key: GlyphKey) -> GlyphImage {
         (|| {
-            let face = self.font_faces.get(key.font as usize)?;
-            let font = FontRef::from_index(face.font.data.as_ref(), face.font.index as usize)?;
+            let face_index = self.font_faces.index(key.font)?;
+            self.font_faces.touch_index(face_index);
+            let face_key = self.font_faces.get_key_index(face_index);
+            let font_data = self.font_faces.get_index(face_index);
+            let font = FontRef::from_index(font_data.data.as_ref(), font_data.index as usize)?;
             let mut scaler = self
                 .scale
                 .builder(font)
                 .size(f32::from_bits(key.size))
-                .normalized_coords(face.coords.iter().copied())
+                .normalized_coords(face_key.coords.iter().copied())
                 .build();
             let mut image = Render::new(&[
                 Source::ColorOutline(0),
@@ -503,10 +510,10 @@ impl TextSystem for Backend {
             ])
             .format(Format::Alpha)
             .offset(Vector::new(f32::from(key.phase) / 256.0, 0.0))
-            .embolden(if face.embolden { 1.0 } else { 0.0 })
+            .embolden(if face_key.embolden { 1.0 } else { 0.0 })
             .transform(
-                (face.skew != 0)
-                    .then(|| Transform::skew(Angle::from_degrees(f32::from(face.skew)), Angle::from_degrees(0.0))),
+                (face_key.skew != 0)
+                    .then(|| Transform::skew(Angle::from_degrees(f32::from(face_key.skew)), Angle::from_degrees(0.0))),
             )
             .render(&mut scaler, key.glyph)?;
             let metrics = GlyphMetrics {
@@ -541,6 +548,7 @@ impl TextSystem for Backend {
 
     fn finish_frame(&mut self) {
         self.sources.trim_to_weight();
+        self.font_faces.trim_to_weight();
     }
 }
 
@@ -674,13 +682,63 @@ impl Backend {
     }
 }
 
-struct FontFace {
+struct FontFaceKey {
     blob_id: u64,
     face_index: u32,
     embolden: bool,
     skew: i8,
     coords: Box<[i16]>,
-    font: parley::FontData,
+}
+
+impl Hash for FontFaceKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.blob_id.hash(state);
+        self.face_index.hash(state);
+        self.embolden.hash(state);
+        self.skew.hash(state);
+        self.coords.len().hash(state);
+        for &coord in &self.coords {
+            coord.hash(state);
+        }
+    }
+}
+
+struct FontFaceQuery<'a> {
+    blob_id: u64,
+    face_index: u32,
+    embolden: bool,
+    skew: i8,
+    run: &'a parley::Run<'a, usize>,
+}
+
+impl Hash for FontFaceQuery<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let coords = self.run.normalized_coords();
+        self.blob_id.hash(state);
+        self.face_index.hash(state);
+        self.embolden.hash(state);
+        self.skew.hash(state);
+        coords.len().hash(state);
+        for coord in coords {
+            coord.to_bits().hash(state);
+        }
+    }
+}
+
+impl Equivalent<FontFaceKey> for FontFaceQuery<'_> {
+    fn equivalent(&self, key: &FontFaceKey) -> bool {
+        let coords = self.run.normalized_coords();
+        key.blob_id == self.blob_id
+            && key.face_index == self.face_index
+            && key.embolden == self.embolden
+            && key.skew == self.skew
+            && key.coords.len() == coords.len()
+            && key
+                .coords
+                .iter()
+                .zip(coords)
+                .all(|(&cached, coord)| cached == coord.to_bits())
+    }
 }
 
 struct SourceKey {
@@ -868,8 +926,8 @@ impl Hash for SourceKey {
 
 struct UnitWeight;
 
-impl Scale<SourceKey, CachedSource> for UnitWeight {
-    fn weight(&self, _key: &SourceKey, _value: &CachedSource) -> usize {
+impl<K, V> Scale<K, V> for UnitWeight {
+    fn weight(&self, _key: &K, _value: &V) -> usize {
         1
     }
 }
