@@ -256,8 +256,7 @@ mod tests {
         ] {
             let (background, content) = next(Input::Scroll {
                 position,
-                delta_x: delta.x,
-                delta_y: delta.y,
+                delta,
                 continuous: false,
                 phase: ScrollPhase::Moved,
                 modifiers: Modifiers::NONE,

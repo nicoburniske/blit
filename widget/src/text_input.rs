@@ -155,8 +155,7 @@ pub struct Response {
 }
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
-///
-/// `text_run` registers the edited text once and the queries reuse it, so the returned run also suits painting
+/// the queries reuse the run `text_run` registers, which is returned for painting
 pub fn drive<C: Context, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,

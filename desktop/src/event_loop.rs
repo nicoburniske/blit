@@ -187,16 +187,14 @@ impl<A: Application> Runner<A> {
             *pending_modifiers = modifiers;
         } else if let Input::Scroll {
             position,
-            delta_x,
-            delta_y,
+            delta,
             modifiers,
             continuous,
             phase,
         } = input
             && let Some(Input::Scroll {
                 position: pending_position,
-                delta_x: pending_x,
-                delta_y: pending_y,
+                delta: pending_delta,
                 modifiers: pending_modifiers,
                 continuous: pending_continuous,
                 phase: pending_phase,
@@ -206,8 +204,7 @@ impl<A: Application> Runner<A> {
             && *pending_phase == phase
         {
             *pending_position = position;
-            *pending_x += delta_x;
-            *pending_y += delta_y;
+            *pending_delta = LogicalPoint::new(pending_delta.x + delta.x, pending_delta.y + delta.y);
         } else {
             self.inputs.push(input);
         }
@@ -465,11 +462,12 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                     },
                     |position| logical_position(position, scale),
                 );
-                let (delta_x, delta_y, continuous) = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => (-x * 40.0, -y * 40.0, false),
-                    MouseScrollDelta::PixelDelta(delta) => {
-                        ((-delta.x / scale as f64) as f32, (-delta.y / scale as f64) as f32, true)
-                    }
+                let (delta, continuous) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (LogicalPoint::new(-x * 40.0, -y * 40.0), false),
+                    MouseScrollDelta::PixelDelta(delta) => (
+                        LogicalPoint::new((-delta.x / scale as f64) as f32, (-delta.y / scale as f64) as f32),
+                        true,
+                    ),
                 };
                 let phase = match phase {
                     TouchPhase::Started => ScrollPhase::Started,
@@ -480,8 +478,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 active.window.request_redraw();
                 self.push_input(Input::Scroll {
                     position,
-                    delta_x,
-                    delta_y,
+                    delta,
                     modifiers: self.modifiers,
                     continuous,
                     phase,

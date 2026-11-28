@@ -431,8 +431,7 @@ fn clipping() {
         Duration::ZERO,
         [Input::Scroll {
             position: Point::new(2.5, 0.5),
-            delta_x: 0.0,
-            delta_y: 1.0,
+            delta: Point::new(0.0, 1.0),
             continuous: false,
             phase: ScrollPhase::Moved,
             modifiers: Modifiers::NONE,
@@ -489,8 +488,7 @@ fn input_settles_against_its_layout() {
     render(&mut kernel, &mut context, &build);
     let scroll = Input::Scroll {
         position: Point::new(150.0, 10.0),
-        delta_x: 0.0,
-        delta_y: 1.0,
+        delta: Point::new(0.0, 1.0),
         modifiers: Modifiers::NONE,
         continuous: false,
         phase: ScrollPhase::Moved,
@@ -522,8 +520,7 @@ fn removed_scroll_owner_keeps_its_sequence() {
     let mut scroll = |phase| {
         let input = Input::Scroll {
             position: Point::new(10.0, 10.0),
-            delta_x: 0.0,
-            delta_y: 1.0,
+            delta: Point::new(0.0, 1.0),
             continuous: true,
             phase,
             modifiers: Modifiers::NONE,

@@ -42,7 +42,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, Kernel, PhysicalPoint, PhysicalSize,
+    FrameInfo, Kernel, PhysicalPoint, PhysicalSize, Point,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use terminal::{Size, Terminal};
@@ -331,8 +331,7 @@ where
                         protocol::MouseKind::Move => Input::MouseMove { position, modifiers },
                         protocol::MouseKind::Scroll { x, y } => Input::Scroll {
                             position,
-                            delta_x: f32::from(x) * 3.0,
-                            delta_y: f32::from(y) * 3.0,
+                            delta: Point::new(f32::from(x) * 3.0, f32::from(y) * 3.0),
                             modifiers,
                             continuous: false,
                             phase: ScrollPhase::Moved,

@@ -31,8 +31,7 @@ pub enum Input<T> {
     Cancel,
     Scroll {
         position: Point<T>,
-        delta_x: f32,
-        delta_y: f32,
+        delta: Point<f32>,
         modifiers: Modifiers,
         continuous: bool,
         phase: ScrollPhase,
