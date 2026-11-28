@@ -385,7 +385,7 @@ impl TextSystem for Backend {
                     let font_id = font_faces.handle(face_index);
                     let start = cached_glyphs.len() as u32;
                     cached_glyphs.extend(glyph_run.positioned_glyphs().map(|glyph| Glyph {
-                        id: glyph.id as u16,
+                        id: glyph.id,
                         x: glyph.x,
                         y: glyph.y,
                     }));
@@ -436,7 +436,7 @@ impl TextSystem for Backend {
                             run.glyphs.start < run.glyphs.end
                         });
                         cached_glyphs.push(Glyph {
-                            id: ellipsis,
+                            id: u32::from(ellipsis),
                             x: end,
                             y: last_baseline,
                         });
@@ -522,7 +522,7 @@ impl TextSystem for Backend {
                 (face_key.skew != 0)
                     .then(|| Transform::skew(Angle::from_degrees(f32::from(face_key.skew)), Angle::from_degrees(0.0))),
             )
-            .render(&mut scaler, key.glyph)?;
+            .render(&mut scaler, u16::try_from(key.glyph).ok()?)?;
             let metrics = GlyphMetrics {
                 width: image.placement.width.try_into().ok()?,
                 height: image.placement.height.try_into().ok()?,
@@ -804,7 +804,7 @@ struct CachedRun {
 
 #[derive(Clone, Copy)]
 struct Glyph {
-    id: u16,
+    id: u32,
     x: f32,
     y: f32,
 }
@@ -1076,7 +1076,7 @@ mod tests {
         let scratch = ScratchBuffer::default();
         let glyphs = backend.resolve(area, &ellipsis_request, 1.0, &scratch);
         let ellipsis = FontRef::from_index(FONT, 0).unwrap().charmap().map('…');
-        assert_eq!(glyphs.last().unwrap().key.glyph, ellipsis);
+        assert_eq!(glyphs.last().unwrap().key.glyph, u32::from(ellipsis));
         assert!(backend.rasterize(glyphs[0].key).metrics.width > 0);
     }
 

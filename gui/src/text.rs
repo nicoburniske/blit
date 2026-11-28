@@ -72,15 +72,16 @@ pub struct PositionedGlyph {
 pub struct GlyphKey {
     pub font: u64,
     pub size: u32,
-    pub glyph: u16,
+    pub glyph: u32,
     pub phase: u8,
 }
 
 impl Hash for GlyphKey {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let packed = (u64::from(self.size) << 24) | (u64::from(self.glyph) << 8) | u64::from(self.phase);
-        state.write_u128((u128::from(self.font) << 64) | u128::from(packed));
+        state.write_u64(self.font);
+        state.write_u64((u64::from(self.size) << 32) | u64::from(self.glyph));
+        state.write_u8(self.phase);
     }
 }
 
