@@ -12,7 +12,7 @@ use blit_util::cache::{DeferredCache, Scale};
 
 use crate::{
     Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, RendererConfig, render::DrawContext,
-    strategy::command::Payload,
+    strategy::command::Kind,
 };
 
 impl<B, S, D> Paint<FrameText> for Renderer<B, S, D>
@@ -31,11 +31,12 @@ fn draw_text<P: Pixel>(_: &FrameText, cx: &mut DrawContext<'_, P>) {
     let target = &mut *cx.commands;
     let area = cx.area.to_physical(Scale2::uniform(scale));
     if let Some(bounds) = area.intersection(cx.bounds) {
-        target.record(bounds, cx.clip, cx.offset, |_, offset, prepared, cx| {
+        target.record(bounds, cx.clip, Kind::Text, cx.offset, |_, offset, prepared, cx| {
             // safety: recording stores this offset as FrameText
             let input = unsafe { cx.list.store().get::<FrameText>(offset) };
             let (text, bounds) = cx.text.prepare(cx.area, input, cx.list, cx.scale);
-            prepared.push(Payload::Text(text, bounds))
+            cx.bounds = bounds.intersection(cx.bounds).unwrap_or_default();
+            prepared.push(text)
         });
     }
 }

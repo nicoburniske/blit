@@ -14,7 +14,7 @@ use super::{
 use crate::{
     Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderStrategy, Renderer, math,
     render::DrawContext,
-    strategy::command::{Coverage, Payload},
+    strategy::command::{Coverage, Kind},
 };
 
 impl<B, S, D> Paint<FrameRectangle> for Renderer<B, S, D>
@@ -65,19 +65,17 @@ fn draw_rectangle<P: Pixel>(input: &FrameRectangle, cx: &mut DrawContext<'_, P>)
         target.entries.pop();
     }
     target
-        .record(bounds, cx.clip, cx.offset, |_, offset, prepared, cx| {
+        .record(bounds, cx.clip, Kind::Rectangle, cx.offset, |_, offset, prepared, cx| {
             // safety: recording stores this offset as FrameRectangle
             let input = unsafe { cx.list.store().get::<FrameRectangle>(offset) };
-            let value = crate::raster::rectangle::Prepared::new(
+            crate::raster::rectangle::Prepared::new(
                 cx.area,
                 &input.view(cx.list),
                 cx.scale,
                 cx.gradients,
                 cx.corners,
             )
-            .map(Payload::Rectangle)
-            .unwrap_or(Payload::Empty);
-            prepared.push(value)
+            .map_or(u32::MAX, |value| prepared.push(value))
         })
         .coverage = coverage;
 }

@@ -6,7 +6,7 @@ use blit::PhysicalRect;
 use super::{
     RenderStrategy,
     clip::{ClipId, ClipLine},
-    command::{CommandId, Payload},
+    command::{CommandId, Kind, Payload},
     raster,
 };
 use crate::{DamageTracker, Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderState};
@@ -197,6 +197,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
             // resolve band wide colors
             for draw in self.plan.iter_mut().rev() {
                 if let Row::Clip(0) = draw.row
+                    && commands.metadata[draw.command as usize].kind == Kind::Rectangle
                     && let Payload::Rectangle(rectangle) =
                         commands.prepare(draw.command, list, clips, corners, images, text)
                     && let Some(color) = rectangle.uniform(line..until, draw.range.clone())

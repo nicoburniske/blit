@@ -11,7 +11,7 @@ use super::triangle;
 use crate::{
     Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer,
     render::{DrawContext, ErasedCommand},
-    strategy::command::Payload,
+    strategy::command::Kind,
 };
 
 impl<B, S, D> Paint<mesh::FrameMesh> for Renderer<B, S, D>
@@ -45,8 +45,7 @@ fn draw_mesh<P: Pixel>(value: &mesh::FrameMesh, cx: &mut DrawContext<'_, P>) {
         target.meshes[index].source = cx.offset;
     }
     target.mesh_count += 1;
-    let call = ErasedCommand::ready(&mut target.prepared, Payload::Mesh(index as u32));
-    target.push(call, bounds, cx.clip);
+    target.push(ErasedCommand::value(index as u32), bounds, cx.clip, Kind::Mesh);
 }
 
 pub struct Prepared {

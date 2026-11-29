@@ -34,7 +34,7 @@ use self::{
     render::{ErasedCommand, RenderTarget, Replay},
     strategy::{
         clip::ClipStack,
-        command::{Coverage, RasterCommands},
+        command::{Coverage, Kind, RasterCommands},
     },
     text::TextRenderer,
 };
@@ -524,7 +524,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_mut() }.render(value, cx);
                 }),
             };
-            let metadata = cx.commands.push(call, cx.bounds, cx.clip);
+            let metadata = cx.commands.push(call, cx.bounds, cx.clip, Kind::Custom);
             if opaque {
                 metadata.coverage = Coverage::Rect;
             }
@@ -556,7 +556,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_ref() }.reads(value, output)
                 }),
             };
-            cx.commands.push(call, cx.bounds, cx.clip);
+            cx.commands.push(call, cx.bounds, cx.clip, Kind::Custom);
         });
     }
 

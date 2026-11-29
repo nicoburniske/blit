@@ -89,14 +89,14 @@ pub fn draw_line<P: Pixel>(
                 request.draw_line(row.pixels, &image.data, &image.alpha_rows, span, row.x, line);
             }
         }
-        Payload::Text(command, _) => {
+        Payload::Text(command) => {
             if line < bounds.y || line >= bounds.y + bounds.height {
                 return;
             }
             text.draw_line(command, coverage, line, row, span);
         }
         Payload::Mesh(index) => {
-            let index = *index as usize;
+            let index = index as usize;
             commands.meshes[index].draw_line(list, commands.scale, line, span, coverage, row);
         }
     }
