@@ -10,7 +10,7 @@ use blit_gui::{
 use super::triangle;
 use crate::{
     Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer,
-    render::{DrawContext, ErasedCommand},
+    render::DrawContext,
     strategy::command::Kind,
 };
 
@@ -45,7 +45,7 @@ fn draw_mesh<P: Pixel>(value: &mesh::FrameMesh, cx: &mut DrawContext<'_, P>) {
         target.meshes[index].source = cx.offset;
     }
     target.mesh_count += 1;
-    target.push(ErasedCommand::value(index as u32), bounds, cx.clip, Kind::Mesh);
+    target.push_builtin(bounds, cx.clip, Kind::Mesh, index as u32, false);
 }
 
 pub struct Prepared {

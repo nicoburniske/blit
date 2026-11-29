@@ -145,12 +145,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                     height: key.height.checked_sub(spread)?,
                 };
                 if hole_area.width > 0 && hole_area.height > 0 {
-                    let hole_radii = Radii {
-                        top_left: key.radii.top_left.saturating_sub(key.spread).max(0),
-                        top_right: key.radii.top_right.saturating_sub(key.spread).max(0),
-                        bottom_right: key.radii.bottom_right.saturating_sub(key.spread).max(0),
-                        bottom_left: key.radii.bottom_left.saturating_sub(key.spread).max(0),
-                    };
+                    let hole_radii = key.radii.inset(key.spread);
                     mask_rounded(&mut alpha, padded_width, hole_area, hole_radii);
                 } else {
                     alpha.fill(0);

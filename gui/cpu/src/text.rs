@@ -31,13 +31,7 @@ fn draw_text<P: Pixel>(_: &FrameText, cx: &mut DrawContext<'_, P>) {
     let target = &mut *cx.commands;
     let area = cx.area.to_physical(Scale2::uniform(scale));
     if let Some(bounds) = area.intersection(cx.bounds) {
-        target.record(bounds, cx.clip, Kind::Text, cx.offset, |_, offset, prepared, cx| {
-            // safety: recording stores this offset as FrameText
-            let input = unsafe { cx.list.store().get::<FrameText>(offset) };
-            let (text, bounds) = cx.text.prepare(cx.area, input, cx.list, cx.scale);
-            cx.bounds = bounds.intersection(cx.bounds).unwrap_or_default();
-            prepared.push(text)
-        });
+        target.push_builtin(bounds, cx.clip, Kind::Text, cx.offset, true);
     }
 }
 
@@ -128,10 +122,14 @@ impl TextRenderer {
                 continue;
             };
             bounds = Some(bounds.map_or(visible, |bounds| bounds.union(visible)));
-            let x = shape.x.saturating_sub(area.x);
-            let y = shape.y.saturating_sub(area.y);
-            top = top.min(y);
-            bottom = bottom.max(y.saturating_add(shape.height));
+            let (Ok(x), Ok(y)) = (
+                i16::try_from(shape.x.saturating_sub(area.x)),
+                i16::try_from(shape.y.saturating_sub(area.y)),
+            ) else {
+                continue;
+            };
+            top = top.min(i32::from(y));
+            bottom = bottom.max(i32::from(y).saturating_add(shape.height));
             self.prepared.push(PreparedGlyph {
                 pixels: NonNull::new(cached.pixels.as_ptr().cast_mut()).unwrap(),
                 x,
@@ -197,13 +195,13 @@ impl TextRenderer {
             let mut touched_start = row.pixels.len();
             let mut touched_end = 0usize;
             for glyph in &self.prepared[glyphs.start as usize..glyphs.end as usize] {
-                let x = area.x.saturating_add(glyph.x);
-                let y = area.y.saturating_add(glyph.y);
-                if line < y || line >= y.saturating_add(glyph.height as i32) {
+                let x = area.x.saturating_add(i32::from(glyph.x));
+                let y = area.y.saturating_add(i32::from(glyph.y));
+                if line < y || line >= y.saturating_add(i32::from(glyph.height)) {
                     continue;
                 }
                 let left = x.max(row.x).max(clip.x);
-                let right = x.saturating_add(glyph.width as i32).min(row_end).min(clip_end);
+                let right = x.saturating_add(i32::from(glyph.width)).min(row_end).min(clip_end);
                 if left >= right {
                     continue;
                 }
@@ -289,8 +287,8 @@ pub struct PreparedText {
 
 pub struct PreparedGlyph {
     pixels: NonNull<u8>,
-    x: i32,
-    y: i32,
+    x: i16,
+    y: i16,
     width: u16,
     height: u16,
     color: bool,

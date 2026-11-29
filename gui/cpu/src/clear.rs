@@ -3,7 +3,7 @@ use blit_gui::{clear::Clear, damage::DamageTracker};
 
 use crate::{
     Pixel, PixelBuffer, RenderStrategy, Renderer,
-    render::{DrawContext, ErasedCommand},
+    render::DrawContext,
     strategy::command::{Coverage, Kind},
 };
 
@@ -23,6 +23,6 @@ where
 fn draw_clear<P: Pixel>(_: &Clear, cx: &mut DrawContext<'_, P>) {
     let target = &mut *cx.commands;
     target
-        .push(ErasedCommand::value(0), cx.bounds, 0, Kind::Clear)
+        .push_builtin(cx.bounds, 0, Kind::Clear, 0, false)
         .coverage = Coverage::Full;
 }

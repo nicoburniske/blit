@@ -13,10 +13,7 @@ pub use context::{Image, RenderContext, Span, Surface};
 pub use crate::raster::rounded;
 use crate::{
     Pixel, StoredImage,
-    strategy::{
-        clip::ClipStack,
-        command::{Kind, RasterCommands},
-    },
+    strategy::{clip::ClipStack, command::RasterCommands},
 };
 
 /// drawing facilities for a recorded input
@@ -76,7 +73,7 @@ impl<P: Pixel> DrawContext<'_, P> {
             }),
             reads: None,
         };
-        self.commands.push(call, self.bounds, self.clip, Kind::Custom);
+        self.commands.push_custom(call, self.bounds, self.clip);
     }
 }
 
@@ -123,27 +120,6 @@ pub(crate) struct ErasedCommand<P> {
 }
 
 impl<P> ErasedCommand<P> {
-    /// stores an immediate value when no preparation callback is needed
-    pub fn value(value: u32) -> Self {
-        Self {
-            renderer: NonNull::dangling(),
-            value,
-            opaque: 0,
-            prepare: None,
-            render: None,
-            reads: None,
-        }
-    }
-
-    pub fn is_pending(&self) -> bool {
-        self.prepare.is_some()
-    }
-
-    pub unsafe fn get<'a, T: 'static>(&self, prepared: &'a FrameStore) -> &'a T {
-        // safety: the caller selects the output type of this command
-        unsafe { prepared.get::<T>(self.value) }
-    }
-
     #[inline(always)]
     pub fn prepare(&mut self, prepared: &mut FrameStore, cx: &mut RenderContext<'_, P>) {
         if let Some(prepare) = self.prepare {

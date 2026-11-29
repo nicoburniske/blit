@@ -32,14 +32,7 @@ fn draw_image<P: Pixel>(request: &Image, cx: &mut DrawContext<'_, P>) {
             if let Some(bounds) = patch.bounds.intersection(cx.bounds) {
                 let value = target.prepared.push((cx.offset, patch));
                 target
-                    .record(bounds, cx.clip, Kind::Image, value, |_, offset, prepared, cx| {
-                        // safety: recording stores the image input offset and patch together
-                        let (offset, patch) = *unsafe { prepared.get::<(u32, ImagePatch)>(offset) };
-                        // safety: recording stores this offset as image data
-                        let image = unsafe { cx.list.store().get::<Image>(offset) };
-                        crate::raster::image_patch::Prepared::new(image, patch, cx.scale)
-                            .map_or(u32::MAX, |value| prepared.push(value))
-                    })
+                    .push_builtin(bounds, cx.clip, Kind::Image, value, true)
                     .coverage = texture.coverage(request, patch);
             }
         });

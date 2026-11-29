@@ -34,7 +34,7 @@ use self::{
     render::{ErasedCommand, RenderTarget, Replay},
     strategy::{
         clip::ClipStack,
-        command::{Coverage, Kind, RasterCommands},
+        command::{Coverage, RasterCommands},
     },
     text::TextRenderer,
 };
@@ -266,7 +266,8 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                     let bounds = context.raster.bounds(node.index);
                     let area =
                         context.list.commands()[context.raster.metadata[node.index as usize].source as usize].area;
-                    context.raster.entries[node.index as usize].render(
+                    let metadata = &context.raster.metadata[node.index as usize];
+                    context.raster.custom[metadata.value as usize].render(
                         &mut context.raster.prepared,
                         &mut RenderContext {
                             scale,
@@ -277,7 +278,6 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                             screen: context.raster.screen,
                             damage_bounds: node.bounds,
                             list: &context.list,
-                            text: &mut context.text,
                             gradients: &mut context.raster.gradients,
                             corners: &mut context.corners,
                             images: &mut context.images,
@@ -524,7 +524,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_mut() }.render(value, cx);
                 }),
             };
-            let metadata = cx.commands.push(call, cx.bounds, cx.clip, Kind::Custom);
+            let metadata = cx.commands.push_custom(call, cx.bounds, cx.clip);
             if opaque {
                 metadata.coverage = Coverage::Rect;
             }
@@ -556,7 +556,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_ref() }.reads(value, output)
                 }),
             };
-            cx.commands.push(call, cx.bounds, cx.clip, Kind::Custom);
+            cx.commands.push_custom(call, cx.bounds, cx.clip);
         });
     }
 

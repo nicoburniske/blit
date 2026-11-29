@@ -446,7 +446,7 @@ fn custom_opaque_rectangles_skip_hidden_preparation_and_respect_clips() {
     check(|| TileDamage::new(8));
     check(blit_gui::damage::command::CommandDiff::default);
     assert_eq!(size_of::<render::ErasedCommand<Xrgb8888>>(), 40);
-    assert_eq!(size_of::<strategy::command::Metadata>(), 28);
+    assert_eq!(size_of::<strategy::command::Metadata>(), 32);
 }
 
 #[test]

@@ -25,7 +25,7 @@ pub fn draw_line<P: Pixel>(
     text: &mut TextRenderer,
     row: PixelSpan<'_, P>,
 ) {
-    if commands.entries[command as usize].is_pending() {
+    if commands.metadata[command as usize].pending {
         commands.prepare(command, list, clips, corners, images, text);
     }
     let bounds = commands.bounds(command);
@@ -33,7 +33,8 @@ pub fn draw_line<P: Pixel>(
     match commands.get(command) {
         Payload::Pending | Payload::Empty => {}
         Payload::Custom => {
-            let call = &mut commands.entries[command as usize];
+            let metadata = &commands.metadata[command as usize];
+            let call = &mut commands.custom[metadata.value as usize];
             if call.reads.is_some() {
                 return;
             }
@@ -43,14 +44,13 @@ pub fn draw_line<P: Pixel>(
                 &mut commands.prepared,
                 &mut RenderContext {
                     scale: commands.scale,
-                    area: list.commands()[commands.metadata[command as usize].source as usize].area,
+                    area: list.commands()[metadata.source as usize].area,
                     bounds,
                     clips,
                     clip,
                     screen: commands.screen,
                     damage_bounds: commands.damage_bounds,
                     list,
-                    text,
                     gradients: &mut commands.gradients,
                     corners,
                     images,

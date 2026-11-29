@@ -7,37 +7,47 @@ use blit_util::cache::{DeferredCache, Scale};
 
 use crate::math;
 
-const MAX_CACHED_RADIUS: i32 = 128;
+const MAX_CACHED_RADIUS: u16 = 128;
 const DEFAULT_CACHE_BYTES: usize = 8 * 1024;
-const UNCACHED: u32 = u32::MAX;
+const UNCACHED: u8 = u8::MAX;
 
 #[derive(Clone, Copy, Default, Hash, PartialEq, Eq)]
 pub struct Radii {
-    pub top_left: i32,
-    pub top_right: i32,
-    pub bottom_right: i32,
-    pub bottom_left: i32,
+    pub top_left: u16,
+    pub top_right: u16,
+    pub bottom_right: u16,
+    pub bottom_left: u16,
 }
 
 impl Radii {
     #[inline]
     pub fn new(radius: BorderRadius, scale_factor: f32, width: i32, height: i32) -> Self {
-        let mut radii = Self {
-            top_left: math::roundf(radius.top_left * scale_factor).max(0.0) as i32,
-            top_right: math::roundf(radius.top_right * scale_factor).max(0.0) as i32,
-            bottom_right: math::roundf(radius.bottom_right * scale_factor).max(0.0) as i32,
-            bottom_left: math::roundf(radius.bottom_left * scale_factor).max(0.0) as i32,
-        };
+        let top_left = math::roundf(radius.top_left * scale_factor).max(0.0);
+        let top_right = math::roundf(radius.top_right * scale_factor).max(0.0);
+        let bottom_right = math::roundf(radius.bottom_right * scale_factor).max(0.0);
+        let bottom_left = math::roundf(radius.bottom_left * scale_factor).max(0.0);
         let scale = 1.0f32
-            .min(width as f32 / (radii.top_left + radii.top_right).max(1) as f32)
-            .min(width as f32 / (radii.bottom_left + radii.bottom_right).max(1) as f32)
-            .min(height as f32 / (radii.top_left + radii.bottom_left).max(1) as f32)
-            .min(height as f32 / (radii.top_right + radii.bottom_right).max(1) as f32);
-        radii.top_left = math::roundf(radii.top_left as f32 * scale) as i32;
-        radii.top_right = math::roundf(radii.top_right as f32 * scale) as i32;
-        radii.bottom_right = math::roundf(radii.bottom_right as f32 * scale) as i32;
-        radii.bottom_left = math::roundf(radii.bottom_left as f32 * scale) as i32;
-        radii
+            .min(width.max(0) as f32 / (top_left + top_right).max(1.0))
+            .min(width.max(0) as f32 / (bottom_left + bottom_right).max(1.0))
+            .min(height.max(0) as f32 / (top_left + bottom_left).max(1.0))
+            .min(height.max(0) as f32 / (top_right + bottom_right).max(1.0));
+        Self {
+            top_left: math::roundf(top_left * scale).min(u16::MAX as f32) as u16,
+            top_right: math::roundf(top_right * scale).min(u16::MAX as f32) as u16,
+            bottom_right: math::roundf(bottom_right * scale).min(u16::MAX as f32) as u16,
+            bottom_left: math::roundf(bottom_left * scale).min(u16::MAX as f32) as u16,
+        }
+    }
+
+    #[inline]
+    pub fn inset(self, amount: i32) -> Self {
+        let sub = |r: u16| (i32::from(r).saturating_sub(amount)).clamp(0, i32::from(u16::MAX)) as u16;
+        Self {
+            top_left: sub(self.top_left),
+            top_right: sub(self.top_right),
+            bottom_right: sub(self.bottom_right),
+            bottom_left: sub(self.bottom_left),
+        }
     }
 
     #[inline]
@@ -47,7 +57,7 @@ impl Radii {
 }
 
 #[derive(Clone, Copy)]
-pub struct CornerIndices([u32; 4]);
+pub struct CornerIndices([u8; 4]);
 
 impl Default for CornerIndices {
     fn default() -> Self {
@@ -71,11 +81,11 @@ impl CornerCache {
     pub fn resolve(&mut self, radii: Radii) -> CornerIndices {
         CornerIndices(
             [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left].map(|radius| {
-                if radius <= 0 || radius > MAX_CACHED_RADIUS {
+                if radius == 0 || radius > MAX_CACHED_RADIUS {
                     return UNCACHED;
                 }
-                let (_, index) = self.masks.get_or_insert(radius as u16, |r| (r, CornerMask::new(r)));
-                index as u32
+                let (_, index) = self.masks.get_or_insert(radius, |r| (r, CornerMask::new(r)));
+                u8::try_from(index).ok().filter(|&i| i != UNCACHED).unwrap_or(UNCACHED)
             }),
         )
     }
@@ -85,7 +95,7 @@ impl CornerCache {
     }
 
     #[inline]
-    fn row(&self, index: u32, row: usize) -> CornerSpan<'_> {
+    fn row(&self, index: u8, row: usize) -> CornerSpan<'_> {
         let mask = self.masks.get_index(index as usize);
         let entry = mask.rows[row];
         let start = usize::from(entry.offset);
@@ -113,10 +123,10 @@ impl<'a> RoundedLine<'a> {
         let mut next = i32::MAX;
         for row in [
             area.y,
-            area.y.saturating_add(radii.top_left),
-            area.y.saturating_add(radii.top_right),
-            end.saturating_sub(radii.bottom_left),
-            end.saturating_sub(radii.bottom_right),
+            area.y.saturating_add(i32::from(radii.top_left)),
+            area.y.saturating_add(i32::from(radii.top_right)),
+            end.saturating_sub(i32::from(radii.bottom_left)),
+            end.saturating_sub(i32::from(radii.bottom_right)),
             end,
         ] {
             if row > line {
@@ -169,11 +179,11 @@ impl<'a> RoundedLine<'a> {
             }
             CornerSpan::Analytic(Corner::new(radius, y))
         };
-        let left = side(radii.top_left, radii.bottom_left, 0, 3);
+        let left = side(i32::from(radii.top_left), i32::from(radii.bottom_left), 0, 3);
         let right = if radii.top_right == radii.top_left && radii.bottom_right == radii.bottom_left {
             left
         } else {
-            side(radii.top_right, radii.bottom_right, 1, 2)
+            side(i32::from(radii.top_right), i32::from(radii.bottom_right), 1, 2)
         };
         Some(Self {
             x: area.x,

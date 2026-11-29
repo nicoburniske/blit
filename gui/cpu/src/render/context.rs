@@ -12,7 +12,6 @@ use crate::{
     damage::region::Region,
     raster::{self, image, image_patch},
     strategy::clip::{ClipId, ClipStack},
-    text::TextRenderer,
 };
 
 pub struct RenderContext<'a, P> {
@@ -26,7 +25,6 @@ pub struct RenderContext<'a, P> {
     pub(crate) screen: PhysicalRect,
     pub(crate) damage_bounds: PhysicalRect,
     pub(crate) list: &'a DisplayList,
-    pub(crate) text: &'a mut TextRenderer,
     pub(crate) gradients: &'a mut raster::fill::Gradients,
     pub(crate) corners: &'a mut raster::rounded::CornerCache,
     pub(crate) images: &'a mut Arena<StoredImage>,
@@ -66,7 +64,6 @@ impl<'a, P: Pixel> RenderContext<'a, P> {
     /// required output rectangles before precise clip coverage
     pub fn output_regions(&self) -> impl Iterator<Item = PhysicalRect> + 'a {
         let (span, pass) = match &self.target {
-            RenderTarget::Prepare => (None, None),
             RenderTarget::Span { x, y, pixels, .. } => (Some(PhysicalRect::new(*x, *y, pixels.len() as i32, 1)), None),
             RenderTarget::Pass { output, .. } => (None, self.visible().map(|bounds| (*output, bounds))),
         };
@@ -86,7 +83,6 @@ impl<'a, P: Pixel> RenderContext<'a, P> {
             return;
         };
         match &mut self.target {
-            RenderTarget::Prepare => {}
             RenderTarget::Span { x, y, pixels, coverage } => {
                 let Some(bounds) = PhysicalRect::new(*x, *y, pixels.len() as i32, 1).intersection(area) else {
                     return;
@@ -239,7 +235,6 @@ impl Image {
 }
 
 pub(crate) enum RenderTarget<'a, P> {
-    Prepare,
     Span {
         x: i32,
         y: i32,
