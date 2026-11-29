@@ -101,8 +101,8 @@ impl CornerCache {
         let start = usize::from(entry.offset);
         let len = usize::from(entry.full - entry.visible);
         CornerSpan::Cached {
-            visible: i32::from(entry.visible),
-            full: i32::from(entry.full),
+            visible: entry.visible,
+            full: entry.full,
             alphas: &mask.alphas[start..start + len],
         }
     }
@@ -177,7 +177,13 @@ impl<'a> RoundedLine<'a> {
             {
                 return corners.row(indices.0[slot], row as usize);
             }
-            CornerSpan::Analytic(Corner::new(radius, y))
+            let (first, second) = corner_bounds(radius as f32, y as f32);
+            CornerSpan::Analytic {
+                radius: radius as u16,
+                y,
+                visible: math::floorf(first).max(0.0) as u16,
+                full: math::ceilf(second).max(0.0) as u16,
+            }
         };
         let left = side(i32::from(radii.top_left), i32::from(radii.bottom_left), 0, 3);
         let right = if radii.top_right == radii.top_left && radii.bottom_right == radii.bottom_left {
@@ -228,7 +234,20 @@ impl<'a> RoundedLine<'a> {
             (true, false) => self.left.coverage(x),
             (false, true) => self.right.coverage(right_x),
             (true, true) => match (self.left, self.right) {
-                (CornerSpan::Analytic(left), CornerSpan::Analytic(right)) => {
+                (
+                    CornerSpan::Analytic {
+                        radius: lr,
+                        y: ly,
+                        ..
+                    },
+                    CornerSpan::Analytic {
+                        radius: rr,
+                        y: ry,
+                        ..
+                    },
+                ) => {
+                    let left = Corner::new(i32::from(lr), ly);
+                    let right = Corner::new(i32::from(rr), ry);
                     let left_x = (x + 1) as f32;
                     let right_x = (right_x + 1) as f32;
                     let coverage: f32 = left
@@ -250,11 +269,16 @@ impl<'a> RoundedLine<'a> {
 enum CornerSpan<'a> {
     Flat,
     Cached {
-        visible: i32,
-        full: i32,
+        visible: u16,
+        full: u16,
         alphas: &'a [u8],
     },
-    Analytic(Corner),
+    Analytic {
+        radius: u16,
+        y: i32,
+        visible: u16,
+        full: u16,
+    },
 }
 
 impl CornerSpan<'_> {
@@ -262,8 +286,7 @@ impl CornerSpan<'_> {
     fn visible(&self) -> i32 {
         match *self {
             Self::Flat => 0,
-            Self::Cached { visible, .. } => visible,
-            Self::Analytic(corner) => math::floorf(corner.start) as i32,
+            Self::Cached { visible, .. } | Self::Analytic { visible, .. } => i32::from(visible),
         }
     }
 
@@ -271,8 +294,7 @@ impl CornerSpan<'_> {
     fn full(&self) -> i32 {
         match *self {
             Self::Flat => 0,
-            Self::Cached { full, .. } => full,
-            Self::Analytic(corner) => math::ceilf(corner.end) as i32,
+            Self::Cached { full, .. } | Self::Analytic { full, .. } => i32::from(full),
         }
     }
 
@@ -281,6 +303,8 @@ impl CornerSpan<'_> {
         match *self {
             Self::Flat => 255,
             Self::Cached { visible, full, alphas } => {
+                let visible = i32::from(visible);
+                let full = i32::from(full);
                 if x < visible {
                     0
                 } else if x < full {
@@ -289,7 +313,9 @@ impl CornerSpan<'_> {
                     255
                 }
             }
-            Self::Analytic(corner) => (corner.coverage(x) * (255.0 / 8.0) + 0.5) as u8,
+            Self::Analytic { radius, y, .. } => {
+                (Corner::new(i32::from(radius), y).coverage(x) * (255.0 / 8.0) + 0.5) as u8
+            }
         }
     }
 }
@@ -350,12 +376,12 @@ impl Corner {
     fn new(radius: i32, y: i32) -> Self {
         let radius = radius as f32;
         let y = y as f32;
-        let [first, second] = [y, y + 1.0].map(|y| radius - math::sqrtf((radius * radius - y * y).max(0.0)));
+        let (start, end) = corner_bounds(radius, y);
         Self {
             radius,
             row: radius - (y + 0.5).abs() - 0.5,
-            start: first.min(second),
-            end: first.max(second),
+            start,
+            end,
             edges: outer_edges(radius, y),
         }
     }
@@ -370,6 +396,12 @@ impl Corner {
         };
         edges.iter().map(|edge| (x + 1.0 - edge).clamp(0.0, 1.0)).sum()
     }
+}
+
+#[inline]
+fn corner_bounds(radius: f32, y: f32) -> (f32, f32) {
+    let [first, second] = [y, y + 1.0].map(|y| radius - math::sqrtf((radius * radius - y * y).max(0.0)));
+    (first.min(second), first.max(second))
 }
 
 #[inline]
