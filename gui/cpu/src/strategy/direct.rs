@@ -17,6 +17,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Direct {
         let commands = &mut context.raster;
         let list = &context.list;
         let clips = &context.clips;
+        let corners = &mut context.corners;
         let images = &mut context.images;
         let text = &mut context.text;
         let buffer = &mut context.buffer;
@@ -36,17 +37,19 @@ impl<B: PixelBuffer> RenderStrategy<B> for Direct {
             while line < bounds.y + bounds.height {
                 let end = damage.line_ranges(line, bounds, &mut self.ranges);
                 for line in line..end {
-                    let clip_line = clips.line(clip, line);
+                    let clip_line = clips.line(clip, line, corners);
                     for range in &self.ranges {
-                        clip_line.for_each(range.start as i32..range.end as i32, |range, coverage| {
+                        let (full, left, right) = clip_line.spans(range.start as i32..range.end as i32);
+                        if !full.is_empty() {
                             raster::draw_line(
                                 commands,
                                 list,
                                 clips,
+                                corners,
                                 offset,
                                 line,
-                                PhysicalRect::new(range.start, line, range.end - range.start, 1),
-                                coverage,
+                                PhysicalRect::new(full.start, line, full.end - full.start, 1),
+                                255,
                                 images,
                                 text,
                                 PixelSpan {
@@ -54,7 +57,28 @@ impl<B: PixelBuffer> RenderStrategy<B> for Direct {
                                     pixels: buffer.line_mut(line as usize),
                                 },
                             );
-                        });
+                        }
+                        for x in left.chain(right) {
+                            let coverage = clip_line.coverage(x, clips, corners);
+                            if coverage != 0 {
+                                raster::draw_line(
+                                    commands,
+                                    list,
+                                    clips,
+                                    corners,
+                                    offset,
+                                    line,
+                                    PhysicalRect::new(x, line, 1, 1),
+                                    coverage,
+                                    images,
+                                    text,
+                                    PixelSpan {
+                                        x: screen.x,
+                                        pixels: buffer.line_mut(line as usize),
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
                 line = end;

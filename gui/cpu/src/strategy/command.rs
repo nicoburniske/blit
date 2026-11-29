@@ -8,7 +8,11 @@ use super::clip::{ClipId, ClipStack};
 use crate::{
     DamageTracker, Pixel, RenderContext, StoredImage,
     damage::region::Region,
-    raster::{fill::Gradients, image_patch, mesh, rectangle, rounded::RoundedLine},
+    raster::{
+        fill::Gradients,
+        image_patch, mesh, rectangle,
+        rounded::{CornerCache, RoundedLine},
+    },
     render::{ErasedCommand, RenderTarget},
     text::{PreparedText, TextRenderer},
 };
@@ -65,6 +69,7 @@ impl<P: Pixel> RasterCommands<P> {
         id: CommandId,
         list: &DisplayList,
         clips: &ClipStack,
+        corners: &mut CornerCache,
         images: &mut blit_util::arena::Arena<StoredImage>,
         text: &mut TextRenderer,
     ) -> &Payload {
@@ -90,6 +95,7 @@ impl<P: Pixel> RasterCommands<P> {
                 list,
                 text,
                 gradients: &mut self.gradients,
+                corners,
                 images,
                 source: None,
                 scratch: &self.scratch,
@@ -155,6 +161,7 @@ impl<P: Pixel> RasterCommands<P> {
         limit: i32,
         list: &DisplayList,
         clips: &ClipStack,
+        corners: &mut CornerCache,
         images: &mut blit_util::arena::Arena<StoredImage>,
         text: &mut TextRenderer,
     ) -> (Range<i32>, i32) {
@@ -175,9 +182,9 @@ impl<P: Pixel> RasterCommands<P> {
         }
         let area = metadata.bounds;
         let bounds = self.horizontal_bounds(id);
-        let (span, until) = match self.prepare(id, list, clips, images, text) {
+        let (span, until) = match self.prepare(id, list, clips, corners, images, text) {
             Payload::Rectangle(rectangle) => (
-                rectangle.opaque_span(line),
+                rectangle.opaque_span(line, corners),
                 RoundedLine::zone_until(rectangle.geometry, rectangle.radii, line),
             ),
             Payload::Image(image) => {

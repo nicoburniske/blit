@@ -30,7 +30,7 @@ use blit_util::arena::Arena;
 use self::{
     damage::passes::{PassDamage, StageDamage},
     pixel::PixelSpan,
-    raster::image::StoredImage,
+    raster::{image::StoredImage, rounded::CornerCache},
     render::{ErasedCommand, RenderTarget, Replay},
     strategy::{
         clip::ClipStack,
@@ -67,6 +67,7 @@ impl<B: PixelBuffer> Renderer<B> {
                 reads_framebuffer: false,
                 raster: RasterCommands::default(),
                 clips: ClipStack::default(),
+                corners: CornerCache::default(),
                 snapshot: Surface {
                     bounds: PhysicalRect::default(),
                     width: 0,
@@ -278,6 +279,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                             list: &context.list,
                             text: &mut context.text,
                             gradients: &mut context.raster.gradients,
+                            corners: &mut context.corners,
                             images: &mut context.images,
                             source: Some(snapshot),
                             scratch: &context.raster.scratch,
@@ -313,6 +315,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
             }
         }
         context.raster.clear();
+        context.corners.finish_frame();
         // taken so a panicking tracker cannot leave a swapped in list behind
         let mut list = core::mem::take(&mut context.list);
         self.damage.finish_frame(&mut list);
@@ -598,6 +601,7 @@ pub struct RenderState<B: PixelBuffer> {
     reads_framebuffer: bool,
     raster: RasterCommands<B::Pixel>,
     clips: ClipStack,
+    corners: CornerCache,
     snapshot: Surface<B::Pixel>,
     preserved: Vec<B::Pixel>,
 }

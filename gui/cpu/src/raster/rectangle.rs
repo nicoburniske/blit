@@ -9,7 +9,7 @@ use blit_gui::{
 
 use super::{
     fill::{Gradients, PreparedFill},
-    rounded::{Radii, RoundedLine},
+    rounded::{CornerCache, CornerIndices, Radii, RoundedLine},
 };
 use crate::{
     Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderStrategy, Renderer, math,
@@ -32,7 +32,8 @@ fn draw_rectangle<P: Pixel>(input: &FrameRectangle, cx: &mut DrawContext<'_, P>)
     let scale = cx.scale;
     let target = &mut *cx.commands;
     let rectangle = input.view(cx.list);
-    let Some(bounds) = cx.area.to_physical(Scale2::uniform(scale)).intersection(cx.bounds) else {
+    let geometry = cx.area.to_physical(Scale2::uniform(scale));
+    let Some(bounds) = geometry.intersection(cx.bounds) else {
         return;
     };
     if rectangle.opacity <= 0.0 || rectangle.opacity.is_nan() {
@@ -67,9 +68,15 @@ fn draw_rectangle<P: Pixel>(input: &FrameRectangle, cx: &mut DrawContext<'_, P>)
         .record(bounds, cx.clip, cx.offset, |_, offset, prepared, cx| {
             // safety: recording stores this offset as FrameRectangle
             let input = unsafe { cx.list.store().get::<FrameRectangle>(offset) };
-            let value = crate::raster::rectangle::Prepared::new(cx.area, &input.view(cx.list), cx.scale, cx.gradients)
-                .map(Payload::Rectangle)
-                .unwrap_or(Payload::Empty);
+            let value = crate::raster::rectangle::Prepared::new(
+                cx.area,
+                &input.view(cx.list),
+                cx.scale,
+                cx.gradients,
+                cx.corners,
+            )
+            .map(Payload::Rectangle)
+            .unwrap_or(Payload::Empty);
             prepared.push(value)
         })
         .coverage = coverage;
@@ -79,6 +86,9 @@ fn draw_rectangle<P: Pixel>(input: &FrameRectangle, cx: &mut DrawContext<'_, P>)
 pub struct Prepared {
     pub geometry: PhysicalRect,
     pub radii: Radii,
+    outer_corners: CornerIndices,
+    inner_radii: Radii,
+    inner_corners: CornerIndices,
     inner: PhysicalRect,
     pub background: PreparedFill,
     border: PreparedFill,
@@ -88,7 +98,13 @@ pub struct Prepared {
 
 impl Prepared {
     #[inline]
-    pub fn new(area: LogicalRect, rectangle: &Rectangle<'_>, scale: f32, gradients: &mut Gradients) -> Option<Self> {
+    pub fn new(
+        area: LogicalRect,
+        rectangle: &Rectangle<'_>,
+        scale: f32,
+        gradients: &mut Gradients,
+        corners: &mut CornerCache,
+    ) -> Option<Self> {
         let geometry = area.to_physical(Scale2::uniform(scale));
         if geometry.width <= 0 || geometry.height <= 0 || rectangle.opacity <= 0.0 {
             return None;
@@ -125,11 +141,26 @@ impl Prepared {
             return None;
         }
         let radii = Radii::new(rectangle.radius, scale, geometry.width, geometry.height);
+        let outer_corners = corners.resolve(radii);
+        let inner_radii = if border_width > 0 && !radii.is_zero() {
+            Radii {
+                top_left: (radii.top_left - border_width).max(0),
+                top_right: (radii.top_right - border_width).max(0),
+                bottom_right: (radii.bottom_right - border_width).max(0),
+                bottom_left: (radii.bottom_left - border_width).max(0),
+            }
+        } else {
+            Radii::default()
+        };
+        let inner_corners = corners.resolve(inner_radii);
         let border_composite =
             border_width > 0 && !matches!(background, PreparedFill::Solid(_)) && !border.is_opaque(gradients);
         Some(Self {
             geometry,
             radii,
+            outer_corners,
+            inner_radii,
+            inner_corners,
             background,
             border,
             border_width,
@@ -143,24 +174,10 @@ impl Prepared {
         })
     }
 
-    pub fn opaque_span(&self, line: i32) -> Option<Range<i32>> {
-        if line < self.geometry.y || line >= self.geometry.y + self.geometry.height {
-            return None;
-        }
-        let top = line - self.geometry.y;
-        let bottom = self.geometry.height - top - 1;
-        let inset = |top_radius: i32, bottom_radius: i32| {
-            let (radius, y) = if top < top_radius {
-                (top_radius as f32, top as f32)
-            } else if bottom < bottom_radius {
-                (bottom_radius as f32, bottom as f32)
-            } else {
-                return 0;
-            };
-            math::ceilf(radius - math::sqrtf((radius * radius - (radius - y) * (radius - y)).max(0.0))) as i32
-        };
-        let start = self.geometry.x + inset(self.radii.top_left, self.radii.bottom_left);
-        let end = self.geometry.x + self.geometry.width - inset(self.radii.top_right, self.radii.bottom_right);
+    pub fn opaque_span(&self, line: i32, corners: &CornerCache) -> Option<Range<i32>> {
+        let row = RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line)?;
+        let start = row.full_start();
+        let end = row.full_end();
         (start < end).then_some(start..end)
     }
 
@@ -185,6 +202,7 @@ impl Prepared {
     pub fn draw_line<P: Pixel>(
         &self,
         gradients: &Gradients,
+        corners: &CornerCache,
         line: i32,
         clip: PhysicalRect,
         coverage: u8,
@@ -233,20 +251,34 @@ impl Prepared {
             }
             return;
         }
-        let Some(outer) = RoundedLine::new(self.geometry, self.radii, line) else {
+        let Some(outer) = RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line)
+        else {
             return;
         };
-        let inner = if self.border_width == 0 {
-            Some(outer)
-        } else {
-            let radii = Radii {
-                top_left: (self.radii.top_left - self.border_width).max(0),
-                top_right: (self.radii.top_right - self.border_width).max(0),
-                bottom_left: (self.radii.bottom_left - self.border_width).max(0),
-                bottom_right: (self.radii.bottom_right - self.border_width).max(0),
-            };
-            RoundedLine::new(self.inner, radii, line)
-        };
+        if self.border_width == 0 {
+            let left = outer.visible_start().max(start);
+            let right = outer.visible_end().min(end);
+            if left >= right {
+                return;
+            }
+            let full_start = outer.full_start().clamp(left, right);
+            let full_end = outer.full_end().clamp(full_start, right);
+            for x in (left..full_start).chain(full_end..right) {
+                let alpha = outer.coverage(x) as u32;
+                let effective = if coverage == 255 {
+                    alpha
+                } else {
+                    alpha * coverage as u32 / 255
+                };
+                row.pixels[(x - row.x) as usize].blend(self.background.sample(gradients, x, line).coverage(effective));
+            }
+            if full_start < full_end {
+                let pixels = &mut row.pixels[(full_start - row.x) as usize..(full_end - row.x) as usize];
+                self.background.draw_span(gradients, full_start, line, coverage, pixels);
+            }
+            return;
+        }
+        let inner = RoundedLine::new_cached(self.inner, self.inner_radii, self.inner_corners, corners, line);
         let mut draw = |left: i32, right: i32, full_start: i32, full_end: i32| {
             let left = left.max(start);
             let right = right.min(end);

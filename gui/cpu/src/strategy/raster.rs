@@ -6,12 +6,17 @@ use super::{
     clip::ClipStack,
     command::{CommandId, Payload, RasterCommands},
 };
-use crate::{Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer, render::RenderTarget};
+use crate::{
+    Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer,
+    raster::rounded::CornerCache,
+    render::RenderTarget,
+};
 
 pub fn draw_line<P: Pixel>(
     commands: &mut RasterCommands<P>,
     list: &DisplayList,
     clips: &ClipStack,
+    corners: &mut CornerCache,
     command: CommandId,
     line: i32,
     span: PhysicalRect,
@@ -21,7 +26,7 @@ pub fn draw_line<P: Pixel>(
     row: PixelSpan<'_, P>,
 ) {
     if commands.entries[command as usize].is_pending() {
-        commands.prepare(command, list, clips, images, text);
+        commands.prepare(command, list, clips, corners, images, text);
     }
     let bounds = commands.bounds(command);
     let clip = commands.clip(command);
@@ -47,6 +52,7 @@ pub fn draw_line<P: Pixel>(
                     list,
                     text,
                     gradients: &mut commands.gradients,
+                    corners,
                     images,
                     source: None,
                     scratch: &commands.scratch,
@@ -65,7 +71,7 @@ pub fn draw_line<P: Pixel>(
             row.pixels[start..end].fill(P::background());
         }
         Payload::Rectangle(rectangle) => {
-            rectangle.draw_line(&commands.gradients, line, span, coverage, row);
+            rectangle.draw_line(&commands.gradients, corners, line, span, coverage, row);
         }
         Payload::Image(request) => {
             if let Some(image) = images.get(request.image.into()) {

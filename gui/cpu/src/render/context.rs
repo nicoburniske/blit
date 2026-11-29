@@ -28,6 +28,7 @@ pub struct RenderContext<'a, P> {
     pub(crate) list: &'a DisplayList,
     pub(crate) text: &'a mut TextRenderer,
     pub(crate) gradients: &'a mut raster::fill::Gradients,
+    pub(crate) corners: &'a mut raster::rounded::CornerCache,
     pub(crate) images: &'a mut Arena<StoredImage>,
     pub(crate) source: Option<&'a Surface<P>>,
     pub(crate) scratch: &'a ScratchBuffer,
@@ -104,19 +105,33 @@ impl<'a, P: Pixel> RenderContext<'a, P> {
             RenderTarget::Pass { target, output } => {
                 for bounds in output.rects().filter_map(|region| region.intersection(area)) {
                     for y in bounds.y..bounds.y + bounds.height {
-                        self.clips
-                            .line(self.clip, y)
-                            .for_each(bounds.x..bounds.x + bounds.width, |range, coverage| {
+                        let clip = self.clips.line(self.clip, y, self.corners);
+                        let (full, left, right) = clip.spans(bounds.x..bounds.x + bounds.width);
+                        if !full.is_empty() {
+                            draw(Span {
+                                x: full.start,
+                                y,
+                                coverage: 255,
+                                list: self.list,
+                                images: self.images,
+                                gradients: self.gradients,
+                                pixels: target.write_line(y as usize, full.start as usize..full.end as usize),
+                            });
+                        }
+                        for x in left.chain(right) {
+                            let coverage = clip.coverage(x, self.clips, self.corners);
+                            if coverage != 0 {
                                 draw(Span {
-                                    x: range.start,
+                                    x,
                                     y,
                                     coverage,
                                     list: self.list,
                                     images: self.images,
                                     gradients: self.gradients,
-                                    pixels: target.write_line(y as usize, range.start as usize..range.end as usize),
+                                    pixels: target.write_line(y as usize, x as usize..x as usize + 1),
                                 });
-                            });
+                            }
+                        }
                     }
                 }
             }
