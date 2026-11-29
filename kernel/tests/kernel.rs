@@ -70,7 +70,7 @@ fn layout_and_paint() {
         [
             Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
             Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
-            Paint('A', Rect::new(0.0, 0.0, 2.0, 1.0)),
+            Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
             PushClip(Rect::new(0.0, 2.0, 5.0, 3.0)),
             Paint('b', Rect::new(0.0, 2.0, 5.0, 3.0)),
             Paint('C', Rect::new(2.0, 3.0, 1.0, 1.0)),

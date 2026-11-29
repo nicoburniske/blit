@@ -4,7 +4,7 @@ pub mod grid;
 pub mod rect;
 pub mod wrap;
 
-use blit::{Axis, Constraints, Scalar, Size};
+use blit::Scalar;
 
 /// allocation requested from a parent layout on one axis
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,47 +73,15 @@ pub enum Justify {
     SpaceEvenly,
 }
 
-fn flow_size<T>(main: T, cross: T, axis: Axis) -> Size<T> {
-    match axis {
-        Axis::Horizontal => Size::new(main, cross),
-        Axis::Vertical => Size::new(cross, main),
-    }
-}
-
 #[inline]
-fn sizing_range<T: Scalar>(sizing: Sizing<T>, available: T) -> (T, T) {
-    allocated_range(sizing, available, &mut 0.0)
-}
-
-#[inline]
-fn allocated_range<T: Scalar>(sizing: Sizing<T>, available: T, cursor: &mut f32) -> (T, T) {
-    match sizing {
-        Sizing::Fit { min, max } | Sizing::Grow { min, max } => {
-            let min = min.max(T::ZERO);
-            (min, max.max(min).min(available).max(min))
-        }
-        Sizing::Fixed(size) => {
-            let size = size.max(T::ZERO);
-            (size, size)
-        }
-        Sizing::Percent(fraction) => {
-            assert!((0.0..=1.0).contains(&fraction));
-            let share = if available.is_finite() {
-                available.to_f32() * fraction
-            } else {
-                0.0
-            };
-            let size = T::allocate(cursor, share);
-            (size, size)
-        }
-    }
-}
-
-fn flow_constraints<T>(axis: Axis, main: (T, T), cross: (T, T)) -> Constraints<T> {
-    Constraints {
-        min: flow_size(main.0, cross.0, axis),
-        max: flow_size(main.1, cross.1, axis),
-    }
+fn percent_share<T: Scalar>(available: T, fraction: f32, cursor: &mut f32) -> T {
+    assert!((0.0..=1.0).contains(&fraction));
+    let share = if available.is_finite() {
+        available.to_f32() * fraction
+    } else {
+        0.0
+    };
+    T::allocate(cursor, share)
 }
 
 fn justify_offset<T: Scalar>(justify: Justify, remaining: T, count: usize) -> (T, f32, f32) {

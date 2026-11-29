@@ -1,6 +1,6 @@
-use blit::{Axis, Constraints, Context, LayoutCx, Point, Scalar, Size};
+use blit::{Axis, Context, LayoutCx, NodeId, Scalar};
 
-use super::{Align, Justify, Sizing, allocated_range, flow_constraints, flow_size, justify_offset, sizing_range};
+use super::{Align, Justify, Sizing, justify_offset, percent_share};
 
 blit::builder! {
     /// wraps children into rows or columns
@@ -72,119 +72,151 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
-        let cross_axis = self.axis.other();
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
         let item_gap = self.item_gap.max(T::ZERO);
         let run_gap = self.run_gap.max(T::ZERO);
-        let main_min = self.axis.extent(bounds.min);
-        let main_max = self.axis.extent(bounds.max);
-        let cross_max = cross_axis.extent(bounds.max);
-        let mut percentages = 0.0;
-        for child in cx.children() {
-            let main = resolve_sizing(cx, child, self.axis);
-            cx.layout_child(
-                child,
-                flow_constraints(
-                    self.axis,
-                    allocated_range(main, main_max, &mut percentages),
-                    sizing_range(resolve_sizing(cx, child, cross_axis), cross_max),
-                ),
-            );
+        if axis == self.axis {
+            let mut total = T::ZERO;
+            let mut count = 0usize;
+            for child in cx.children() {
+                total += child_fit(cx, child, axis, T::UNBOUNDED, &mut 0.0);
+                count += 1;
+            }
+            if count > 1 {
+                total += item_gap.repeat(count - 1);
+            }
+            return total;
         }
-        let longest = longest_run(
-            cx.children().map(|child| self.axis.extent(cx.size(child))),
-            main_max,
-            item_gap,
-        );
-        let available = longest.clamp(main_min, main_max);
+        let available = cx.across();
         let mut pending = cx.children().peekable();
         let mut children = cx.children();
-        let mut occupied_cross = T::ZERO;
-        let mut cross_cursor = T::ZERO;
-        let mut runs = 0;
+        let mut percentages = 0.0;
+        let mut total_cross = T::ZERO;
+        let mut runs = 0usize;
+        let use_size = self.axis == Axis::Horizontal;
         while pending.peek().is_some() {
             let (count, _) = next_run(
                 &mut pending,
-                |child| self.axis.extent(cx.size(*child)),
+                |child| {
+                    if use_size {
+                        self.axis.extent(cx.size(*child))
+                    } else {
+                        child_fit(cx, *child, self.axis, available, &mut percentages)
+                    }
+                },
                 available,
                 item_gap,
             );
-            let gaps = item_gap.repeat(count.saturating_sub(1));
-            let mut used = gaps;
-            let mut grows = 0;
-            for child in children.take(count) {
-                used += self.axis.extent(cx.size(child));
-                if let Sizing::Grow { .. } = resolve_sizing(cx, child, self.axis) {
-                    grows += 1;
-                }
-            }
-            let growth = if grows == 0 {
-                0.0
-            } else {
-                (available - used).max(T::ZERO).to_f32() / grows as f32
-            };
-            let mut allocation = 0.0;
-            let mut main = gaps;
-            let mut cross = T::ZERO;
-            for child in children.take(count) {
-                let width = self.axis.extent(cx.size(child));
-                let sizing = resolve_sizing(cx, child, self.axis);
-                if let Sizing::Grow { min, max } = sizing {
-                    let capacity = if max == T::UNBOUNDED {
-                        f32::INFINITY
-                    } else {
-                        (max.max(min.max(T::ZERO)) - width).max(T::ZERO).to_f32()
-                    };
-                    let assigned = sizing.clamp(width + T::allocate(&mut allocation, growth.min(capacity)));
-                    if assigned != width {
-                        cx.layout_child(
-                            child,
-                            flow_constraints(
-                                self.axis,
-                                (assigned, assigned),
-                                sizing_range(resolve_sizing(cx, child, cross_axis), cross_max),
-                            ),
-                        );
-                    }
-                }
-                let size = cx.size(child);
-                main += self.axis.extent(size);
-                cross = cross.max(cross_axis.extent(size));
-            }
-            let (offset, mut spacing, extra_gap) = justify_offset(self.justify, (available - main).max(T::ZERO), count);
-            let mut main_cursor = offset;
+            let mut run_cross = T::ZERO;
             for child in children.by_ref().take(count) {
-                let size = cx.size(child);
-                let child_main = self.axis.extent(size);
-                let child_cross = cross_axis.extent(size);
-                let sizing = resolve_sizing(cx, child, cross_axis);
-                let assigned = match (sizing, self.align) {
-                    (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch) => sizing.clamp(cross),
-                    _ => child_cross,
-                };
-                if assigned != child_cross {
-                    cx.layout_child(child, Constraints::tight(flow_size(child_main, assigned, self.axis)));
-                }
-                let child_cross = cross_axis.extent(cx.size(child));
-                let cross_offset = match self.align {
-                    Align::Start | Align::Stretch => T::ZERO,
-                    Align::Center => T::ZERO.lerp((cross - child_cross).max(T::ZERO), 0.5),
-                    Align::End => (cross - child_cross).max(T::ZERO),
-                };
-                let pos = flow_size(
-                    main_cursor + T::from_f32(spacing),
-                    cross_cursor + cross_offset,
-                    self.axis,
-                );
-                cx.set_child_position(child, Point::new(pos.width, pos.height));
-                main_cursor += child_main + item_gap;
-                spacing += extra_gap;
+                run_cross = run_cross.max(child_fit(cx, child, axis, T::UNBOUNDED, &mut 0.0));
             }
-            occupied_cross += cross + if runs == 0 { T::ZERO } else { run_gap };
-            cross_cursor += cross + run_gap;
+            total_cross += run_cross + if runs == 0 { T::ZERO } else { run_gap };
             runs += 1;
         }
-        bounds.constrain(flow_size(available, occupied_cross, self.axis))
+        total_cross
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let item_gap = self.item_gap.max(T::ZERO);
+        let run_gap = self.run_gap.max(T::ZERO);
+        if axis == self.axis {
+            let mut pending = cx.children().peekable();
+            let mut children = cx.children();
+            let mut percentages = 0.0;
+            while pending.peek().is_some() {
+                let saved = percentages;
+                let mut peek_pct = saved;
+                let (count, _) = next_run(
+                    &mut pending,
+                    |child| child_fit(cx, *child, axis, extent, &mut peek_pct),
+                    extent,
+                    item_gap,
+                );
+                let gaps = item_gap.repeat(count.saturating_sub(1));
+                let mut used = gaps;
+                let mut grows = 0usize;
+                let mut run_pct = saved;
+                for child in children.take(count) {
+                    used += child_fit(cx, child, axis, extent, &mut run_pct);
+                    if let Sizing::Grow { .. } = resolve_sizing(cx, child, axis) {
+                        grows += 1;
+                    }
+                }
+                let growth = if grows == 0 || !extent.is_finite() {
+                    0.0
+                } else {
+                    (extent - used).max(T::ZERO).to_f32() / grows as f32
+                };
+                let mut allocation = 0.0;
+                let mut run_pct = saved;
+                let mut main = gaps;
+                for child in children.take(count) {
+                    let base = child_fit(cx, child, axis, extent, &mut run_pct);
+                    let sizing = resolve_sizing(cx, child, axis);
+                    let assigned = if let Sizing::Grow { min, max } = sizing {
+                        let capacity = if max == T::UNBOUNDED {
+                            f32::INFINITY
+                        } else {
+                            (max.max(min.max(T::ZERO)) - base).max(T::ZERO).to_f32()
+                        };
+                        sizing.clamp(base + T::allocate(&mut allocation, growth.min(capacity)))
+                    } else {
+                        base
+                    };
+                    main += cx.set_extent(child, assigned);
+                }
+                percentages = run_pct;
+                let (offset, mut spacing, extra_gap) = justify_offset(self.justify, (extent - main).max(T::ZERO), count);
+                let mut main_cursor = offset;
+                for child in children.by_ref().take(count) {
+                    cx.set_offset(child, main_cursor + T::from_f32(spacing));
+                    main_cursor += self.axis.extent(cx.size(child)) + item_gap;
+                    spacing += extra_gap;
+                }
+            }
+            return;
+        }
+
+        let available = cx.across();
+        let mut pending = cx.children().peekable();
+        let mut children = cx.children();
+        let mut percentages = 0.0;
+        let use_size = self.axis == Axis::Horizontal;
+        let mut cross_cursor = T::ZERO;
+        while pending.peek().is_some() {
+            let (count, _) = next_run(
+                &mut pending,
+                |child| {
+                    if use_size {
+                        self.axis.extent(cx.size(*child))
+                    } else {
+                        child_fit(cx, *child, self.axis, available, &mut percentages)
+                    }
+                },
+                available,
+                item_gap,
+            );
+            let mut run_cross = T::ZERO;
+            for child in children.take(count) {
+                run_cross = run_cross.max(child_fit(cx, child, axis, extent, &mut 0.0));
+            }
+            for child in children.by_ref().take(count) {
+                let sizing = resolve_sizing(cx, child, axis);
+                let assigned = match (sizing, self.align) {
+                    (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch) => sizing.clamp(run_cross),
+                    _ => child_fit(cx, child, axis, extent, &mut 0.0),
+                };
+                let child_cross = cx.set_extent(child, assigned);
+                let cross_offset = match self.align {
+                    Align::Start | Align::Stretch => T::ZERO,
+                    Align::Center => T::ZERO.lerp((run_cross - child_cross).max(T::ZERO), 0.5),
+                    Align::End => (run_cross - child_cross).max(T::ZERO),
+                };
+                cx.set_offset(child, cross_cursor + cross_offset);
+            }
+            cross_cursor += run_cross + run_gap;
+        }
     }
 }
 
@@ -211,20 +243,22 @@ fn next_run<T: Scalar, I: Iterator>(
     (count, used)
 }
 
-fn longest_run<T: Scalar>(widths: impl Iterator<Item = T>, available: T, gap: T) -> T {
-    let mut widths = widths.peekable();
-    let mut longest = T::ZERO;
-    while widths.peek().is_some() {
-        longest = longest.max(next_run(&mut widths, |width| *width, available, gap).1);
-    }
-    longest
-}
-
-fn resolve_sizing<C: Context>(
-    cx: &LayoutCx<'_, C, Item<C::Scalar>>,
-    child: blit::NodeId,
-    axis: Axis,
-) -> Sizing<C::Scalar> {
+fn resolve_sizing<C: Context>(cx: &LayoutCx<'_, C, Item<C::Scalar>>, child: NodeId, axis: Axis) -> Sizing<C::Scalar> {
     cx.fixed_extent(child, axis)
         .map_or(cx.item(child).sizing(axis), Sizing::Fixed)
+}
+
+fn child_fit<C: Context>(
+    cx: &LayoutCx<'_, C, Item<C::Scalar>>,
+    child: NodeId,
+    axis: Axis,
+    available: C::Scalar,
+    percentages: &mut f32,
+) -> C::Scalar {
+    let sizing = resolve_sizing(cx, child, axis);
+    match sizing {
+        Sizing::Fixed(v) => v.max(C::Scalar::ZERO),
+        Sizing::Percent(p) => percent_share(available, p, percentages),
+        Sizing::Fit { .. } | Sizing::Grow { .. } => sizing.clamp(cx.fit(child, axis).min(available)),
+    }
 }

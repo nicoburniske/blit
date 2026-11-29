@@ -1,8 +1,6 @@
 use std::{cell::Cell, hint::black_box, time::Duration};
 
-use blit::{
-    Constraints, Context, FrameInfo, Interact, InteractCx, Kernel, Layout, LayoutCx, Scope, Size, Ui, input::Input,
-};
+use blit::{Context, FrameInfo, Interact, InteractCx, Kernel, Layout, LayoutCx, Scope, Size, Ui, input::Input};
 
 fn main() {
     divan::main()
@@ -209,11 +207,14 @@ struct Stack;
 impl Layout<()> for Stack {
     type Item = ();
 
-    fn layout(&self, cx: &mut LayoutCx<'_, (), ()>, bounds: Constraints<f32>) -> Size<f32> {
+    fn fit(&self, _: &mut LayoutCx<'_, (), ()>, _: blit::Axis) -> f32 {
+        0.0
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, (), ()>, _: blit::Axis, _: f32) {
         for child in cx.children() {
-            cx.layout_child(child, Constraints::tight(Size::ZERO));
+            cx.set_extent(child, 0.0);
         }
-        bounds.min
     }
 }
 

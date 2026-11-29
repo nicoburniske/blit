@@ -1,8 +1,8 @@
 use std::{hint::black_box, time::Duration};
 
 use blit::{
-    Animation, Constraints, Context, Easing, FrameInfo, Interact, InteractCx, Kernel, Layout, LayoutCx, Motion, Point,
-    Scope, Size, Spring, Tween, Ui, input::Input, state,
+    Animation, Context, Easing, FrameInfo, Interact, InteractCx, Kernel, Layout, LayoutCx, Motion, Point, Scope, Size,
+    Spring, Tween, Ui, input::Input, state,
 };
 
 #[global_allocator]
@@ -278,12 +278,19 @@ struct Stack {
 impl Layout<()> for Stack {
     type Item = ();
 
-    fn layout(&self, cx: &mut LayoutCx<'_, (), ()>, bounds: Constraints<f32>) -> Size<f32> {
+    fn fit(&self, _: &mut LayoutCx<'_, (), ()>, _: blit::Axis) -> f32 {
+        0.0
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, (), ()>, axis: blit::Axis, _: f32) {
+        let offset = match axis {
+            blit::Axis::Horizontal => self.position.x,
+            blit::Axis::Vertical => self.position.y,
+        };
         for child in cx.children() {
-            cx.layout_child(child, Constraints::tight(self.size));
-            cx.set_child_position(child, self.position);
+            cx.set_extent(child, axis.extent(self.size));
+            cx.set_offset(child, offset);
         }
-        bounds.min
     }
 }
 

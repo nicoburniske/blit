@@ -1,6 +1,6 @@
 use blit::{Axis, Constraints, Context, PlaceCx, Point, Rect, Scalar, Size};
 
-use super::sizing_range;
+use super::percent_share;
 
 pub fn place<T: Scalar>() -> Place<T> {
     Place::new()
@@ -78,10 +78,19 @@ pub enum Anchor {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Place<C> for Place<T> {
     fn place(&self, cx: &mut PlaceCx<'_, C>, target: Rect<T>) -> Point<T> {
         // fit is bounded by the parent and percent is a share of the target
-        let range = |sizing, parent, target| match sizing {
-            Sizing::Fit { min, max } => sizing_range(super::Sizing::Fit { min, max }, parent),
-            Sizing::Fixed(size) => sizing_range(super::Sizing::Fixed(size), parent),
-            Sizing::Percent(fraction) => sizing_range(super::Sizing::Percent(fraction), target),
+        let range = |sizing: Sizing<T>, parent: T, target: T| match sizing {
+            Sizing::Fit { min, max } => {
+                let min = min.max(T::ZERO);
+                (min, max.max(min).min(parent).max(min))
+            }
+            Sizing::Fixed(size) => {
+                let size = size.max(T::ZERO);
+                (size, size)
+            }
+            Sizing::Percent(fraction) => {
+                let size = percent_share(target, fraction, &mut 0.0);
+                (size, size)
+            }
         };
         let parent = cx.parent();
         let width = range(self.width, parent.width, target.width);

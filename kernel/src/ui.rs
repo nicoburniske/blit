@@ -263,8 +263,8 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
 
     /// registers a deferred measurement closure on the current node
     ///
-    /// measurement may be skipped under tight constraints. painting must not
-    /// depend on prior measurement.
+    /// measurement may be skipped under tight constraints or when widened past natural width.
+    /// painting must not depend on prior measurement.
     #[inline]
     pub fn measure<F>(&mut self, measure: F)
     where
@@ -335,9 +335,17 @@ impl<'ui, C: Context, S: state::Owned> Ui<'ui, C, S> {
             bump_id: kernel.bump.store(place),
             run: layout::place::<C, P>,
         });
-        let node = &mut kernel.nodes[self.inner.node.index()];
+        let index = self.inner.node.index();
+        let old_scope = kernel.nodes[index].place_scope;
+        let node = &mut kernel.nodes[index];
         node.target = reference.unwrap_or(node.target);
         node.place = id;
+        node.place_scope = self.inner.node;
+        for descendant in &mut kernel.nodes[index + 1..] {
+            if descendant.place_scope == old_scope {
+                descendant.place_scope = self.inner.node;
+            }
+        }
         self
     }
 
@@ -409,7 +417,8 @@ impl<'ui, C: Context, S: state::NoLayout> Ui<'ui, C, S> {
             .unwrap_or_else(|| {
                 kernel.layout_kinds.push(LayoutKind {
                     type_id,
-                    run: layout::run::<C, L>,
+                    fit: layout::fit::<C, L>,
+                    distribute: layout::distribute::<C, L>,
                     default_item: BumpId::NONE,
                 });
                 kernel.layout_kinds.len() - 1

@@ -1,5 +1,5 @@
 use blit::{
-    Constraints, LayoutCx, Point, Scalar, Scope, Size, Ui,
+    Axis, LayoutCx, Scalar, Scope, Size, Ui,
     state::{NoLayout, Open},
 };
 
@@ -128,51 +128,27 @@ struct Layout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
-        let content = cx.children().find(|&child| matches!(*cx.item(child), Item::Content));
-        let size = match self.size {
-            Some(size) => {
-                let size = bounds.constrain(size);
-                if let Some(child) = content {
-                    cx.layout_child(child, Constraints::tight(size));
-                    cx.set_child_position(child, Point::ZERO);
-                    cx.set_child_z_index(child, 0);
-                }
-                size
-            }
-            None => {
-                let size = content.map_or(bounds.min, |child| {
-                    let size = cx.layout_child(child, bounds);
-                    cx.set_child_position(child, Point::ZERO);
-                    cx.set_child_z_index(child, 0);
-                    size
-                });
-                bounds.constrain(size)
-            }
-        };
-        let grip = Size::new(
-            self.grip_size.width.max(T::ZERO).min(size.width),
-            self.grip_size.height.max(T::ZERO).min(size.height),
-        );
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        if let Some(size) = self.size {
+            return axis.extent(size).max(T::ZERO);
+        }
+        cx.children()
+            .find(|&child| matches!(*cx.item(child), Item::Content))
+            .map_or(T::ZERO, |child| cx.fit(child, axis))
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let grip = axis.extent(self.grip_size).max(T::ZERO).min(extent);
         for child in cx.children() {
-            let (position, child_size, z_index) = match *cx.item(child) {
-                Item::Content => continue,
-                Item::Right => (
-                    Point::new(size.width - grip.width, T::ZERO),
-                    Size::new(grip.width, size.height),
-                    1,
-                ),
-                Item::Bottom => (
-                    Point::new(T::ZERO, size.height - grip.height),
-                    Size::new(size.width, grip.height),
-                    1,
-                ),
-                Item::Corner => (Point::new(size.width - grip.width, size.height - grip.height), grip, 2),
+            let (assigned, offset, z_index) = match (*cx.item(child), axis) {
+                (Item::Content, _) => (extent, T::ZERO, 0),
+                (Item::Right, Axis::Horizontal) | (Item::Bottom, Axis::Vertical) => (grip, extent - grip, 1),
+                (Item::Right, Axis::Vertical) | (Item::Bottom, Axis::Horizontal) => (extent, T::ZERO, 1),
+                (Item::Corner, _) => (grip, extent - grip, 2),
             };
-            cx.layout_child(child, Constraints::tight(child_size));
-            cx.set_child_position(child, position);
+            cx.set_extent(child, assigned);
+            cx.set_offset(child, offset);
             cx.set_child_z_index(child, z_index);
         }
-        size
     }
 }

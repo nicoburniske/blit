@@ -160,16 +160,31 @@ impl TextSystem for Backend {
     }
 
     fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize {
+        let target_width = (options.wrap != TextWrap::None)
+            .then_some(max_width)
+            .flatten()
+            .filter(|width| width.is_finite());
+        if target_width.is_none()
+            && text.0 != 0
+            && let Some(index) = self.sources.index(text.0)
+        {
+            self.sources.touch_index(index);
+            let source = self.sources.get_index(index);
+            let shaped = if options.wrap == TextWrap::Character {
+                source.character.as_ref()
+            } else {
+                source.word.as_ref()
+            };
+            if let Some((size, lines)) = shaped.and_then(|shaped| shaped.unwrapped)
+                && options.max_lines.is_none_or(|max| lines <= max)
+            {
+                return size;
+            }
+        }
         let Some(layout) = self.prepare_layout(text, options.wrap, max_width) else {
             return LogicalSize::default();
         };
-        let mut size = LogicalSize::new(0.0f32, 0.0f32);
-        for line in layout.lines().take(options.max_lines.map_or(usize::MAX, usize::from)) {
-            let metrics = line.metrics();
-            size.width = size.width.max(metrics.advance - metrics.hanging_advance);
-            size.height = size.height.max(metrics.block_max_coord);
-        }
-        size
+        measure_lines(layout, options.max_lines).0
     }
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize {
@@ -659,10 +674,12 @@ impl Backend {
             let mut layout = builder.build(text);
             layout.break_all_lines(target_width);
             layout.align(Alignment::Start, AlignmentOptions::default());
+            let unwrapped = target_width.is_none().then(|| measure_lines(&layout, None));
             let built = ShapedLayout {
                 content_width: layout.width(),
                 layout,
                 broken_width: target_width,
+                unwrapped,
                 resolved: None,
             };
             let source = self.sources.get_mut_index(source_index);
@@ -688,6 +705,9 @@ impl Backend {
             shaped.layout.break_all_lines(target_width);
             shaped.layout.align(Alignment::Start, AlignmentOptions::default());
             shaped.broken_width = target_width;
+            if target_width.is_none() {
+                shaped.unwrapped = Some(measure_lines(&shaped.layout, None));
+            }
             shaped.content_width = shaped.layout.width();
             shaped.resolved = None;
         }
@@ -777,10 +797,23 @@ impl CachedSource {
     }
 }
 
+fn measure_lines(layout: &Layout<usize>, max_lines: Option<u16>) -> (LogicalSize, u16) {
+    let mut size = LogicalSize::new(0.0f32, 0.0f32);
+    let mut count = 0u16;
+    for line in layout.lines().take(max_lines.map_or(usize::MAX, usize::from)) {
+        let metrics = line.metrics();
+        size.width = size.width.max(metrics.advance - metrics.hanging_advance);
+        size.height = size.height.max(metrics.block_max_coord);
+        count = count.saturating_add(1);
+    }
+    (size, count)
+}
+
 struct ShapedLayout {
     layout: Layout<usize>,
     broken_width: Option<f32>,
     content_width: f32,
+    unwrapped: Option<(LogicalSize, u16)>,
     resolved: Option<ResolvedLayout>,
 }
 

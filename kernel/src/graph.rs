@@ -41,6 +41,7 @@ pub struct StoredNode {
     pub layout_kind: u16,
     pub aux: AuxId,
     pub place: PlaceId,
+    pub place_scope: NodeId,
     pub item: BumpId,
     pub target: NodeId,
     pub interactive: bool,
@@ -151,7 +152,8 @@ pub type ResolvedClipId = Index<ResolvedClip<()>>;
 
 pub struct LayoutKind<C: Context> {
     pub type_id: TypeId,
-    pub run: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Constraints<C::Scalar>) -> Size<C::Scalar>,
+    pub fit: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis) -> C::Scalar,
+    pub distribute: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis, C::Scalar),
     pub default_item: BumpId,
 }
 

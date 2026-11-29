@@ -6,8 +6,8 @@ use std::{
 };
 
 use blit::{
-    Animation, AnimationOptions, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, FrameInfo,
-    Id, Interact, InteractCx, Kernel, Layout, LayoutCx, Motion,
+    Animation, AnimationOptions, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing,
+    FrameInfo, Id, Interact, InteractCx, Kernel, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
     Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tween, Widget,
     input::{
@@ -150,23 +150,19 @@ struct Overlay;
 impl Layout<TestContext> for Overlay {
     type Item = ();
 
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
-        let mut size: Size<f32> = Size::ZERO;
+    fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> f32 {
+        let mut extent: f32 = 0.0;
         for child in cx.children() {
-            size = size.max(cx.layout_child(child, Constraints::loose(bounds.max)));
+            extent = extent.max(cx.fit(child, axis));
         }
-        let size = bounds.constrain(size);
+        extent
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
         for child in cx.children() {
-            let child_size = cx.size(child);
-            cx.set_child_position(
-                child,
-                Point::new(
-                    (size.width - child_size.width) / 2.0,
-                    (size.height - child_size.height) / 2.0,
-                ),
-            );
+            let child_extent = cx.set_extent(child, cx.fit(child, axis).min(extent));
+            cx.set_offset(child, (extent - child_extent) / 2.0);
         }
-        size
     }
 }
 
@@ -175,16 +171,31 @@ struct Column;
 impl Layout<TestContext> for Column {
     type Item = f32;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext, f32>, bounds: Constraints<f32>) -> Size<f32> {
-        let mut size: Size<f32> = Size::ZERO;
+    fn fit(&self, cx: &mut LayoutCx<'_, TestContext, f32>, axis: Axis) -> f32 {
+        let mut extent: f32 = 0.0;
         for child in cx.children() {
-            let child_size = cx.layout_child(child, Constraints::loose(bounds.max));
-            size.width = size.width.max(child_size.width);
-            size.height += cx.item(child);
-            cx.set_child_position(child, Point::new(0.0, size.height));
-            size.height += child_size.height;
+            let child_fit = cx.fit(child, axis);
+            match axis {
+                Axis::Horizontal => extent = extent.max(child_fit),
+                Axis::Vertical => extent += *cx.item(child) + child_fit,
+            }
         }
-        bounds.constrain(size)
+        extent
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext, f32>, axis: Axis, extent: f32) {
+        let mut y = 0.0;
+        for child in cx.children() {
+            let child_extent = cx.set_extent(child, cx.fit(child, axis).min(extent));
+            match axis {
+                Axis::Horizontal => cx.set_offset(child, 0.0),
+                Axis::Vertical => {
+                    y += *cx.item(child);
+                    cx.set_offset(child, y);
+                    y += child_extent;
+                }
+            }
+        }
     }
 }
 
@@ -193,12 +204,15 @@ struct Fixed(Size<f32>);
 impl Layout<TestContext> for Fixed {
     type Item = ();
 
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
+    fn fit(&self, _cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> f32 {
+        axis.extent(self.0)
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
         for child in cx.children() {
-            cx.layout_child(child, Constraints::loose(bounds.max));
-            cx.set_child_position(child, Point::ZERO);
+            cx.set_extent(child, cx.fit(child, axis).min(extent));
+            cx.set_offset(child, 0.0);
         }
-        bounds.constrain(self.0)
     }
 }
 
@@ -228,13 +242,23 @@ struct Rects;
 
 impl Layout<TestContext> for Rects {
     type Item = Rect<f32>;
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext, Rect<f32>>, bounds: Constraints<f32>) -> Size<f32> {
+
+    fn fit(&self, _: &mut LayoutCx<'_, TestContext, Rect<f32>>, _: Axis) -> f32 {
+        0.0
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext, Rect<f32>>, axis: Axis, _: f32) {
         for child in cx.children() {
             let rect = *cx.item(child);
-            cx.layout_child(child, Constraints::tight(rect.size()));
-            cx.set_child_position(child, Point::new(rect.x, rect.y));
+            cx.set_extent(child, axis.extent(rect.size()));
+            cx.set_offset(
+                child,
+                match axis {
+                    Axis::Horizontal => rect.x,
+                    Axis::Vertical => rect.y,
+                },
+            );
         }
-        bounds.min
     }
 }
 
@@ -263,9 +287,10 @@ struct ProbeResult {
 
 impl Layout<TestContext> for Probe {
     type Item = ();
-    fn layout(&self, _: &mut LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
-        bounds.min
+    fn fit(&self, _: &mut LayoutCx<'_, TestContext>, _: Axis) -> f32 {
+        0.0
     }
+    fn distribute(&self, _: &mut LayoutCx<'_, TestContext>, _: Axis, _: f32) {}
 }
 
 impl Widget<TestContext, blit::state::Insert> for Probe {
@@ -295,14 +320,17 @@ struct Temporary;
 
 impl Layout<TestContext> for Temporary {
     type Item = ();
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
+    fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> f32 {
         cx.context_mut().prepared += 1;
         let marker = cx.context().prepared;
         let mut scratch = cx.scratch().alloc(1);
         scratch.push(marker);
-        let size = ().layout(cx, bounds);
+        let size = ().fit(cx, axis);
         assert_eq!(scratch[0], marker);
         size
+    }
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
+        ().distribute(cx, axis, extent);
     }
 }
 
@@ -310,15 +338,19 @@ struct SharedItems(usize);
 
 impl Layout<TestContext> for SharedItems {
     type Item = Rc<()>;
-    fn layout(&self, cx: &mut LayoutCx<'_, TestContext, Rc<()>>, bounds: Constraints<f32>) -> Size<f32> {
+    fn fit(&self, cx: &mut LayoutCx<'_, TestContext, Rc<()>>, _: Axis) -> f32 {
         assert_eq!(cx.children().count(), self.0);
         let first = Rc::as_ptr(cx.item(cx.children().next().unwrap()));
         for child in cx.children() {
             assert_eq!(Rc::as_ptr(cx.item(child)), first);
-            cx.layout_child(child, Constraints::loose(bounds.max));
-            cx.set_child_position(child, Point::ZERO);
         }
-        bounds.min
+        0.0
+    }
+    fn distribute(&self, cx: &mut LayoutCx<'_, TestContext, Rc<()>>, axis: Axis, extent: f32) {
+        for child in cx.children() {
+            cx.set_extent(child, cx.fit(child, axis).min(extent));
+            cx.set_offset(child, 0.0);
+        }
     }
 }
 

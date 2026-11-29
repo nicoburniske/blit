@@ -1,13 +1,11 @@
-use blit::{Axis, Constraints, Context, LayoutCx, Point, Scalar, Size};
+use blit::{Axis, Context, LayoutCx, Scalar};
 
-use super::{Align, Justify, Sizing, allocated_range, flow_constraints, flow_size, justify_offset, sizing_range};
+use super::{Align, Justify, Sizing, justify_offset, percent_share};
 
 blit::builder! {
     /// lays out children in a row or column
     ///
     /// fixed and fit children are sized first, then grow children share what is left
-    /// loose cross axis grow and stretch wait for content sizes
-    /// without content sizes their cross axis budget is zero
     /// unbounded main axis grow uses natural content sizes
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Layout<T: Scalar> {
@@ -68,200 +66,206 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        let mut extent = T::ZERO;
+        let mut count = 0usize;
+        for child in cx.children() {
+            let item = cx.item(child);
+            let sizing = self.resolve(cx, child, item, axis);
+            let child_fit = match sizing {
+                Sizing::Fixed(v) => v.max(T::ZERO),
+                Sizing::Percent(_) => T::ZERO,
+                Sizing::Fit { .. } | Sizing::Grow { .. } => sizing.clamp(cx.fit(child, axis)),
+            };
+            if axis == self.axis {
+                extent += child_fit;
+            } else {
+                extent = extent.max(child_fit);
+            }
+            count += 1;
+        }
+        if axis == self.axis && count > 1 {
+            extent += self.gap.max(T::ZERO).repeat(count - 1);
+        }
+        extent
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        if axis != self.axis {
+            for child in cx.children() {
+                let item = cx.item(child);
+                let sizing = self.resolve(cx, child, item, axis);
+                let assigned = match sizing {
+                    Sizing::Fixed(v) => v.max(T::ZERO),
+                    Sizing::Percent(p) => percent_share(extent, p, &mut 0.0),
+                    Sizing::Grow { .. } => sizing.clamp(extent),
+                    Sizing::Fit { .. } if self.align == Align::Stretch => sizing.clamp(extent),
+                    Sizing::Fit { .. } => sizing.clamp(cx.fit(child, axis).min(extent)),
+                };
+                let child_cross = cx.set_extent(child, assigned);
+                let offset = match self.align {
+                    Align::Start | Align::Stretch => T::ZERO,
+                    Align::Center => T::ZERO.lerp((extent - child_cross).max(T::ZERO), 0.5),
+                    Align::End => (extent - child_cross).max(T::ZERO),
+                };
+                cx.set_offset(child, offset);
+            }
+            return;
+        }
+
+        let gap = self.gap.max(T::ZERO);
         let mut count = 0usize;
         let mut grows = 0usize;
         let mut minimums = T::ZERO;
         let mut weights = 0.0;
-        // only capped shares need scratch storage and sorting
-        let mut cap_count = 0;
+        let mut caps = cx.scratch().alloc(0);
+        // when gap is zero and no grow child has a minimum, non-grow children can be sized in one pass
+        let mut fast = gap == T::ZERO && extent.is_finite();
+        let mut remaining = extent;
+        let mut percentages = 0.0;
+        let mut cursor = T::ZERO;
+        let mut positioned = fast && self.justify == Justify::Start;
         for child in cx.children() {
             count += 1;
             let item = cx.item(child);
-            if let Sizing::Grow { min, max } = self.resolve(cx, child, item, self.axis) {
-                assert!(
-                    item.weight.is_finite() && item.weight > 0.0,
-                    "flex weight must be finite and positive"
-                );
-                let min = min.max(T::ZERO);
-                assert!(min.is_finite(), "flex minimum must be finite");
-                grows += 1;
-                minimums += min;
-                if max > min {
-                    weights += item.weight;
-                    if max.is_finite() {
-                        cap_count += 1;
+            let sizing = self.resolve(cx, child, item, self.axis);
+            match sizing {
+                Sizing::Grow { min, max } => {
+                    assert!(
+                        item.weight.is_finite() && item.weight > 0.0,
+                        "flex weight must be finite and positive"
+                    );
+                    let min = min.max(T::ZERO);
+                    assert!(min.is_finite(), "flex minimum must be finite");
+                    grows += 1;
+                    minimums += min;
+                    positioned = false;
+                    if min > T::ZERO {
+                        fast = false;
+                    }
+                    if max > min {
+                        weights += item.weight;
+                        if extent.is_finite() && max.is_finite() {
+                            let capacity = max - min;
+                            caps.push((capacity.to_f32() / item.weight, capacity, item.weight));
+                        }
                     }
                 }
+                _ if fast => {
+                    let assigned = match sizing {
+                        Sizing::Fixed(v) => v.max(T::ZERO),
+                        Sizing::Percent(p) => percent_share(extent, p, &mut percentages),
+                        Sizing::Fit { .. } => {
+                            let budget = if self.overflow { T::UNBOUNDED } else { remaining };
+                            sizing.clamp(cx.fit(child, self.axis).min(budget))
+                        }
+                        Sizing::Grow { .. } => unreachable!(),
+                    };
+                    let actual = cx.set_extent(child, assigned);
+                    if positioned {
+                        cx.set_offset(child, cursor);
+                        cursor += actual;
+                    }
+                    remaining = (remaining - actual).max(T::ZERO);
+                }
+                _ => {}
             }
         }
-
-        let cross_axis = self.axis.other();
-        let gap = self.gap.max(T::ZERO);
-        let main_max = self.axis.extent(bounds.max);
-        let cross_max = cross_axis.extent(bounds.max);
-        let mut caps = cx.scratch().alloc(if main_max.is_finite() { cap_count } else { 0 });
         if count == 0 {
-            return bounds.constrain(Size::ZERO);
+            return;
         }
-        let gaps = gap.repeat(count.saturating_sub(1));
-        let pool = if main_max.is_finite() {
-            (main_max - gaps).max(T::ZERO)
-        } else {
-            T::UNBOUNDED
-        };
-        let mut space = Space {
-            pool,
-            remaining: if pool.is_finite() {
+
+        if !fast {
+            let gaps = gap.repeat(count.saturating_sub(1));
+            let pool = if extent.is_finite() {
+                (extent - gaps).max(T::ZERO)
+            } else {
+                T::UNBOUNDED
+            };
+            remaining = if pool.is_finite() {
                 (pool - minimums).max(T::ZERO)
             } else {
                 T::UNBOUNDED
-            },
-            used: T::ZERO,
-            cross: T::ZERO,
-        };
-        let grow = grows != 0 && main_max.is_finite();
-        let fixed_cross = cross_axis.extent(bounds.min) == cross_max && cross_max.is_finite();
-        if fixed_cross {
-            // the cross extent is known, so only main axis growth needs to wait
-            let mut percentages = 0.0;
-            for child in cx.children() {
-                let item = cx.item(child);
-                let sizing = self.resolve(cx, child, item, self.axis);
-                let main = self.main_bounds(sizing, &space, &mut percentages);
-                match sizing {
-                    Sizing::Grow { min, max } if main_max.is_finite() => {
-                        let min = min.max(T::ZERO);
-                        if max > min && max.is_finite() {
-                            let capacity = max - min;
-                            caps.push((capacity.to_f32() / item.weight, capacity, item.weight));
-                        }
-                    }
-                    _ => {
-                        let cross = self.resolve(cx, child, item, cross_axis);
-                        let cross = self.cross_bounds(cross, cross_max);
-                        self.layout_child(cx, child, main, cross, &mut space);
-                    }
-                }
-            }
-            if grow {
-                let unit = Self::grow_unit(&mut caps, space.remaining, weights);
-                self.grow_children(cx, unit, |cx, child, main, cross| {
-                    let cross = self.cross_bounds(cross, cross_max);
-                    self.layout_child(cx, child, (main, main), cross, &mut space);
-                });
-            }
-        } else {
-            // establish natural cross sizes and reserve fixed main sizes
-            let mut percentages = 0.0;
-            let mut content_fill = false;
-            let mut fixed_fill = false;
-            for child in cx.children() {
-                let item = cx.item(child);
-                let sizing = self.resolve(cx, child, item, self.axis);
-                let cross = self.resolve(cx, child, item, cross_axis);
-                let main = self.main_bounds(sizing, &space, &mut percentages);
-                match sizing {
-                    Sizing::Grow { min, max } if main_max.is_finite() => {
-                        let min = min.max(T::ZERO);
-                        if max > min && max.is_finite() {
-                            let capacity = max - min;
-                            caps.push((capacity.to_f32() / item.weight, capacity, item.weight));
-                        }
-                    }
-                    Sizing::Fixed(main) if self.fills_cross(cross) => {
-                        if space.remaining.is_finite() {
-                            space.remaining = (space.remaining - main.max(T::ZERO)).max(T::ZERO);
-                        }
-                        fixed_fill = true;
-                    }
-                    _ if self.fills_cross(cross) => content_fill = true,
-                    _ => {
-                        let cross = sizing_range(cross, cross_max);
-                        self.layout_child(cx, child, main, cross, &mut space);
-                    }
-                }
-            }
-
-            // these children need measurement before leftover main space can be shared
-            if content_fill {
+            };
+            if grows < count || !extent.is_finite() {
                 let mut percentages = 0.0;
                 for child in cx.children() {
                     let item = cx.item(child);
                     let sizing = self.resolve(cx, child, item, self.axis);
-                    let cross = self.resolve(cx, child, item, cross_axis);
-                    let main = self.main_bounds(sizing, &space, &mut percentages);
-                    match sizing {
-                        Sizing::Fixed(_) => {}
-                        Sizing::Grow { .. } if main_max.is_finite() => {}
-                        _ if self.fills_cross(cross) => {
-                            let extent = cross.clamp(space.cross);
-                            self.layout_child(cx, child, main, (extent, extent), &mut space);
+                    let assigned = match sizing {
+                        Sizing::Grow { .. } if extent.is_finite() => continue,
+                        Sizing::Grow { .. } => {
+                            cx.set_extent(child, sizing.clamp(cx.fit(child, self.axis)));
+                            continue;
                         }
-                        _ => {}
-                    }
-                }
-            }
-
-            if grow {
-                let unit = Self::grow_unit(&mut caps, space.remaining, weights);
-                // grow children with natural cross sizes establish the fill extent
-                self.grow_children(cx, unit, |cx, child, main, cross| {
-                    if !self.fills_cross(cross) {
-                        let cross = sizing_range(cross, cross_max);
-                        self.layout_child(cx, child, (main, main), cross, &mut space);
-                    }
-                });
-                self.grow_children(cx, unit, |cx, child, main, cross| {
-                    if self.fills_cross(cross) {
-                        let extent = cross.clamp(space.cross);
-                        self.layout_child(cx, child, (main, main), (extent, extent), &mut space);
-                    }
-                });
-            }
-
-            // fixed main sizes were reserved earlier and can now fill across
-            if fixed_fill {
-                for child in cx.children() {
-                    let item = cx.item(child);
-                    let cross = self.resolve(cx, child, item, cross_axis);
-                    match self.resolve(cx, child, item, self.axis) {
-                        Sizing::Fixed(main) if self.fills_cross(cross) => {
-                            let main = main.max(T::ZERO);
-                            let extent = cross.clamp(space.cross);
-                            self.layout_child(cx, child, (main, main), (extent, extent), &mut space);
+                        Sizing::Fixed(v) => v.max(T::ZERO),
+                        Sizing::Percent(p) => percent_share(pool, p, &mut percentages),
+                        Sizing::Fit { .. } => {
+                            let budget = if self.overflow { T::UNBOUNDED } else { remaining };
+                            sizing.clamp(cx.fit(child, self.axis).min(budget))
                         }
-                        _ => {}
+                    };
+                    let actual = cx.set_extent(child, assigned);
+                    if remaining.is_finite() {
+                        remaining = (remaining - actual).max(T::ZERO);
                     }
                 }
             }
         }
-        let size = bounds.constrain(flow_size(space.used + gaps, space.cross, self.axis));
-        let available_main = self.axis.extent(size);
-        let available_cross = cross_axis.extent(size);
-        let (offset, mut spacing, extra_gap) =
-            justify_offset(self.justify, (available_main - space.used - gaps).max(T::ZERO), count);
+
+        if grows != 0 && extent.is_finite() {
+            let unit = Self::grow_unit(&mut caps, remaining, weights);
+            let mut allocation = 0.0;
+            let place_inline = grows == count && self.justify == Justify::Start;
+            let mut cursor = T::ZERO;
+            for child in cx.children() {
+                let item = cx.item(child);
+                let Sizing::Grow { min, max } = self.resolve(cx, child, item, self.axis) else {
+                    continue;
+                };
+                let min = min.max(T::ZERO);
+                let capacity = if max == T::UNBOUNDED {
+                    f32::INFINITY
+                } else {
+                    (max.max(min) - min).to_f32()
+                };
+                let main = min + T::allocate(&mut allocation, (unit * item.weight).min(capacity));
+                let actual = cx.set_extent(child, main);
+                if place_inline {
+                    cx.set_offset(child, cursor);
+                    cursor += actual + gap;
+                }
+            }
+            if place_inline {
+                return;
+            }
+        }
+
+        if positioned {
+            return;
+        }
+
+        let (offset, mut spacing, extra_gap) = if self.justify == Justify::Start {
+            (T::ZERO, 0.0, 0.0)
+        } else {
+            let mut used = T::ZERO;
+            for child in cx.children() {
+                used += self.axis.extent(cx.size(child));
+            }
+            let gaps = gap.repeat(count.saturating_sub(1));
+            justify_offset(self.justify, (extent - used - gaps).max(T::ZERO), count)
+        };
         let mut cursor = offset;
         for child in cx.children() {
-            let child_size = cx.size(child);
-            let child_cross = cross_axis.extent(child_size);
-            let offset = match self.align {
-                Align::Start | Align::Stretch => T::ZERO,
-                Align::Center => T::ZERO.lerp((available_cross - child_cross).max(T::ZERO), 0.5),
-                Align::End => (available_cross - child_cross).max(T::ZERO),
-            };
-            let pos = flow_size(cursor + T::from_f32(spacing), offset, self.axis);
-            cx.set_child_position(child, Point::new(pos.width, pos.height));
-            cursor += self.axis.extent(child_size) + gap;
+            cx.set_offset(child, cursor + T::from_f32(spacing));
+            cursor += self.axis.extent(cx.size(child)) + gap;
             spacing += extra_gap;
         }
-        size
     }
 }
 
 impl<T: Scalar> Layout<T> {
     fn grow_unit(caps: &mut [(f32, T, f32)], mut remaining: T, mut weights: f32) -> f32 {
-        // saturate caps in threshold order without revisiting a child layout
         caps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let mut unit = if weights > 0.0 {
             remaining.to_f32() / weights
@@ -283,48 +287,6 @@ impl<T: Scalar> Layout<T> {
         unit
     }
 
-    fn grow_children<C: Context<Scalar = T>>(
-        &self,
-        cx: &mut LayoutCx<'_, C, Item<T>>,
-        unit: f32,
-        mut layout: impl FnMut(&mut LayoutCx<'_, C, Item<T>>, blit::NodeId, T, Sizing<T>),
-    ) {
-        let mut allocation = 0.0;
-        for child in cx.children() {
-            let item = cx.item(child);
-            let Sizing::Grow { min, max } = self.resolve(cx, child, item, self.axis) else {
-                continue;
-            };
-            let min = min.max(T::ZERO);
-            let capacity = if max == T::UNBOUNDED {
-                f32::INFINITY
-            } else {
-                (max.max(min) - min).to_f32()
-            };
-            let main = min + T::allocate(&mut allocation, (unit * item.weight).min(capacity));
-            let cross = self.resolve(cx, child, item, self.axis.other());
-            layout(cx, child, main, cross);
-        }
-    }
-
-    #[inline(always)]
-    fn layout_child<C: Context<Scalar = T>>(
-        &self,
-        cx: &mut LayoutCx<'_, C, Item<T>>,
-        child: blit::NodeId,
-        main: (T, T),
-        cross: (T, T),
-        space: &mut Space<T>,
-    ) {
-        let size = cx.layout_child(child, flow_constraints(self.axis, main, cross));
-        let main = self.axis.extent(size);
-        space.used += main;
-        if space.remaining.is_finite() {
-            space.remaining = (space.remaining - main).max(T::ZERO);
-        }
-        space.cross = space.cross.max(self.axis.other().extent(size));
-    }
-
     #[inline(always)]
     fn resolve<C: Context<Scalar = T>>(
         &self,
@@ -335,39 +297,4 @@ impl<T: Scalar> Layout<T> {
     ) -> Sizing<T> {
         cx.fixed_extent(child, axis).map_or(item.sizing(axis), Sizing::Fixed)
     }
-
-    #[inline(always)]
-    fn fills_cross(&self, sizing: Sizing<T>) -> bool {
-        matches!(
-            (sizing, self.align),
-            (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch)
-        )
-    }
-
-    #[inline(always)]
-    fn cross_bounds(&self, sizing: Sizing<T>, maximum: T) -> (T, T) {
-        if self.fills_cross(sizing) {
-            let extent = sizing.clamp(maximum);
-            (extent, extent)
-        } else {
-            sizing_range(sizing, maximum)
-        }
-    }
-
-    #[inline(always)]
-    fn main_bounds(&self, sizing: Sizing<T>, space: &Space<T>, percentages: &mut f32) -> (T, T) {
-        let budget = match sizing {
-            Sizing::Percent(_) => space.pool,
-            _ if self.overflow => T::UNBOUNDED,
-            _ => space.remaining,
-        };
-        allocated_range(sizing, budget, percentages)
-    }
-}
-
-struct Space<T> {
-    pool: T,
-    remaining: T,
-    used: T,
-    cross: T,
 }
