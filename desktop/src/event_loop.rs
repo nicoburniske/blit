@@ -488,6 +488,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 active.window.request_redraw();
                 let key = match event.logical_key {
                     WindowKey::Character(character) => character.chars().next().map(Key::Character),
+                    WindowKey::Named(NamedKey::Space) => Some(Key::Character(' ')),
                     WindowKey::Named(NamedKey::Backspace) => Some(Key::Backspace),
                     WindowKey::Named(NamedKey::Delete) => Some(Key::Delete),
                     WindowKey::Named(NamedKey::ArrowLeft) => Some(Key::ArrowLeft),
@@ -544,6 +545,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                     && (cfg!(target_os = "macos") || !self.modifiers.alt())
                     && !self.modifiers.super_key()
                     && let Some(text) = event.text
+                    && !text.chars().any(char::is_control)
                 {
                     self.push_text(&text);
                 }

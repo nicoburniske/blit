@@ -160,26 +160,19 @@ impl TextSystem for Backend {
     }
 
     fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize {
-        let target_width = (options.wrap != TextWrap::None)
-            .then_some(max_width)
-            .flatten()
-            .filter(|width| width.is_finite());
-        if target_width.is_none()
+        let constrained = options.wrap != TextWrap::None && max_width.is_some_and(f32::is_finite);
+        if !constrained
             && text.0 != 0
             && let Some(index) = self.sources.index(text.0)
+            && let Some((size, lines)) = self
+                .sources
+                .get_index(index)
+                .shaped(options.wrap)
+                .and_then(|shaped| shaped.unwrapped)
+            && options.max_lines.is_none_or(|max| lines <= max)
         {
             self.sources.touch_index(index);
-            let source = self.sources.get_index(index);
-            let shaped = if options.wrap == TextWrap::Character {
-                source.character.as_ref()
-            } else {
-                source.word.as_ref()
-            };
-            if let Some((size, lines)) = shaped.and_then(|shaped| shaped.unwrapped)
-                && options.max_lines.is_none_or(|max| lines <= max)
-            {
-                return size;
-            }
+            return size;
         }
         let Some(layout) = self.prepare_layout(text, options.wrap, max_width) else {
             return LogicalSize::default();
@@ -201,17 +194,22 @@ impl TextSystem for Backend {
             position.y - area.y + request.offset.y - align_y,
         );
         let Some(line) = layout.lines().take(visible).min_by(|left, right| {
-            let distance = |line: &parley::Line<'_, usize>| {
+            let key = |line: &parley::Line<'_, usize>| {
                 let metrics = line.metrics();
-                if target.y < metrics.block_min_coord {
+                let distance = if target.y < metrics.block_min_coord {
                     metrics.block_min_coord - target.y
                 } else if target.y > metrics.block_max_coord {
                     target.y - metrics.block_max_coord
                 } else {
                     0.0
-                }
+                };
+                (distance, target.y >= metrics.block_max_coord)
             };
-            distance(left).total_cmp(&distance(right))
+            let (left_distance, left_past) = key(left);
+            let (right_distance, right_past) = key(right);
+            left_distance
+                .total_cmp(&right_distance)
+                .then_with(|| left_past.cmp(&right_past))
         }) else {
             return 0;
         };
@@ -333,7 +331,7 @@ impl TextSystem for Backend {
         let width = area.width.max(0.0);
         let height = area.height.max(0.0);
         let options = request.options;
-        let max_width = (options.wrap != TextWrap::None || options.overflow == TextOverflow::Ellipsis).then_some(width);
+        let max_width = (options.wrap != TextWrap::None).then_some(width);
         let Some(source_index) = self.prepare_source(request.text, options.wrap, max_width) else {
             return scratch.alloc(0);
         };
@@ -789,11 +787,15 @@ struct CachedSource {
 }
 
 impl CachedSource {
-    fn layout(&self, wrap: TextWrap) -> &Layout<usize> {
+    fn shaped(&self, wrap: TextWrap) -> Option<&ShapedLayout> {
         match wrap {
-            TextWrap::Character => &self.character.as_ref().unwrap().layout,
-            TextWrap::None | TextWrap::Word => &self.word.as_ref().unwrap().layout,
+            TextWrap::Character => self.character.as_ref(),
+            TextWrap::None | TextWrap::Word => self.word.as_ref(),
         }
+    }
+
+    fn layout(&self, wrap: TextWrap) -> &Layout<usize> {
+        &self.shaped(wrap).unwrap().layout
     }
 }
 

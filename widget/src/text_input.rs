@@ -558,7 +558,7 @@ impl<T: Scalar> State<T> {
                 anchor: prev_anchor,
             });
         }
-        self.last_edit = single_char.then_some(LastEdit {
+        self.last_edit = (single_char && self.cursor == cursor).then_some(LastEdit {
             time: now,
             kind: EditKind::Insert,
             cursor: self.cursor,

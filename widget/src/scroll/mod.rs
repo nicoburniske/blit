@@ -226,7 +226,7 @@ impl<T: Scalar> Scrollbar<T> {
             .max(self.minimum.max(T::ZERO))
             .min(extent);
         let thumb_extent = ui.set_extent(thumb, thumb_extent);
-        let thumb_offset = T::from_f32(progress.position * (extent - thumb_extent).to_f32());
+        let thumb_offset = T::from_f32(progress.position * (extent - thumb_extent).max(T::ZERO).to_f32());
         ui.set_offset(thumb, thumb_offset);
     }
 

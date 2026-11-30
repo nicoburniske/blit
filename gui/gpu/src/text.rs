@@ -172,7 +172,13 @@ impl GlyphAtlas {
         } = text.rasterize(key);
         let color = format == GlyphFormat::Rgba8;
         let channels = format.bytes_per_pixel() as u32;
-        if u32::from(metrics.width) > self.max_size || u32::from(metrics.height) > self.max_size {
+        let required = usize::from(metrics.width)
+            .saturating_mul(usize::from(metrics.height))
+            .saturating_mul(channels as usize);
+        if u32::from(metrics.width) > self.max_size
+            || u32::from(metrics.height) > self.max_size
+            || required > pixels.len()
+        {
             metrics.width = 0;
             metrics.height = 0;
         }

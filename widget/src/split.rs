@@ -134,10 +134,15 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
         let (first, _, second) = (children.next(), children.next(), children.next());
         if axis == self.axis {
             let divider = self.divider_extent.max(T::ZERO);
-            let minimum = self.minimum_first.max(T::ZERO) + divider + self.minimum_second.max(T::ZERO);
-            let natural = first.map_or(T::ZERO, |c| cx.fit(c, axis))
-                + divider
-                + second.map_or(T::ZERO, |c| cx.fit(c, axis));
+            let minimum = self
+                .minimum_first
+                .max(T::ZERO)
+                .endpoint(divider)
+                .endpoint(self.minimum_second.max(T::ZERO));
+            let natural = first
+                .map_or(T::ZERO, |c| cx.fit(c, axis))
+                .endpoint(divider)
+                .endpoint(second.map_or(T::ZERO, |c| cx.fit(c, axis)));
             minimum.max(natural)
         } else {
             [first, second]

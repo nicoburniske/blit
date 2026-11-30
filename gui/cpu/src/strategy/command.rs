@@ -90,11 +90,11 @@ impl<P: Pixel> RasterCommands<P> {
             }
             Kind::Image => {
                 // safety: image commands store (offset, ImagePatch) in self.prepared
-                let (offset, patch) = *unsafe { self.prepared.get::<(u32, blit_gui::image::ImagePatch)>(command.value) };
+                let (offset, patch) =
+                    *unsafe { self.prepared.get::<(u32, blit_gui::image::ImagePatch)>(command.value) };
                 // safety: recording stores this offset as image data
                 let image = unsafe { list.store().get::<blit_gui::image::Image>(offset) };
-                image_patch::Prepared::new(image, patch, self.scale)
-                    .map_or(u32::MAX, |value| self.prepared.push(value))
+                image_patch::Prepared::new(image, patch, self.scale).map_or(u32::MAX, |value| self.prepared.push(value))
             }
             Kind::Text => {
                 // safety: text commands store an offset to FrameText in list
@@ -157,7 +157,10 @@ impl<P: Pixel> RasterCommands<P> {
             Coverage::Full => Some(metadata.bounds),
             Coverage::Rect => {
                 // safety: rectangular coverage stores the offset of its recorded PhysicalRect
-                let bounds = unsafe { list.store().get::<PhysicalRect>(self.custom[metadata.value as usize].opaque) };
+                let bounds = unsafe {
+                    list.store()
+                        .get::<PhysicalRect>(self.custom[metadata.value as usize].opaque)
+                };
                 bounds.intersection(metadata.bounds)
             }
             _ => None,

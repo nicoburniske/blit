@@ -8,11 +8,7 @@ use blit_gui::{
 };
 
 use super::triangle;
-use crate::{
-    Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer,
-    render::DrawContext,
-    strategy::command::Kind,
-};
+use crate::{Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, render::DrawContext, strategy::command::Kind};
 
 impl<B, S, D> Paint<mesh::FrameMesh> for Renderer<B, S, D>
 where

@@ -167,7 +167,8 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                     main += cx.set_extent(child, assigned);
                 }
                 percentages = run_pct;
-                let (offset, mut spacing, extra_gap) = justify_offset(self.justify, (extent - main).max(T::ZERO), count);
+                let (offset, mut spacing, extra_gap) =
+                    justify_offset(self.justify, (extent - main).max(T::ZERO), count);
                 let mut main_cursor = offset;
                 for child in children.by_ref().take(count) {
                     cx.set_offset(child, main_cursor + T::from_f32(spacing));

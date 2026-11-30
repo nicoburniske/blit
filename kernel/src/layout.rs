@@ -188,12 +188,6 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
         }
     }
 
-    pub fn set_child_position(&mut self, child: NodeId, position: Point<C::Scalar>) {
-        let area = &mut self.placements[child.index()].area;
-        area.x = position.x.endpoint(self.content_origin.x);
-        area.y = position.y.endpoint(self.content_origin.y);
-    }
-
     pub fn request_frame(&mut self) {
         *self.frame_requested = true;
     }
@@ -752,7 +746,7 @@ fn solve_subtree<C: Context>(
                 let assigned_w = cx.placements[index].area.width;
                 let mut fit_y = C::Scalar::ZERO;
                 if stored.first_measure.index().is_some() {
-                    fit_y = if assigned_w < cx.fits[local].width {
+                    fit_y = if assigned_w < cx.fits[local].width || (cx.round > 0 && stored.layout.offset().is_some()) {
                         let mut limits = cx.limits(node);
                         limits.min.width = assigned_w;
                         limits.max.width = assigned_w;
@@ -792,7 +786,21 @@ fn solve_subtree<C: Context>(
                 let content_y = cx.run_fit(node, Axis::Vertical, inner_w);
                 let mut fit_y = content_y.endpoint(pad.height);
                 if stored.first_measure.index().is_some() {
-                    fit_y = fit_y.max(cx.fits[local].height);
+                    let leaf_h = if cx.round > 0 {
+                        let mut limits = cx.limits(node);
+                        if let Some(width) = cx.size_override(node, Axis::Horizontal) {
+                            limits.min.width = width;
+                            limits.max.width = width;
+                        }
+                        if let Some(height) = cx.size_override(node, Axis::Vertical) {
+                            limits.min.height = height;
+                            limits.max.height = height;
+                        }
+                        cx.measure(node, limits).height
+                    } else {
+                        cx.fits[local].height
+                    };
+                    fit_y = fit_y.max(leaf_h);
                 }
                 cx.fits[local].height = cx.constrain(node, Axis::Vertical, fit_y);
             }

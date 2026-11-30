@@ -22,10 +22,11 @@ pub struct Radii {
 impl Radii {
     #[inline]
     pub fn new(radius: BorderRadius, scale_factor: f32, width: i32, height: i32) -> Self {
-        let top_left = math::roundf(radius.top_left * scale_factor).max(0.0);
-        let top_right = math::roundf(radius.top_right * scale_factor).max(0.0);
-        let bottom_right = math::roundf(radius.bottom_right * scale_factor).max(0.0);
-        let bottom_left = math::roundf(radius.bottom_left * scale_factor).max(0.0);
+        let limit = width.max(height).max(0) as f32;
+        let top_left = math::roundf(radius.top_left * scale_factor).max(0.0).min(limit);
+        let top_right = math::roundf(radius.top_right * scale_factor).max(0.0).min(limit);
+        let bottom_right = math::roundf(radius.bottom_right * scale_factor).max(0.0).min(limit);
+        let bottom_left = math::roundf(radius.bottom_left * scale_factor).max(0.0).min(limit);
         let scale = 1.0f32
             .min(width.max(0) as f32 / (top_left + top_right).max(1.0))
             .min(width.max(0) as f32 / (bottom_left + bottom_right).max(1.0))
@@ -234,18 +235,7 @@ impl<'a> RoundedLine<'a> {
             (true, false) => self.left.coverage(x),
             (false, true) => self.right.coverage(right_x),
             (true, true) => match (self.left, self.right) {
-                (
-                    CornerSpan::Analytic {
-                        radius: lr,
-                        y: ly,
-                        ..
-                    },
-                    CornerSpan::Analytic {
-                        radius: rr,
-                        y: ry,
-                        ..
-                    },
-                ) => {
+                (CornerSpan::Analytic { radius: lr, y: ly, .. }, CornerSpan::Analytic { radius: rr, y: ry, .. }) => {
                     let left = Corner::new(i32::from(lr), ly);
                     let right = Corner::new(i32::from(rr), ry);
                     let left_x = (x + 1) as f32;

@@ -121,13 +121,13 @@ impl TextRenderer {
             let Some(visible) = shape.intersection(area) else {
                 continue;
             };
-            bounds = Some(bounds.map_or(visible, |bounds| bounds.union(visible)));
             let (Ok(x), Ok(y)) = (
                 i16::try_from(shape.x.saturating_sub(area.x)),
                 i16::try_from(shape.y.saturating_sub(area.y)),
             ) else {
                 continue;
             };
+            bounds = Some(bounds.map_or(visible, |bounds| bounds.union(visible)));
             top = top.min(i32::from(y));
             bottom = bottom.max(i32::from(y).saturating_add(shape.height));
             self.prepared.push(PreparedGlyph {

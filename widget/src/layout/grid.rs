@@ -168,12 +168,8 @@ impl<T: Scalar> Layout<T> {
         for child in cx.children() {
             let child_h = self.child_height(cx, child);
             let span = cx.item(child).row_span as usize;
-            row_track = row_track.max(
-                (child_h - row_gap.repeat(span.saturating_sub(1)))
-                    .max(T::ZERO)
-                    .to_f32()
-                    / span as f32,
-            );
+            row_track =
+                row_track.max((child_h - row_gap.repeat(span.saturating_sub(1))).max(T::ZERO).to_f32() / span as f32);
         }
         row_track
     }

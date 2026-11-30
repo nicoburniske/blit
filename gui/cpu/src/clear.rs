@@ -22,7 +22,5 @@ where
 
 fn draw_clear<P: Pixel>(_: &Clear, cx: &mut DrawContext<'_, P>) {
     let target = &mut *cx.commands;
-    target
-        .push_builtin(cx.bounds, 0, Kind::Clear, 0, false)
-        .coverage = Coverage::Full;
+    target.push_builtin(cx.bounds, 0, Kind::Clear, 0, false).coverage = Coverage::Full;
 }

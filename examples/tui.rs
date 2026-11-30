@@ -375,10 +375,7 @@ impl Widget<TuiContext> for &mut AnimationPage {
                     row.child()
                         .item(flex::item().width(18))
                         .insert(Text::new(label).color(colors::TEXT));
-                    let mut track = row
-                        .child()
-                        .item(flex::item().width(Sizing::grow()).height(1))
-                        .clip(0);
+                    let mut track = row.child().item(flex::item().width(Sizing::grow()).height(1)).clip(0);
                     track.insert(Block::new().background(colors::SURFACE_HIGH));
                     let track_id = track.id();
                     let mut range = track.place(

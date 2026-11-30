@@ -249,16 +249,17 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     self.plan.sort_unstable_by_key(|draw| (draw.command, draw.range.start));
                 }
             }
-            let mut draw_line =
-                |corners: &mut crate::raster::rounded::CornerCache,
-                 command,
-                 line,
-                 range: Range<i32>,
-                 coverage,
-                 row: PixelSpan<'_, B::Pixel>| {
-                    let span = PhysicalRect::new(range.start, line, range.end - range.start, 1);
-                    raster::draw_line(commands, list, clips, corners, command, line, span, coverage, images, text, row);
-                };
+            let mut draw_line = |corners: &mut crate::raster::rounded::CornerCache,
+                                 command,
+                                 line,
+                                 range: Range<i32>,
+                                 coverage,
+                                 row: PixelSpan<'_, B::Pixel>| {
+                let span = PhysicalRect::new(range.start, line, range.end - range.start, 1);
+                raster::draw_line(
+                    commands, list, clips, corners, command, line, span, coverage, images, text, row,
+                );
+            };
             for line in line..until {
                 // draws sharing a clip sit next to each other so the last resolved clip row is reused
                 let mut shared: Option<(ClipId, ClipLine)> = None;
@@ -267,7 +268,9 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     let pixels = buffer.write_line(line as usize, x as usize..draw.range.end as usize);
                     match draw.row {
                         Row::Fill(color) => B::Pixel::blend_slice(pixels, color),
-                        Row::Clip(0) => draw_line(corners, command, line, draw.range.clone(), 255, PixelSpan { x, pixels }),
+                        Row::Clip(0) => {
+                            draw_line(corners, command, line, draw.range.clone(), 255, PixelSpan { x, pixels })
+                        }
                         Row::Clip(clip) => {
                             shared.take_if(|(id, _)| *id != clip);
                             let (_, clip) = shared.get_or_insert_with(|| (clip, clips.line(clip, line, corners)));

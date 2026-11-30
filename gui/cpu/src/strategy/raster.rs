@@ -7,9 +7,7 @@ use super::{
     command::{CommandId, Payload, RasterCommands},
 };
 use crate::{
-    Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer,
-    raster::rounded::CornerCache,
-    render::RenderTarget,
+    Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer, raster::rounded::CornerCache, render::RenderTarget,
 };
 
 pub fn draw_line<P: Pixel>(

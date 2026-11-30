@@ -177,12 +177,10 @@ impl Prepared {
         let top = inner
             .y
             .max(self.geometry.y + i32::from(self.radii.top_left.max(self.radii.top_right)));
-        let bottom = (inner.y + inner.height)
-            .min(self.geometry.y + self.geometry.height - i32::from(self.radii.bottom_left.max(self.radii.bottom_right)));
-        (rows.start >= top
-            && rows.end <= bottom
-            && range.start >= inner.x
-            && range.end <= inner.x + inner.width)
+        let bottom = (inner.y + inner.height).min(
+            self.geometry.y + self.geometry.height - i32::from(self.radii.bottom_left.max(self.radii.bottom_right)),
+        );
+        (rows.start >= top && rows.end <= bottom && range.start >= inner.x && range.end <= inner.x + inner.width)
             .then_some(color)
     }
 
@@ -241,8 +239,7 @@ impl Prepared {
             }
             return;
         }
-        let Some(outer) = RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line)
-        else {
+        let Some(outer) = RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line) else {
             return;
         };
         if self.border_width == 0 {

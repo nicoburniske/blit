@@ -289,7 +289,7 @@ impl TuiRenderer {
     ) -> PhysicalRect {
         let layout_index = self.layout_text(request.text, Some(area.width), request.options);
         let layout = self.text_layouts.get_index(layout_index);
-        let byte = offset as u32;
+        let byte = u32::try_from(offset).unwrap_or(u32::MAX);
         let line_index = layout
             .lines
             .iter()
@@ -672,6 +672,7 @@ impl TuiRenderer {
             wrap: options.wrap,
         };
         let run = self.text_run_index(text);
+        self.text_runs.touch_index(run);
         if self.text_runs.get_index(run).graphemes.is_empty() {
             let text = &self.text_runs.get_key_index(run).text;
             let graphemes = text

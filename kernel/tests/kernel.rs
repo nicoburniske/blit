@@ -162,10 +162,9 @@ fn owned_values_and_culling() {
     context.info = FrameInfo::new(Size::new(3.0, 1.0));
     render(&mut kernel, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        root.place(Id::ROOT, At(|_| Point::new(4.0, 0.0)))
-            .insert(Probe {
-                result: results[0].clone(),
-            });
+        root.place(Id::ROOT, At(|_| Point::new(4.0, 0.0))).insert(Probe {
+            result: results[0].clone(),
+        });
         root.child().layout(Fixed(Size::ZERO)).clip(0.0).child().insert(Probe {
             result: results[1].clone(),
         });

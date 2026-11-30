@@ -74,7 +74,9 @@ impl ScratchBuffer {
         let mut scratch = self.alloc::<u8>(0);
         let _ = Writer(&mut scratch).write_fmt(arguments);
         // trims growth slack so the next guard starts right after the text
-        if let ScratchInner::Ref(values) = &mut scratch.inner {
+        if let ScratchInner::Ref(values) = &mut scratch.inner
+            && self.used.get() == scratch.end
+        {
             *values = &mut core::mem::take(values)[..scratch.len];
             scratch.end = scratch.start + scratch.len;
             self.used.set(scratch.end);

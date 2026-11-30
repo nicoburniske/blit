@@ -31,9 +31,8 @@ fn draw_image<P: Pixel>(request: &Image, cx: &mut DrawContext<'_, P>) {
         request.for_each_patch(cx.area, scale, |patch| {
             if let Some(bounds) = patch.bounds.intersection(cx.bounds) {
                 let value = target.prepared.push((cx.offset, patch));
-                target
-                    .push_builtin(bounds, cx.clip, Kind::Image, value, true)
-                    .coverage = texture.coverage(request, patch);
+                target.push_builtin(bounds, cx.clip, Kind::Image, value, true).coverage =
+                    texture.coverage(request, patch);
             }
         });
     }
