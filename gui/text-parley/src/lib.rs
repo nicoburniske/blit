@@ -99,27 +99,18 @@ impl TextSystem for Backend {
             return TextRun::default();
         }
         let base_stack = self.stacks.iter().position(|(id, _)| *id == style.font).unwrap_or(0);
-        let default = [Span::new(0..text.len())];
-        let mut spans = if spans.is_empty() { &default } else { spans };
-        let mut end = 0;
-        for span in spans {
-            if span.range.start != end
-                || span.range.end < end
-                || !text.is_char_boundary(span.range.end)
-                || span.style.size.is_some_and(invalid)
-                || span.style.line_height.is_some_and(invalid_line_height)
-            {
-                spans = &default;
-                break;
-            }
-            end = span.range.end;
-        }
-        if end != text.len() {
-            spans = &default;
-        }
-        let query = SourceQuery {
+        let valid = !spans.is_empty()
+            && spans.iter().try_fold(0usize, |end, span| {
+                (span.range.start == end
+                    && span.range.end >= end
+                    && text.is_char_boundary(span.range.end)
+                    && !span.style.size.is_some_and(invalid)
+                    && !span.style.line_height.is_some_and(invalid_line_height))
+                .then_some(span.range.end)
+            }) == Some(text.len());
+        let mut query = SourceQuery {
             text,
-            spans,
+            spans: if valid { spans } else { &[] },
             style: ResolvedStyle {
                 stack: base_stack,
                 size: style.size,
@@ -131,19 +122,18 @@ impl TextSystem for Backend {
             },
             stacks: &self.stacks,
         };
+        if query.spans.len() == 1 && query.resolve(&query.spans[0]) == query.style {
+            query.spans = &[];
+        }
         let (_, source_index) = self.sources.get_or_insert(query, |query| {
-            let spans = if query.spans.len() == 1 && query.resolve(&query.spans[0]) == query.style {
-                Box::default()
-            } else {
-                query
-                    .spans
-                    .iter()
-                    .map(|span| CachedSpan {
-                        range: span.range.clone(),
-                        style: CachedStyle::new(query.resolve(span)),
-                    })
-                    .collect()
-            };
+            let spans = query
+                .spans
+                .iter()
+                .map(|span| CachedSpan {
+                    range: span.range.clone(),
+                    style: CachedStyle::new(query.resolve(span)),
+                })
+                .collect();
             (
                 SourceKey {
                     text: query.text.into(),
@@ -162,12 +152,12 @@ impl TextSystem for Backend {
     fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize {
         let constrained = options.wrap != TextWrap::None && max_width.is_some_and(f32::is_finite);
         if !constrained
-            && text.0 != 0
             && let Some(index) = self.sources.index(text.0)
             && let Some((size, lines)) = self
                 .sources
                 .get_index(index)
-                .shaped(options.wrap)
+                .slot(options.wrap)
+                .as_ref()
                 .and_then(|shaped| shaped.unwrapped)
             && options.max_lines.is_none_or(|max| lines <= max)
         {
@@ -196,13 +186,9 @@ impl TextSystem for Backend {
         let Some(line) = layout.lines().take(visible).min_by(|left, right| {
             let key = |line: &parley::Line<'_, usize>| {
                 let metrics = line.metrics();
-                let distance = if target.y < metrics.block_min_coord {
-                    metrics.block_min_coord - target.y
-                } else if target.y > metrics.block_max_coord {
-                    target.y - metrics.block_max_coord
-                } else {
-                    0.0
-                };
+                let distance = (metrics.block_min_coord - target.y)
+                    .max(target.y - metrics.block_max_coord)
+                    .max(0.0);
                 (distance, target.y >= metrics.block_max_coord)
             };
             let (left_distance, left_past) = key(left);
@@ -341,16 +327,22 @@ impl TextSystem for Backend {
             max_lines: options.max_lines,
             overflow: options.overflow,
         };
-        let break_all = options.wrap == TextWrap::Character;
-        let source = self.sources.get_mut_index(source_index);
-        let shaped = if break_all {
-            source.character.as_mut().unwrap()
-        } else {
-            source.word.as_mut().unwrap()
-        };
+        let shaped = self
+            .sources
+            .get_mut_index(source_index)
+            .slot_mut(options.wrap)
+            .as_mut()
+            .unwrap();
         let font_faces = &mut self.font_faces;
         let valid = shaped.resolved.as_ref().is_some_and(|cached| {
-            cached.key == cache_key && cached.runs.iter().all(|run| font_faces.index(run.font_id).is_some())
+            cached.key == cache_key
+                && cached.runs.iter().all(|run| {
+                    let Some(index) = font_faces.index(run.font_id) else {
+                        return false;
+                    };
+                    font_faces.touch_index(index);
+                    true
+                })
         });
         if !valid {
             let layout = &shaped.layout;
@@ -472,12 +464,6 @@ impl TextSystem for Backend {
                 runs: runs.into_boxed_slice(),
                 glyphs: cached_glyphs.into_boxed_slice(),
             });
-        } else {
-            for run in &shaped.resolved.as_ref().unwrap().runs {
-                if let Some(index) = font_faces.index(run.font_id) {
-                    font_faces.touch_index(index);
-                }
-            }
         }
         let resolved = shaped.resolved.as_ref().unwrap();
         let mut glyphs = scratch.alloc(resolved.glyphs.len());
@@ -589,21 +575,13 @@ impl Backend {
             .flatten()
             .filter(|width| width.is_finite())
             .map(|width| width.max(0.0));
-        let break_all = wrap == TextWrap::Character;
-        let missing = {
-            let source = self.sources.get_index(source_index);
-            if break_all {
-                source.character.is_none()
-            } else {
-                source.word.is_none()
-            }
-        };
-        if missing {
+        let built = self.sources.get_index(source_index).slot(wrap).is_none();
+        if built {
             let source_key = self.sources.get_key_index(source_index);
             let text = source_key.text.as_ref();
             let mut builder = self.layouts.ranged_builder(&mut self.fonts, text, 1.0, false);
             builder.push_default(StyleProperty::Brush(0));
-            if break_all {
+            if wrap == TextWrap::Character {
                 builder.push_default(StyleProperty::WordBreak(WordBreak::BreakAll));
             } else {
                 // a word wider than the line breaks where it overflows
@@ -669,36 +647,27 @@ impl Backend {
                     builder.push(StyleProperty::Brush(index - 1), range);
                 }
             }
-            let mut layout = builder.build(text);
-            layout.break_all_lines(target_width);
-            layout.align(Alignment::Start, AlignmentOptions::default());
-            let unwrapped = target_width.is_none().then(|| measure_lines(&layout, None));
-            let built = ShapedLayout {
-                content_width: layout.width(),
+            let layout = builder.build(text);
+            *self.sources.get_mut_index(source_index).slot_mut(wrap) = Some(ShapedLayout {
                 layout,
-                broken_width: target_width,
-                unwrapped,
+                broken_width: None,
+                content_width: 0.0,
+                unwrapped: None,
                 resolved: None,
-            };
-            let source = self.sources.get_mut_index(source_index);
-            if break_all {
-                source.character = Some(built);
-            } else {
-                source.word = Some(built);
-            }
-            return Some(source_index);
+            });
         }
-        let source = self.sources.get_mut_index(source_index);
-        let shaped = if break_all {
-            source.character.as_mut().unwrap()
-        } else {
-            source.word.as_mut().unwrap()
-        };
-        let keep = match (shaped.broken_width, target_width) {
-            (None, None) => true,
-            (broken, Some(width)) => width >= shaped.content_width && broken.is_none_or(|b| width <= b),
-            (Some(_), None) => false,
-        };
+        let shaped = self
+            .sources
+            .get_mut_index(source_index)
+            .slot_mut(wrap)
+            .as_mut()
+            .unwrap();
+        let keep = !built
+            && match (shaped.broken_width, target_width) {
+                (None, None) => true,
+                (broken, Some(width)) => width >= shaped.content_width && broken.is_none_or(|b| width <= b),
+                (Some(_), None) => false,
+            };
         if !keep {
             shaped.layout.break_all_lines(target_width);
             shaped.layout.align(Alignment::Start, AlignmentOptions::default());
@@ -787,15 +756,22 @@ struct CachedSource {
 }
 
 impl CachedSource {
-    fn shaped(&self, wrap: TextWrap) -> Option<&ShapedLayout> {
+    fn slot(&self, wrap: TextWrap) -> &Option<ShapedLayout> {
         match wrap {
-            TextWrap::Character => self.character.as_ref(),
-            TextWrap::None | TextWrap::Word => self.word.as_ref(),
+            TextWrap::Character => &self.character,
+            TextWrap::None | TextWrap::Word => &self.word,
+        }
+    }
+
+    fn slot_mut(&mut self, wrap: TextWrap) -> &mut Option<ShapedLayout> {
+        match wrap {
+            TextWrap::Character => &mut self.character,
+            TextWrap::None | TextWrap::Word => &mut self.word,
         }
     }
 
     fn layout(&self, wrap: TextWrap) -> &Layout<usize> {
-        &self.shaped(wrap).unwrap().layout
+        &self.slot(wrap).as_ref().unwrap().layout
     }
 }
 
@@ -942,26 +918,25 @@ impl<'a> SourceQuery<'a> {
 impl Hash for SourceQuery<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         hash_style(self.style, state);
-        for span in self.spans {
-            self.text[span.range.clone()].hash(state);
-            hash_style(self.resolve(span), state);
+        if self.spans.is_empty() {
+            self.text.hash(state);
+        } else {
+            for span in self.spans {
+                self.text[span.range.clone()].hash(state);
+                hash_style(self.resolve(span), state);
+            }
         }
     }
 }
 
 impl Equivalent<SourceKey> for SourceQuery<'_> {
     fn equivalent(&self, key: &SourceKey) -> bool {
-        if key.text.as_ref() != self.text || key.style.as_style() != self.style {
-            return false;
-        }
-        if key.spans.is_empty() {
-            self.spans.len() == 1 && self.resolve(&self.spans[0]) == self.style
-        } else {
-            key.spans.len() == self.spans.len()
-                && key.spans.iter().zip(self.spans).all(|(cached_span, span)| {
-                    cached_span.range == span.range && cached_span.style.as_style() == self.resolve(span)
-                })
-        }
+        key.text.as_ref() == self.text
+            && key.style.as_style() == self.style
+            && key.spans.len() == self.spans.len()
+            && key.spans.iter().zip(self.spans).all(|(cached_span, span)| {
+                cached_span.range == span.range && cached_span.style.as_style() == self.resolve(span)
+            })
     }
 }
 
@@ -970,7 +945,6 @@ impl Hash for SourceKey {
         hash_style(self.style.as_style(), state);
         if self.spans.is_empty() {
             self.text.hash(state);
-            hash_style(self.style.as_style(), state);
         } else {
             for span in &self.spans {
                 self.text[span.range.clone()].hash(state);
