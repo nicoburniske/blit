@@ -63,14 +63,14 @@ fn layout_and_paint() {
             panel.child().insert(Fill('C', Size::uniform(1.0)));
         });
         column.child();
-        column.child().place(Id::ROOT, At(|_| Point::ZERO));
+        column.place(Id::ROOT, At(|_| Point::ZERO));
     });
     assert_eq!(
         context.commands,
         [
             Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
             Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
-            Paint('A', Rect::new(0.0, 0.0, 2.0, 1.0)),
+            Paint('A', Rect::new(0.0, 0.0, 3.0, 1.0)),
             PushClip(Rect::new(0.0, 2.0, 5.0, 3.0)),
             Paint('b', Rect::new(0.0, 2.0, 5.0, 3.0)),
             Paint('C', Rect::new(2.0, 3.0, 1.0, 1.0)),
@@ -162,11 +162,9 @@ fn owned_values_and_culling() {
     context.info = FrameInfo::new(Size::new(3.0, 1.0));
     render(&mut kernel, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        root.child()
-            .place(Id::ROOT, At(|_| Point::new(4.0, 0.0)))
-            .insert(Probe {
-                result: results[0].clone(),
-            });
+        root.place(Id::ROOT, At(|_| Point::new(4.0, 0.0))).insert(Probe {
+            result: results[0].clone(),
+        });
         root.child().layout(Fixed(Size::ZERO)).clip(0.0).child().insert(Probe {
             result: results[1].clone(),
         });
@@ -190,8 +188,7 @@ fn anchors_and_clip_parents() {
         let anchor_id = target.id();
         target.insert(Fill('T', Size::uniform(2.0)));
         drop(target);
-        root.child()
-            .place(anchor_id, At(|size| Point::new(size.width, size.height)))
+        root.place(anchor_id, At(|size| Point::new(size.width, size.height)))
             .insert(Fill('A', Size::uniform(1.0)));
     });
     assert_eq!(
@@ -240,28 +237,26 @@ fn visual_parent_and_hit_order() {
             let responses = [popup, modal_id].map(|id| ui.node(id).interact(WATCH)[0].is_some());
             let mut root = ui.layout(Overlay);
             if open {
-                root.child_in(Scope::ROOT, modal)
-                    .place(Id::ROOT, Full(|_| Point::ZERO))
+                root.place_in(Scope::ROOT, modal, Id::ROOT, Full(|_| Point::ZERO))
                     .z_index(1)
                     .insert(Fill('M', Size::ZERO));
             }
-            root.child().clip(0.0).build(|ui: Ui<'_>| {
-                let outer = ui.id();
-                ui.place(Id::ROOT, At(|_| Point::new(1.0, 0.0)))
-                    .layout(Fixed(Size::uniform(5.0)))
-                    .child()
-                    .clip(0.0)
-                    .build(|ui: Ui<'_>| {
-                        let inner = ui.id();
-                        ui.place(outer, At(|_| Point::new(2.0, 2.0)))
-                            .layout(Fixed(Size::uniform(1.0)))
-                            .child_in(Scope::ROOT, popup_key)
-                            .place(inner, Full(|_| Point::new(-2.0, -2.0)))
-                            .parent(outer)
-                            .z_index(i16::MAX)
-                            .insert(Fill('P', Size::ZERO));
-                    });
-            });
+            root.place(Id::ROOT, At(|_| Point::new(1.0, 0.0)))
+                .clip(0.0)
+                .build(|ui: Ui<'_>| {
+                    let outer = ui.id();
+                    ui.layout(Fixed(Size::uniform(5.0)))
+                        .place(outer, At(|_| Point::new(2.0, 2.0)))
+                        .clip(0.0)
+                        .build(|ui: Ui<'_>| {
+                            let inner = ui.id();
+                            ui.layout(Fixed(Size::uniform(1.0)))
+                                .place_in(Scope::ROOT, popup_key, inner, Full(|_| Point::new(-2.0, -2.0)))
+                                .parent(outer)
+                                .z_index(i16::MAX)
+                                .insert(Fill('P', Size::ZERO));
+                        });
+                });
             responses
         };
         render(&mut kernel, &mut context, &build);
@@ -325,7 +320,7 @@ fn unbuilt_targets_keep_their_own_parent() {
         |ui| {
             let mut root = ui.layout(Overlay);
             let target = root.resolve(Scope::ROOT, TARGET);
-            root.child().place(target, At(|_| Point::ZERO)).insert(());
+            root.place(target, At(|_| Point::ZERO)).insert(());
             root.child_in(Scope::ROOT, TARGET).insert(());
         },
         |ui| {
@@ -405,7 +400,7 @@ fn bindings_and_geometry() {
             if count != 0 {
                 root.child_in(Scope::ROOT, b).insert(());
                 root.child_in(Scope::ROOT, a).parent(b_id).insert(());
-                root.child().place(a_id, At(|_| Point::ZERO)).insert(());
+                root.place(a_id, At(|_| Point::ZERO)).insert(());
             }
         });
         assert_eq!(

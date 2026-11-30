@@ -1,4 +1,4 @@
-use std::{cell::RefCell, io, rc::Rc};
+use std::io;
 
 use blit::{
     Animation, Axis, Constraints, Easing, KeyboardEvent, Motion, Scalar, Scope, Sides, Size, Spring, Tween, Widget,
@@ -10,9 +10,12 @@ use blit_tui::{
     color::Color,
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
-    text::{HorizontalAlign, Span, Text, TextAttributes, TextOptions, TextOverflow, TextWrap, VerticalAlign},
+    text::{
+        HorizontalAlign, RichText, Span, SpanStyle, Text, TextAttributes, TextOptions, TextOverflow, TextWrap,
+        VerticalAlign,
+    },
     widgets::{
-        bar_chart::{Bar, BarChart},
+        bar_chart::BarChart,
         block::{Block, Border, BorderSides, BorderStyle, Title},
         gauge::Gauge,
         popover::{Popover, PopoverClose, PopoverState},
@@ -153,7 +156,6 @@ impl Demo {
         if self.show_performance {
             let border = Border::new(colors::ACCENT).style(BorderStyle::Rounded);
             let mut overlay = root
-                .child()
                 .place(
                     blit::Id::ROOT,
                     absolute::place()
@@ -297,7 +299,7 @@ impl Default for AnimationPage {
             spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
             right: false,
             scroll: ScrollState::default(),
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -314,7 +316,6 @@ impl Widget<TuiContext> for &mut AnimationPage {
         } = self;
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut sidebar = ui.layout(flex::column()).clip(0).pad(1);
@@ -374,37 +375,29 @@ impl Widget<TuiContext> for &mut AnimationPage {
                     row.child()
                         .item(flex::item().width(18))
                         .insert(Text::new(label).color(colors::TEXT));
-                    let mut track = row
-                        .child()
-                        .item(flex::item().width(Sizing::grow()).height(1))
-                        .layout(())
-                        .clip(0);
+                    let mut track = row.child().item(flex::item().width(Sizing::grow()).height(1)).clip(0);
                     track.insert(Block::new().background(colors::SURFACE_HIGH));
                     let track_id = track.id();
-                    let mut range = track
-                        .child()
-                        .place(
-                            track_id,
-                            absolute::place()
-                                .target_anchor(Anchor::Center)
-                                .child_anchor(Anchor::Center)
-                                .width(absolute::Sizing::percent(0.65))
-                                .height(absolute::Sizing::full()),
-                        )
-                        .layout(());
+                    let mut range = track.place(
+                        track_id,
+                        absolute::place()
+                            .target_anchor(Anchor::Center)
+                            .child_anchor(Anchor::Center)
+                            .width(absolute::Sizing::percent(0.65))
+                            .height(absolute::Sizing::full()),
+                    );
                     let marker = absolute::place()
                         .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
                         .child_anchor(Anchor::Center)
                         .width(3)
                         .height(1);
                     let range_id = range.id();
-                    range.child().place(range_id, marker).insert(
+                    range.place(range_id, marker).insert(
                         Text::new("│")
                             .color(colors::TEXT)
                             .options(TextOptions::new().horizontal_align(HorizontalAlign::Center)),
                     );
                     range
-                        .child()
                         .place(range_id, marker)
                         .motion(Motion::new(animation).x().restart(restart))
                         .insert(Block::new().background(if restart { colors::ACCENT_DARK } else { colors::ACCENT }));
@@ -515,29 +508,28 @@ impl Widget<TuiContext> for &mut Modal {
         ];
         let (_, accent) = palettes[self.accent];
         let mut modal = root
-            .child_in(Scope::ROOT, backdrop_key)
-            .parent(blit::Id::ROOT)
-            .z_index(1)
-            .place(
+            .place_in(
+                Scope::ROOT,
+                backdrop_key,
                 blit::Id::ROOT,
                 absolute::place()
                     .width(absolute::Sizing::full())
                     .height(absolute::Sizing::full()),
             )
-            .layout(());
+            .parent(blit::Id::ROOT)
+            .z_index(1);
         modal.insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
-        let mut panel = modal.child();
-        panel.interact(interact::press());
-        let parent = panel.parent_id();
-        let mut panel = panel
+        let modal_id = modal.id();
+        let mut panel = modal
             .place(
-                parent,
+                modal_id,
                 absolute::place()
                     .target_anchor(Anchor::Center)
                     .child_anchor(Anchor::Center),
             )
             .layout(flex::column().gap(1))
             .pad(1);
+        panel.interact(interact::press());
         panel.insert(
             Block::new()
                 .background(colors::SURFACE)
@@ -587,12 +579,22 @@ impl Widget<TuiContext> for &mut Modal {
     }
 }
 
-#[derive(Default)]
 struct LayoutPage {
     canvas: CanvasConfig,
     resize: ResizeState,
     scroll: ScrollState,
     split: SplitState,
+}
+
+impl Default for LayoutPage {
+    fn default() -> Self {
+        Self {
+            canvas: CanvasConfig::default(),
+            resize: ResizeState::new().size(Size::new(64, 16)),
+            scroll: ScrollState::default(),
+            split: SplitState::new().extent(40),
+        }
+    }
 }
 
 impl Widget<TuiContext> for &mut LayoutPage {
@@ -605,11 +607,8 @@ impl Widget<TuiContext> for &mut LayoutPage {
             scroll: layout_scroll,
             split: split_state,
         } = self;
-        let screen = ui.screen();
-        let screen_size = screen.size();
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut sidebar = ui.layout(flex::column()).pad(1);
@@ -733,9 +732,6 @@ impl Widget<TuiContext> for &mut LayoutPage {
                         .pad(1);
                     viewport.insert(Block::new().background(colors::TRACK));
                     Resize::new(resize)
-                        .initial(Size::new(64, 16))
-                        .minimum(Size::new(18, 9))
-                        .maximum(screen_size)
                         .begin(viewport.child())
                         .content(|ui| ui.build(Canvas { config: *canvas }))
                         .grip(draw_grip);
@@ -745,8 +741,10 @@ impl Widget<TuiContext> for &mut LayoutPage {
 }
 
 struct TextPage {
-    input: String,
     input_state: TextInputState,
+    area_state: TextInputState,
+    sample: String,
+    sample_spans: Vec<Span>,
     resize: ResizeState,
     attributes: TextAttributes,
     wrap: TextWrap,
@@ -759,17 +757,46 @@ struct TextPage {
 
 impl Default for TextPage {
     fn default() -> Self {
+        let mut sample = String::new();
+        let mut sample_spans = Vec::new();
+        for (value, style) in [
+            ("The TUI renderer lays out ", SpanStyle::new()),
+            (
+                "rich text",
+                SpanStyle::new().color(colors::ACCENT).attributes(TextAttributes::BOLD),
+            ),
+            (
+                " as one paragraph. Style boundaries do not change wrapping, alignment, or measurement. Toggle the controls to combine attributes across every span while ",
+                SpanStyle::new(),
+            ),
+            (
+                "individual spans",
+                SpanStyle::new()
+                    .color(colors::SECTION)
+                    .attributes(TextAttributes::UNDERLINE),
+            ),
+            (
+                " retain their own emphasis and the words continue flowing through the same layout.",
+                SpanStyle::new(),
+            ),
+        ] {
+            let start = sample.len();
+            sample.push_str(value);
+            sample_spans.push(Span::new(start..sample.len()).style(style));
+        }
         Self {
-            input: String::new(),
             input_state: TextInputState::default(),
-            resize: ResizeState::default(),
+            area_state: TextInputState::default(),
+            sample,
+            sample_spans,
+            resize: ResizeState::new().size(Size::new(64, 16)),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -779,8 +806,10 @@ impl Widget<TuiContext> for &mut TextPage {
 
     fn build(self, ui: Ui<'_>) {
         let TextPage {
-            input,
             input_state,
+            area_state,
+            sample,
+            sample_spans,
             resize: text_resize,
             attributes: text_attributes,
             wrap: text_wrap,
@@ -790,11 +819,8 @@ impl Widget<TuiContext> for &mut TextPage {
             max_lines: text_max_lines,
             split: split_state,
         } = self;
-        let screen = ui.screen();
-        let screen_size = screen.size();
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut controls = ui.layout(flex::column().gap(1)).pad(1);
@@ -802,12 +828,9 @@ impl Widget<TuiContext> for &mut TextPage {
                 controls.child().build(|ui: Ui<'_>| {
                     let mut group = ui.layout(flex::column());
                     group.child().insert(Text::new("attributes").color(colors::TEXT_MUTED));
-                    let mut toggles = group.child().layout(
-                        wrap::horizontal()
-                            .item_gap(1)
-                            .run_gap(1)
-                            .align(Align::Center),
-                    );
+                    let mut toggles = group
+                        .child()
+                        .layout(wrap::horizontal().item_gap(1).run_gap(1).align(Align::Center));
                     for (label, attribute) in [
                         (" Bold ", TextAttributes::BOLD),
                         (" Dim ", TextAttributes::DIM),
@@ -821,10 +844,7 @@ impl Widget<TuiContext> for &mut TextPage {
                     .into_iter()
                     {
                         let selected = text_attributes.contains(attribute);
-                        if toggles
-                            .child()
-                            .build(Button::new(label, selected))
-                        {
+                        if toggles.child().build(Button::new(label, selected)) {
                             text_attributes.set(attribute, !selected);
                         }
                     }
@@ -846,10 +866,7 @@ impl Widget<TuiContext> for &mut TextPage {
                         ui,
                         "overflow",
                         text_overflow,
-                        &[
-                            (" Clip ", TextOverflow::Clip),
-                            (" Ellipsis ", TextOverflow::Ellipsis),
-                        ],
+                        &[(" Clip ", TextOverflow::Clip), (" Ellipsis ", TextOverflow::Ellipsis)],
                     );
                 });
                 controls.child().build(|ui: Ui<'_>| {
@@ -889,31 +906,36 @@ impl Widget<TuiContext> for &mut TextPage {
             .second(|ui| {
                 let mut preview = ui.layout(flex::column().gap(1)).pad(1);
                 {
-                    let mut input_preview = preview
-                        .child()
-                        .item(flex::item().width(Sizing::grow()).height(3));
-                    input_preview.insert(panel(colors::SURFACE, " input "));
+                    let mut input_preview = preview.child().item(flex::item().width(Sizing::grow()).height(3));
+                    input_preview.insert(panel(colors::TRACK, " input "));
                     input_preview.build(
-                        TextInput::new(input_state, input)
+                        TextInput::new(input_state)
                             .placeholder("type here")
                             .padding(Sides::all(1))
                             .color(colors::TEXT)
                             .placeholder_color(colors::TEXT_DIM)
-                            .background(colors::TRACK)
                             .selection_background(colors::SELECTED)
                             .cursor_background(colors::ACCENT_DARK),
                     );
                 }
                 {
-                    let mut resizable = preview
-                        .child()
-                        .item(flex::item().grow())
-                        .layout(()).pad(1);
+                    let mut area_preview = preview.child().item(flex::item().width(Sizing::grow()).height(6));
+                    area_preview.insert(panel(colors::TRACK, " text area "));
+                    area_preview.build(
+                        TextInput::new(area_state)
+                            .multiline(true)
+                            .placeholder("type a few lines")
+                            .padding(Sides::all(1))
+                            .color(colors::TEXT)
+                            .placeholder_color(colors::TEXT_DIM)
+                            .selection_background(colors::SELECTED)
+                            .cursor_background(colors::ACCENT_DARK),
+                    );
+                }
+                {
+                    let mut resizable = preview.child().item(flex::item().grow()).layout(()).pad(1);
                     resizable.insert(panel(colors::SURFACE, " text "));
-                    let mut viewport = resizable
-                        .child()
-                        .layout(flex::column())
-                        .clip(0);
+                    let mut viewport = resizable.child().layout(flex::column()).clip(0);
                     viewport.insert(Block::new().background(colors::TRACK));
                     let mut options = TextOptions::new()
                         .wrap(*text_wrap)
@@ -924,34 +946,16 @@ impl Widget<TuiContext> for &mut TextPage {
                         options = options.max_lines(max_lines);
                     }
                     Resize::new(text_resize)
-                        .initial(Size::new(64, 16))
-                        .minimum(Size::new(12, 6))
-                        .maximum(screen_size)
                         .begin(viewport.child())
                         .content(|ui| {
                             let mut paragraph = ui.layout(flex::column()).clip(0).pad(1);
                             paragraph.insert(
-                                Block::new().background(colors::CANVAS).border(
-                                    Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded),
-                                ),
+                                Block::new()
+                                    .background(colors::CANVAS)
+                                    .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded)),
                             );
-                            let sample = [
-                                Span::new("The TUI renderer lays out "),
-                                Span::new("rich text")
-                                    .color(colors::ACCENT)
-                                    .attributes(TextAttributes::BOLD),
-                                Span::new(
-                                    " as one paragraph. Style boundaries do not change wrapping, alignment, or measurement. Toggle the controls to combine attributes across every span while ",
-                                ),
-                                Span::new("individual spans")
-                                    .color(colors::SECTION)
-                                    .attributes(TextAttributes::UNDERLINE),
-                                Span::new(
-                                    " retain their own emphasis and the words continue flowing through the same layout.",
-                                ),
-                            ];
                             paragraph.child().item(flex::item().grow()).insert(
-                                Text::rich(&sample)
+                                RichText::new(sample, sample_spans)
                                     .color(colors::TEXT)
                                     .attributes(*text_attributes)
                                     .options(options),
@@ -978,7 +982,7 @@ impl Default for BlocksPage {
             sides: BorderSides::ALL,
             shadow: true,
             background: true,
-            split: SplitState::default(),
+            split: SplitState::new().extent(40),
         }
     }
 }
@@ -996,7 +1000,6 @@ impl Widget<TuiContext> for &mut BlocksPage {
         } = self;
         let mut body = ui.layout(flex::row());
         Split::new(split_state)
-            .initial_extent(40)
             .begin(body.child().item(flex::item().grow()))
             .first(|ui| {
                 let mut controls = ui.layout(flex::column().gap(1)).pad(1);
@@ -1066,23 +1069,23 @@ impl Widget<TuiContext> for &mut BlocksPage {
 }
 
 struct WidgetsPage {
-    sparkline: Rc<RefCell<Vec<u64>>>,
-    bars: Rc<RefCell<Vec<Bar>>>,
+    sparkline: Vec<u64>,
+    bars: Vec<(&'static str, u64)>,
 }
 
 impl Default for WidgetsPage {
     fn default() -> Self {
         Self {
-            sparkline: Rc::new(RefCell::new(vec![0; 80])),
-            bars: Rc::new(RefCell::new(vec![
-                Bar::new(32, "Mon".into()),
-                Bar::new(67, "Tue".into()),
-                Bar::new(45, "Wed".into()),
-                Bar::new(86, "Thu".into()),
-                Bar::new(58, "Fri".into()),
-                Bar::new(93, "Sat".into()),
-                Bar::new(74, "Sun".into()),
-            ])),
+            sparkline: vec![0; 80],
+            bars: vec![
+                ("Mon", 32),
+                ("Tue", 67),
+                ("Wed", 45),
+                ("Thu", 86),
+                ("Fri", 58),
+                ("Sat", 93),
+                ("Sun", 74),
+            ],
         }
     }
 }
@@ -1093,7 +1096,7 @@ impl Widget<TuiContext> for &mut WidgetsPage {
     fn build(self, mut ui: Ui<'_>) {
         let phase = ui.animate_loop(Tween::new(3.0, Easing::LINEAR));
         let ratio = (phase * std::f32::consts::TAU).sin() * 0.25 + 0.5;
-        for (x, value) in self.sparkline.borrow_mut().iter_mut().enumerate() {
+        for (x, value) in self.sparkline.iter_mut().enumerate() {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;
         }
 
@@ -1106,13 +1109,13 @@ impl Widget<TuiContext> for &mut WidgetsPage {
                 .label_color(colors::SURFACE),
         );
         body.child().item(flex::item().height(5)).insert(
-            Sparkline::new(self.sparkline.clone())
+            Sparkline::new(&self.sparkline)
                 .maximum(100)
                 .color(colors::ACCENT)
                 .background(colors::CANVAS),
         );
         body.child().item(flex::item().grow()).insert(
-            BarChart::new(self.bars.clone())
+            BarChart::new(self.bars.iter().copied())
                 .maximum(100)
                 .bar_width(5)
                 .gap(2)
@@ -1414,21 +1417,21 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     );
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
-        item.child().parent(canvas).z_index(1).build(|ui: Ui<'_>| {
-            let parent = ui.parent_id();
-            let mut badge = ui
-                .place(
-                    parent,
-                    absolute::place()
-                        .target_anchor(anchor)
-                        .child_anchor(Anchor::Center)
-                        .width(unit.width * 2)
-                        .height(unit.height),
-                )
-                .layout(flex::row().align(Align::Center).justify(Justify::Center));
-            badge.insert(Block::new().background(colors::ACCENT_DARK));
-            badge.child().insert(Text::new("A").color(colors::TEXT));
-        });
+        let item_id = item.id();
+        let mut badge = item
+            .place(
+                item_id,
+                absolute::place()
+                    .target_anchor(anchor)
+                    .child_anchor(Anchor::Center)
+                    .width(unit.width * 2)
+                    .height(unit.height),
+            )
+            .parent(canvas)
+            .z_index(1)
+            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        badge.insert(Block::new().background(colors::ACCENT_DARK));
+        badge.child().insert(Text::new("A").color(colors::TEXT));
     }
 }
 

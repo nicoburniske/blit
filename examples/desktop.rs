@@ -11,9 +11,8 @@ use blit_gui::{
     rectangle::Rectangle,
     style::{Border, BorderRadius, GradientStop, LinearGradient},
     text::{
-        FontId, HorizontalAlign, RichText, Span, SpanStyle, Text, TextOptions, TextOverflow, TextStyle, TextWrap,
-        VerticalAlign,
-        system::{FontStack, TextConfig, TextSystem},
+        FontId, FontStyle, HorizontalAlign, RichText, Span, SpanStyle, Text, TextOptions, TextOverflow, TextStyle,
+        TextWrap, VerticalAlign,
     },
 };
 use blit_gui_widget::{
@@ -25,32 +24,30 @@ use blit_gui_widget::{
     split::{Split, SplitDivider, SplitState},
     text_input::{TextInput, TextInputState},
 };
-use blit_text::{Family, FontData, FontStyle};
+use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 
 // the canvas is named in the root scope
 
 fn main() {
-    let fonts = std::fs::read_dir(std::path::Path::new(env!("BLIT_TEST_FONT")).with_file_name(""))
-        .unwrap()
-        .filter_map(|entry| std::fs::read(entry.ok()?.path()).ok())
-        .map(|data| FontData::Shared(data.into()))
-        .collect::<Vec<_>>();
-    let text = TextSystem::new(
-        TextConfig {
-            fonts: vec![FontStack {
-                id: FontId::default(),
-                families: vec![
-                    Family::embedded(fonts),
-                    Family::named("Noto Color Emoji"),
-                    Family::named("Apple Color Emoji"),
-                ],
-            }],
-            text_cache_capacity: 1024 * 1024,
-            layout_cache_capacity: 2 * 1024 * 1024,
-        },
-        blit_text_parley::Backend::new(),
-    )
-    .unwrap();
+    let mut text = blit_text_parley::Backend::default();
+    let mut families = Vec::new();
+    for entry in std::fs::read_dir(std::path::Path::new(env!("BLIT_TEST_FONT")).with_file_name("")).unwrap() {
+        let Ok(data) = std::fs::read(entry.unwrap().path()) else {
+            continue;
+        };
+        for (id, _) in text
+            .fonts
+            .collection
+            .register_fonts(Blob::new(std::sync::Arc::new(data)), None)
+        {
+            if let Some(name) = text.fonts.collection.family_name(id) {
+                families.push(FontFamilyName::Named(name.to_owned().into()));
+            }
+        }
+    }
+    families.push(FontFamilyName::named("Noto Color Emoji"));
+    families.push(FontFamilyName::named("Apple Color Emoji"));
+    let text = text.font(FontId::default(), families);
     #[cfg(not(feature = "gpu"))]
     let graphics = cpu::Backend::new(text, cpu::Config::default());
     #[cfg(feature = "gpu")]
@@ -208,7 +205,6 @@ impl Application for App {
             let radius = BorderRadius::all(2.0);
             let text_style = TextStyle::new().size(14.0);
             let mut overlay = root
-                .child()
                 .place(
                     blit::Id::ROOT,
                     absolute::place()
@@ -345,7 +341,7 @@ impl Default for AnimationPage {
             spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
             right: false,
             scroll: ScrollState::default(),
-            split: SplitState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
         }
     }
 }
@@ -424,33 +420,29 @@ impl Widget<DesktopContext> for &mut AnimationPage {
                         .layout(flex::column().gap(sz::XXS));
                     row.child()
                         .insert(Text::new(label).style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-                    let mut lane = row.child().item(flex::item().grow()).layout(()).clip(0.0);
+                    let mut lane = row.child().item(flex::item().grow()).clip(0.0);
                     lane.insert(panel(colors::CANVAS));
                     let lane_id = lane.id();
-                    let mut track = lane
-                        .child()
-                        .place(
-                            lane_id,
-                            absolute::place()
-                                .target_anchor(Anchor::Center)
-                                .child_anchor(Anchor::Center)
-                                .width(absolute::Sizing::percent(0.65))
-                                .height(absolute::Sizing::full()),
-                        )
-                        .layout(());
+                    let mut track = lane.place(
+                        lane_id,
+                        absolute::place()
+                            .target_anchor(Anchor::Center)
+                            .child_anchor(Anchor::Center)
+                            .width(absolute::Sizing::percent(0.65))
+                            .height(absolute::Sizing::full()),
+                    );
                     let marker = absolute::place()
                         .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
                         .child_anchor(Anchor::Center)
                         .width(20.0)
                         .height(20.0);
                     let track_id = track.id();
-                    track.child().place(track_id, marker).insert(
+                    track.place(track_id, marker).insert(
                         Rectangle::new()
                             .border(Border::solid(sz::BORDER, colors::CANVAS_BORDER))
                             .radius(BorderRadius::all(sz::XXS)),
                     );
                     track
-                        .child()
                         .place(track_id, marker)
                         .motion(Motion::new(animation).x().restart(restart))
                         .insert(
@@ -571,13 +563,13 @@ impl Default for TextPage {
         Self {
             text,
             spans,
-            resize: ResizeState::default(),
+            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
         }
     }
 }
@@ -597,7 +589,6 @@ impl Widget<DesktopContext> for &mut TextPage {
             max_lines,
             split: split_state,
         } = self;
-        let screen = ui.screen().size();
         let mut body = ui.layout(flex::row());
         split(split_state)
             .begin(body.child().item(flex::item().grow()))
@@ -682,9 +673,6 @@ impl Widget<DesktopContext> for &mut TextPage {
                             .radius(BorderRadius::all(sz::XS)),
                     );
                     Resize::new(resize)
-                        .initial(Size::new(560.0, 360.0))
-                        .minimum(Size::new(260.0, 160.0))
-                        .maximum(screen)
                         .grip_size(Size::uniform(sz::MD))
                         .begin(viewport.child())
                         .content(|ui| {
@@ -713,8 +701,8 @@ impl Widget<DesktopContext> for &mut TextPage {
 
 #[derive(Default)]
 struct InputPage {
-    value: String,
     state: TextInputState,
+    area: TextInputState,
 }
 
 impl Widget<DesktopContext> for &mut InputPage {
@@ -725,51 +713,62 @@ impl Widget<DesktopContext> for &mut InputPage {
         body.insert(panel(colors::SURFACE));
         body.child()
             .insert(Text::new("input").style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-        body.child().build(|ui: Ui<'_>| {
-            let mut field = ui.constrain(Constraints::tight(Size::new(420.0, 40.0)));
-            let focused = field.interact(interact::focus());
-            let hovered = field.interact(interact::press()).hovered;
-            let border = if focused {
-                Border::solid(sz::BORDER, colors::ACCENT_DARK)
-            } else if hovered {
-                Border::solid(sz::BORDER, colors::CANVAS_BORDER)
-            } else {
-                Border::solid(sz::BORDER, colors::BORDER)
-            };
-            field.insert(
-                Rectangle::new()
-                    .background(LinearGradient::new(&colors::INPUT).angle(90.0))
-                    .border(border)
-                    .radius(BorderRadius::all(6.0)),
-            );
-            field.build(
-                TextInput::new(&mut self.state, &mut self.value)
-                    .style(TextStyle {
-                        size: sz::MD,
-                        color: colors::TEXT,
-                        ..TextStyle::default()
-                    })
-                    .padding(Sides::xy(sz::SM, 10.0))
-                    .placeholder("Type here")
-                    .placeholder_color(colors::TEXT_MUTED)
-                    .selection_background(colors::ACCENT_DARK)
-                    .cursor_background(colors::ACCENT),
-            )
-        });
-        body.child().insert(Text::new("esc to unfocus").style(TextStyle {
-            size: sz::SM,
-            color: colors::TEXT_DIM,
-            ..TextStyle::default()
-        }));
+        for (state, multiline, height, placeholder) in [
+            (&mut self.state, false, 40.0, "Type here"),
+            (&mut self.area, true, 160.0, "Type a few lines"),
+        ] {
+            body.child().build(|ui: Ui<'_>| {
+                let mut field = ui.constrain(Constraints::tight(Size::new(420.0, height)));
+                let focused = field.interact(interact::focus());
+                let hovered = field.interact(interact::press()).hovered;
+                let border = if focused {
+                    Border::solid(sz::BORDER, colors::ACCENT_DARK)
+                } else if hovered {
+                    Border::solid(sz::BORDER, colors::CANVAS_BORDER)
+                } else {
+                    Border::solid(sz::BORDER, colors::BORDER)
+                };
+                field.insert(
+                    Rectangle::new()
+                        .background(LinearGradient::new(&colors::INPUT).angle(90.0))
+                        .border(border)
+                        .radius(BorderRadius::all(6.0)),
+                );
+                field.build(
+                    TextInput::new(state)
+                        .multiline(multiline)
+                        .style(TextStyle {
+                            size: sz::MD,
+                            color: colors::TEXT,
+                            ..TextStyle::default()
+                        })
+                        .padding(Sides::xy(sz::SM, 10.0))
+                        .placeholder(placeholder)
+                        .placeholder_color(colors::TEXT_MUTED)
+                        .selection_background(colors::ACCENT_DARK)
+                        .cursor_background(colors::ACCENT),
+                )
+            });
+        }
     }
 }
 
-#[derive(Default)]
 struct LayoutPage {
     canvas: CanvasConfig,
     resize: ResizeState,
     scroll: ScrollState,
     split: SplitState,
+}
+
+impl Default for LayoutPage {
+    fn default() -> Self {
+        Self {
+            canvas: CanvasConfig::default(),
+            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
+            scroll: ScrollState::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
+        }
+    }
 }
 
 impl Widget<DesktopContext> for &mut LayoutPage {
@@ -782,7 +781,6 @@ impl Widget<DesktopContext> for &mut LayoutPage {
             scroll: controls_scroll,
             split: split_state,
         } = self;
-        let screen = ui.screen().size();
         let unit = Size::uniform(sz::SM);
         let mut body = ui.layout(flex::row());
         split(split_state)
@@ -912,11 +910,7 @@ impl Widget<DesktopContext> for &mut LayoutPage {
                             .background(colors::TRACK)
                             .radius(BorderRadius::all(sz::XS)),
                     );
-                    let initial =
-                        (screen - sz::CANVAS_INITIAL_OFFSET).max(sz::CANVAS_INITIAL_MIN) * sz::CANVAS_INITIAL_SCALE;
                     Resize::new(resize)
-                        .initial(initial)
-                        .minimum(sz::CANVAS_MIN)
                         .grip_size(Size::uniform(sz::MD))
                         .begin(viewport.child())
                         .content(|ui| ui.build(Canvas { config: *canvas, unit }))
@@ -926,10 +920,18 @@ impl Widget<DesktopContext> for &mut LayoutPage {
     }
 }
 
-#[derive(Default)]
 struct ScrollPage {
     demo: ScrollDemo<f32>,
     split: SplitState,
+}
+
+impl Default for ScrollPage {
+    fn default() -> Self {
+        Self {
+            demo: ScrollDemo::default(),
+            split: SplitState::new().extent(sz::SIDEBAR),
+        }
+    }
 }
 
 impl Widget<DesktopContext> for &mut ScrollPage {
@@ -1084,7 +1086,7 @@ impl Widget<DesktopContext> for &mut ScrollPage {
 }
 
 fn split(state: &mut SplitState) -> Split<'_, f32> {
-    Split::new(state).initial_extent(sz::SIDEBAR).divider_extent(sz::LG)
+    Split::new(state).divider_extent(sz::LG)
 }
 
 fn split_divider(ui: Ui<'_>, divider: SplitDivider) {
@@ -1316,30 +1318,30 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     }));
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
-        item.child().parent(canvas).z_index(1).build(|ui: Ui<'_>| {
-            let parent = ui.parent_id();
-            let mut badge = ui
-                .place(
-                    parent,
-                    absolute::place()
-                        .target_anchor(anchor)
-                        .child_anchor(Anchor::Center)
-                        .width(sz::BADGE_WIDTH * config.zoom)
-                        .height(sz::LG * config.zoom),
-                )
-                .layout(flex::row().align(Align::Center).justify(Justify::Center));
-            badge.insert(
-                Rectangle::new()
-                    .background(colors::BACKGROUND)
-                    .border(Border::solid(sz::BORDER, Color::WHITE))
-                    .radius(BorderRadius::all(sz::XXS)),
-            );
-            badge.child().insert(Text::new("ABS").style(TextStyle {
-                size: (sz::XS * config.zoom).max(sz::XS),
-                color: Color::WHITE,
-                ..TextStyle::default()
-            }));
-        });
+        let item_id = item.id();
+        let mut badge = item
+            .place(
+                item_id,
+                absolute::place()
+                    .target_anchor(anchor)
+                    .child_anchor(Anchor::Center)
+                    .width(sz::BADGE_WIDTH * config.zoom)
+                    .height(sz::LG * config.zoom),
+            )
+            .parent(canvas)
+            .z_index(1)
+            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        badge.insert(
+            Rectangle::new()
+                .background(colors::BACKGROUND)
+                .border(Border::solid(sz::BORDER, Color::WHITE))
+                .radius(BorderRadius::all(sz::XXS)),
+        );
+        badge.child().insert(Text::new("ABS").style(TextStyle {
+            size: (sz::XS * config.zoom).max(sz::XS),
+            color: Color::WHITE,
+            ..TextStyle::default()
+        }));
     }
 }
 
@@ -1378,7 +1380,6 @@ fn panel(background: Color) -> Rectangle<'static> {
 }
 
 mod sz {
-    use blit::Size;
 
     pub const BORDER: f32 = 1.0;
     pub const BORDER_STRONG: f32 = 2.0;
@@ -1396,11 +1397,6 @@ mod sz {
     pub const SIDEBAR: f32 = 360.0;
     pub const SCROLL_ITEM_WIDTH: f32 = 110.0;
     pub const BADGE_WIDTH: f32 = 36.0;
-
-    pub const CANVAS_INITIAL_SCALE: f32 = 0.8;
-    pub const CANVAS_INITIAL_OFFSET: Size<f32> = Size::new(430.0, 150.0);
-    pub const CANVAS_INITIAL_MIN: Size<f32> = Size::new(280.0, 220.0);
-    pub const CANVAS_MIN: Size<f32> = Size::new(240.0, 180.0);
 }
 
 mod graphics;

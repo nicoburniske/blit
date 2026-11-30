@@ -20,6 +20,8 @@ pub mod text_input;
 pub trait Context: blit::Context {
     /// movement in frame coordinates before a touch becomes a drag
     const SLOP: Self::Scalar;
+    /// movement in frame coordinates before a mouse press becomes a drag
+    const MOUSE_SLOP: Self::Scalar;
 }
 
 #[cfg(test)]
@@ -39,6 +41,7 @@ mod test {
 
     impl crate::Context for TestContext {
         const SLOP: f32 = 6.0;
+        const MOUSE_SLOP: f32 = 2.0;
     }
 
     /// builds and lays out one 200 by 200 frame

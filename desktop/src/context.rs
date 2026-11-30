@@ -4,7 +4,7 @@ use blit::{LogicalRect, Paint};
 use blit_gui::{
     image::{ImageData, ImageHandle},
     style::BorderRadius,
-    text::system::TextSystem,
+    text::TextSystem,
 };
 use blit_profile::FrameProfiler;
 use winit::window::Window;
@@ -64,6 +64,7 @@ impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
 
 impl<G: GraphicsBackend> blit_widget::Context for DesktopContext<G> {
     const SLOP: f32 = 6.0;
+    const MOUSE_SLOP: f32 = 2.0;
 }
 
 impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
@@ -73,7 +74,7 @@ impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
 }
 
 impl<G: GraphicsBackend> blit_gui::Context for DesktopContext<G> {
-    fn text(&mut self) -> &mut TextSystem {
+    fn text(&mut self) -> &mut dyn TextSystem {
         self.graphics.text()
     }
 }

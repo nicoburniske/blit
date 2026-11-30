@@ -1,4 +1,4 @@
-use blit::{Constraints, Context, LayoutCx, Point, Rect, Size};
+use blit::{Axis, Context, LayoutCx, Rect, Scalar};
 
 /// places children in exact supplied local rectangles
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,16 +11,31 @@ pub fn new() -> Layout {
 impl<C: Context> blit::Layout<C> for Layout {
     type Item = Rect<C::Scalar>;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
-        let mut natural = Size::ZERO;
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> C::Scalar {
+        let mut natural = C::Scalar::ZERO;
         for child in cx.children() {
             let rect = *cx.item(child);
-            let size = rect.size().max(Size::ZERO);
-            let size = cx.layout_child(child, Constraints::tight(size));
-            let position = Point::new(rect.x, rect.y);
-            cx.set_child_position(child, position);
-            natural = natural.max(Size::new(position.x + size.width, position.y + size.height));
+            let origin = match axis {
+                Axis::Horizontal => rect.x,
+                Axis::Vertical => rect.y,
+            };
+            let extent = cx
+                .fixed_extent(child, axis)
+                .unwrap_or_else(|| axis.extent(rect.size()).max(C::Scalar::ZERO));
+            natural = natural.max(origin + extent);
         }
-        bounds.constrain(natural)
+        natural
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, _extent: C::Scalar) {
+        for child in cx.children() {
+            let rect = *cx.item(child);
+            let origin = match axis {
+                Axis::Horizontal => rect.x,
+                Axis::Vertical => rect.y,
+            };
+            cx.set_extent(child, axis.extent(rect.size()).max(C::Scalar::ZERO));
+            cx.set_offset(child, origin);
+        }
     }
 }

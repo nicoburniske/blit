@@ -28,7 +28,6 @@ impl Dock {
         }
         let parent = ui.parent_id();
         let mut toolbar = ui
-            .z_index(1)
             .place(
                 parent,
                 absolute::place()
@@ -36,6 +35,7 @@ impl Dock {
                     .child_anchor(Anchor::Bottom)
                     .y(-sz::LG),
             )
+            .z_index(1)
             .layout(flex::row().gap(sz::SM).align(Align::Center))
             .motion(Motion::new(Tween::new(0.220, Easing::EASE_IN_OUT)).size())
             .pad(sz::XS);
@@ -43,7 +43,7 @@ impl Dock {
         toolbar.insert(
             blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 88))
                 .radius(BorderRadius::all(16.0))
-                .offset(0.0, 3.0)
+                .offset(blit::LogicalPoint::new(0.0, 3.0))
                 .blur(12.0),
         );
         toolbar.insert(

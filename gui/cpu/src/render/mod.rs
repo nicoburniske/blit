@@ -61,13 +61,19 @@ impl<P: Pixel> DrawContext<'_, P> {
         T: 'static,
         F: Fn(&T, &mut RenderContext<'_, P>) + 'static,
     {
-        let mut call = ErasedCommand::ready(&mut self.commands.prepared, (value, draw));
-        call.render = Some(|_, offset, prepared, cx| {
-            // safety: this entry stores the value and callback together
-            let (value, draw) = unsafe { prepared.get::<(T, F)>(offset) };
-            draw(value, cx);
-        });
-        self.commands.push(call, self.bounds, self.clip);
+        let call = ErasedCommand {
+            renderer: NonNull::dangling(),
+            value: self.commands.prepared.push((value, draw)),
+            opaque: 0,
+            prepare: None,
+            render: Some(|_, offset, prepared, cx| {
+                // safety: this entry stores the value and callback together
+                let (value, draw) = unsafe { prepared.get::<(T, F)>(offset) };
+                draw(value, cx);
+            }),
+            reads: None,
+        };
+        self.commands.push_custom(call, self.bounds, self.clip);
     }
 }
 
@@ -114,27 +120,6 @@ pub(crate) struct ErasedCommand<P> {
 }
 
 impl<P> ErasedCommand<P> {
-    /// stores an already prepared value when no preparation callback is needed
-    pub fn ready<T: 'static>(prepared: &mut FrameStore, value: T) -> Self {
-        Self {
-            renderer: NonNull::dangling(),
-            value: prepared.push(value),
-            opaque: 0,
-            prepare: None,
-            render: None,
-            reads: None,
-        }
-    }
-
-    pub fn is_pending(&self) -> bool {
-        self.prepare.is_some()
-    }
-
-    pub unsafe fn get<'a, T: 'static>(&self, prepared: &'a FrameStore) -> &'a T {
-        // safety: the caller selects the output type of this command
-        unsafe { prepared.get::<T>(self.value) }
-    }
-
     #[inline(always)]
     pub fn prepare(&mut self, prepared: &mut FrameStore, cx: &mut RenderContext<'_, P>) {
         if let Some(prepare) = self.prepare {

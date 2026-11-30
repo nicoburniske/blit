@@ -9,7 +9,7 @@ mod list;
 use core::time::Duration;
 
 use blit::{
-    Animation, AnimationOptions, Axis, Constraints, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Size, Ui,
+    Animation, AnimationOptions, Axis, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Ui,
     internal::animator::Animator, state::Local,
 };
 
@@ -140,71 +140,69 @@ enum ScrollItem {
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
     type Item = ScrollItem;
 
-    fn layout(&self, ui: &mut LayoutCx<'_, C, Self::Item>, constraints: Constraints<T>) -> Size<T> {
-        let mut content = None;
-        let mut track = None;
-        let mut thumb = None;
-        for child in ui.children() {
-            match *ui.item(child) {
-                ScrollItem::Content => content = Some(child),
-                ScrollItem::Track => track = Some(child),
-                ScrollItem::Thumb => thumb = Some(child),
+    fn fit(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        let (Some(content), bars) = scroll_parts(ui) else {
+            return T::ZERO;
+        };
+        let mut extent = ui.fit(content, axis);
+        if axis != self.axis
+            && !self.scrollbar.floating
+            && let Some((track, _)) = bars
+        {
+            extent = extent.endpoint(ui.fit(track, axis));
+        }
+        extent
+    }
+
+    fn distribute(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let (Some(content), bars) = scroll_parts(ui) else {
+            return;
+        };
+        if axis == self.axis {
+            let content_extent = ui.set_extent(content, ui.fit(content, axis));
+            let maximum = (content_extent - extent).max(T::ZERO);
+            let offset = self.offset.clamp(T::ZERO, maximum);
+            if extent != self.viewport_extent || offset != self.offset || bars.is_some() != (maximum > T::ZERO) {
+                ui.request_frame();
+            }
+            ui.set_offset(content, -offset);
+            if let Some((track, thumb)) = bars {
+                let progress = ThumbProgress {
+                    position: if maximum > T::ZERO {
+                        offset.to_f32() / maximum.to_f32()
+                    } else {
+                        0.0
+                    },
+                    visible_fraction: if content_extent > T::ZERO {
+                        extent.to_f32() / content_extent.to_f32()
+                    } else {
+                        1.0
+                    },
+                };
+                self.scrollbar.distribute_main(ui, extent, progress, track, thumb);
+            }
+        } else {
+            let thickness = bars.map_or(T::ZERO, |(track, _)| ui.fit(track, axis).min(extent));
+            let gutter = if self.scrollbar.floating { T::ZERO } else { thickness };
+            ui.set_extent(content, (extent - gutter).max(T::ZERO));
+            ui.set_offset(content, T::ZERO);
+            if let Some((track, thumb)) = bars {
+                self.scrollbar.distribute_cross(ui, extent, thickness, track, thumb);
             }
         }
-        let Some(content) = content else {
-            return constraints.min;
-        };
-        // the scrollbar is absent unless the content overflowed last frame
-        let bars = track.zip(thumb);
-        // the track's own size sets the scrollbar thickness
-        let cross = self.axis.other();
-        let thickness = bars.map_or(T::ZERO, |(track, _)| {
-            cross
-                .extent(ui.layout_child(track, Constraints::loose(constraints.max)))
-                .min(cross.extent(constraints.max))
-        });
-        let mut gutter_size = Size::ZERO;
-        if !self.scrollbar.floating {
-            cross.set_extent(&mut gutter_size, thickness);
-        }
-        let viewport_constraints = constraints.shrink(gutter_size);
-        let mut content_constraints = viewport_constraints;
-        self.axis.set_extent(&mut content_constraints.min, T::ZERO);
-        self.axis.set_extent(&mut content_constraints.max, T::UNBOUNDED);
-        let content_size = ui.layout_child(content, content_constraints);
-        let viewport_size = viewport_constraints.constrain(content_size) + gutter_size;
-        let content_extent = self.axis.extent(content_size);
-        let viewport_extent = self.axis.extent(viewport_size);
-        let maximum = (content_extent - viewport_extent).max(T::ZERO);
-        let offset = self.offset.clamp(T::ZERO, maximum);
-        if viewport_extent != self.viewport_extent || offset != self.offset || bars.is_some() != (maximum > T::ZERO) {
-            ui.request_frame();
-        }
-        ui.set_child_position(
-            content,
-            match self.axis {
-                Axis::Horizontal => Point::new(-offset, T::ZERO),
-                Axis::Vertical => Point::new(T::ZERO, -offset),
-            },
-        );
-        if let Some((track, thumb)) = bars {
-            let progress = ThumbProgress {
-                position: if maximum > T::ZERO {
-                    offset.to_f32() / maximum.to_f32()
-                } else {
-                    0.0
-                },
-                visible_fraction: if content_extent > T::ZERO {
-                    viewport_extent.to_f32() / content_extent.to_f32()
-                } else {
-                    1.0
-                },
-            };
-            self.scrollbar
-                .layout(ui, self.axis, viewport_size, progress, thickness, track, thumb);
-        }
-        viewport_size
     }
+}
+
+fn scroll_parts<C: Context>(ui: &LayoutCx<'_, C, ScrollItem>) -> (Option<NodeId>, Option<(NodeId, NodeId)>) {
+    let (mut content, mut track, mut thumb) = (None, None, None);
+    for child in ui.children() {
+        match *ui.item(child) {
+            ScrollItem::Content => content = Some(child),
+            ScrollItem::Track => track = Some(child),
+            ScrollItem::Thumb => thumb = Some(child),
+        }
+    }
+    (content, track.zip(thumb))
 }
 
 #[derive(Clone, Copy)]
@@ -214,45 +212,36 @@ struct Scrollbar<T> {
 }
 
 impl<T: Scalar> Scrollbar<T> {
-    fn layout<C: Context<Scalar = T>, I: 'static>(
+    fn distribute_main<C: Context<Scalar = T>, I: 'static>(
         &self,
         ui: &mut LayoutCx<'_, C, I>,
-        axis: Axis,
-        size: Size<T>,
+        extent: T,
         progress: ThumbProgress,
+        track: NodeId,
+        thumb: NodeId,
+    ) {
+        ui.set_extent(track, extent);
+        ui.set_offset(track, T::ZERO);
+        let thumb_extent = T::from_f32(extent.to_f32() * progress.visible_fraction)
+            .max(self.minimum.max(T::ZERO))
+            .min(extent);
+        let thumb_extent = ui.set_extent(thumb, thumb_extent);
+        let thumb_offset = T::from_f32(progress.position * (extent - thumb_extent).max(T::ZERO).to_f32());
+        ui.set_offset(thumb, thumb_offset);
+    }
+
+    fn distribute_cross<C: Context<Scalar = T>, I: 'static>(
+        &self,
+        ui: &mut LayoutCx<'_, C, I>,
+        extent: T,
         thickness: T,
         track: NodeId,
         thumb: NodeId,
     ) {
-        let viewport_extent = axis.extent(size);
-        let track_size = match axis {
-            Axis::Horizontal => Size::new(viewport_extent, thickness),
-            Axis::Vertical => Size::new(thickness, viewport_extent),
-        };
-        ui.layout_child(track, Constraints::tight(track_size));
-        ui.set_child_position(
-            track,
-            match axis {
-                Axis::Horizontal => Point::new(T::ZERO, size.height - thickness),
-                Axis::Vertical => Point::new(size.width - thickness, T::ZERO),
-            },
-        );
-        let thumb_extent = T::from_f32(viewport_extent.to_f32() * progress.visible_fraction)
-            .max(self.minimum.max(T::ZERO))
-            .min(viewport_extent);
-        let thumb_offset = T::from_f32(progress.position * (viewport_extent - thumb_extent).to_f32());
-        let thumb_size = match axis {
-            Axis::Horizontal => Size::new(thumb_extent, thickness),
-            Axis::Vertical => Size::new(thickness, thumb_extent),
-        };
-        ui.layout_child(thumb, Constraints::tight(thumb_size));
-        ui.set_child_position(
-            thumb,
-            match axis {
-                Axis::Horizontal => Point::new(thumb_offset, size.height - thickness),
-                Axis::Vertical => Point::new(size.width - thickness, thumb_offset),
-            },
-        );
+        let thickness = ui.set_extent(track, thickness);
+        ui.set_offset(track, extent - thickness);
+        ui.set_extent(thumb, thickness);
+        ui.set_offset(thumb, extent - thickness);
     }
 }
 
@@ -379,7 +368,7 @@ fn scrollbar_input<C: Context, S: Local>(
 
 /// wheel scrolling and touch panning over the content
 fn content_input<C: Context, S: Local>(ui: &mut Ui<'_, C, S>, axis: Axis) -> interact::scroll::Response {
-    let scroll = ui.interact(interact::scroll());
+    let scroll = ui.interact(interact::scroll().axis(axis));
     let pan = ui.interact(interact::drag().axis(axis).touch_only(true));
     if !pan.active && !pan.deactivated {
         return scroll;
@@ -414,13 +403,10 @@ fn content_motion<C: Context, S: Local>(
         return 0.0;
     }
     let moving = motion.active || motion.deactivated || motion.delta != Point::ZERO;
-    let mut delta = match axis {
+    let delta = match axis {
         Axis::Horizontal => motion.delta.x,
         Axis::Vertical => motion.delta.y,
     };
-    if axis == Axis::Horizontal && delta == 0.0 {
-        delta = motion.delta.y;
-    }
     let mut direct_delta = delta * scroll_speed;
     if motion.continuous {
         if motion.activated || motion.deactivated && !motion.released {
@@ -544,7 +530,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{FrameInfo, Kernel, Spring, input::Input};
+    use blit::{Constraints, FrameInfo, Kernel, Size, Spring, input::Input};
 
     use super::*;
     use crate::test::TestContext;

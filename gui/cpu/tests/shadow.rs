@@ -6,7 +6,6 @@ use blit_gui::{
     rectangle::Rectangle,
     shadow::Shadow,
     style::BorderRadius,
-    text::system::{TextConfig, TextSystem},
 };
 
 #[test]
@@ -45,7 +44,15 @@ fn shadows_match_reference_pixels_and_incremental_damage() {
             ] {
                 let mut renderer = Renderer::new(
                     VecBuffer::<Xrgb8888>::new(128, 96),
-                    TextSystem::new(TextConfig::default(), blit_text_parley::Backend::without_system_fonts()).unwrap(),
+                    Box::new(blit_text_parley::Backend::new(blit_text_parley::parley::FontContext {
+                        collection: blit_text_parley::parley::fontique::Collection::new(
+                            blit_text_parley::parley::fontique::CollectionOptions {
+                                shared: false,
+                                system_fonts: false,
+                            },
+                        ),
+                        source_cache: Default::default(),
+                    })),
                     RendererConfig::default(),
                 )
                 .register(shadow::Renderer::new(capacity))
@@ -84,7 +91,7 @@ fn shadows_match_reference_pixels_and_incremental_damage() {
                             bottom_right: 2.0,
                             bottom_left: 5.0,
                         })
-                        .offset(2.5, -1.5)
+                        .offset(blit::LogicalPoint::new(2.5, -1.5))
                         .blur(if index % 3 == 0 { 0.0 } else { 3.25 })
                         .spread(if index == 6 { -20.0 } else { index as f32 - 2.0 })
                         .inset(index % 2 != 0);

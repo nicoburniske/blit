@@ -1,4 +1,4 @@
-use blit::{Corners, Paint, PhysicalRect};
+use blit::{Corners, FrameStore, FrameStoreMut, HasFrameStore, Paint, PhysicalRect};
 use blit_profile::{FrameProfiler, StageId};
 
 use crate::{RendererConfig, TuiRenderer, image::Image, text::FrameText};
@@ -7,6 +7,7 @@ use crate::{RendererConfig, TuiRenderer, image::Image, text::FrameText};
 pub struct TuiContext {
     pub profiler: FrameProfiler,
     pub renderer: TuiRenderer,
+    pub store: FrameStore,
     pub should_quit: bool,
     pub(crate) stages: Stages,
 }
@@ -38,8 +39,19 @@ impl blit::Context for TuiContext {
     }
 }
 
+impl HasFrameStore for TuiContext {
+    fn store(&self) -> &FrameStore {
+        &self.store
+    }
+
+    fn store_mut(&mut self) -> FrameStoreMut<'_> {
+        self.store.as_mut()
+    }
+}
+
 impl blit_widget::Context for TuiContext {
     const SLOP: i32 = 1;
+    const MOUSE_SLOP: i32 = 1;
 }
 
 impl AsMut<TuiContext> for TuiContext {
@@ -60,6 +72,7 @@ impl TuiContext {
         Self {
             profiler,
             renderer,
+            store: FrameStore::default(),
             should_quit: false,
             stages,
         }

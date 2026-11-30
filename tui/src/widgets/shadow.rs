@@ -1,4 +1,4 @@
-use blit::{PhysicalRect, Ui, Widget, state};
+use blit::{PhysicalPoint, PhysicalRect, Ui, Widget, state};
 
 use crate::{
     Context,
@@ -10,16 +10,7 @@ blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Shadow {
         new(color: Color),
-        offset_x: i32 = 1,
-        offset_y: i32 = 1,
-    }
-}
-
-impl Shadow {
-    pub fn offset(mut self, x: i32, y: i32) -> Self {
-        self.offset_x = x;
-        self.offset_y = y;
-        self
+        offset: PhysicalPoint = PhysicalPoint::new(1, 1),
     }
 }
 
@@ -32,8 +23,8 @@ where
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         ui.paint(move |cx, area| {
             let shifted = PhysicalRect {
-                x: area.x + self.offset_x,
-                y: area.y + self.offset_y,
+                x: area.x + self.offset.x,
+                y: area.y + self.offset.y,
                 ..area
             };
             let left = area.x as isize;

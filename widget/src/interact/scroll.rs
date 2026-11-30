@@ -104,8 +104,7 @@ mod tests {
         let mut next = |input| step(&mut kernel, input, build);
         let scroll = |phase, delta_y| Input::Scroll {
             position: Point::new(10.0, 10.0),
-            delta_x: 0.0,
-            delta_y,
+            delta: Point::new(0.0, delta_y),
             continuous: true,
             phase,
             modifiers: Modifiers::NONE,
@@ -141,8 +140,7 @@ mod tests {
         let mut next = |input| step(&mut kernel, input, build);
         let scroll = |x, phase| Input::Scroll {
             position: Point::new(x, 10.0),
-            delta_x: 0.0,
-            delta_y: 5.0,
+            delta: Point::new(0.0, 5.0),
             continuous: true,
             phase,
             modifiers: Modifiers::NONE,
@@ -177,8 +175,7 @@ mod tests {
             let mut next = |input| step(&mut kernel, input, build);
             let scroll = |phase| Input::Scroll {
                 position: Point::new(10.0, 10.0),
-                delta_x: 0.0,
-                delta_y: 5.0,
+                delta: Point::new(0.0, 5.0),
                 continuous: true,
                 phase,
                 modifiers: Modifiers::NONE,
@@ -251,8 +248,7 @@ mod tests {
                     } else {
                         Point::new(10.0, 10.0)
                     },
-                    delta_x: delta.x,
-                    delta_y: delta.y,
+                    delta,
                     continuous: true,
                     phase,
                     modifiers: Modifiers::NONE,
@@ -264,8 +260,7 @@ mod tests {
             for global in [false, true] {
                 scroll(Input::Scroll {
                     position: Point::new(10.0, 10.0),
-                    delta_x: if horizontal { 0.5 } else { 0.0 },
-                    delta_y: if horizontal { 0.0 } else { 0.5 },
+                    delta: Point::new(if horizontal { 0.5 } else { 0.0 }, if horizontal { 0.0 } else { 0.5 }),
                     continuous: true,
                     phase: ScrollPhase::Started,
                     modifiers: Modifiers::NONE,
@@ -275,8 +270,7 @@ mod tests {
                 } else {
                     Input::Scroll {
                         position: Point::new(300.0, 300.0),
-                        delta_x: 0.0,
-                        delta_y: 0.0,
+                        delta: Point::ZERO,
                         continuous: true,
                         phase: ScrollPhase::Cancelled,
                         modifiers: Modifiers::NONE,
@@ -303,8 +297,7 @@ mod tests {
         let mut wheel = |phase, continuous, delta_x, delta_y| {
             let input = Input::Scroll {
                 position: Point::new(10.0, 10.0),
-                delta_x,
-                delta_y,
+                delta: Point::new(delta_x, delta_y),
                 continuous,
                 phase,
                 modifiers: Modifiers::NONE,

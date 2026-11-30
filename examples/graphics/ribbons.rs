@@ -91,7 +91,6 @@ impl View {
         if self.blur {
             let stage_id = stage.id();
             let mut panel = stage
-                .child()
                 .place(
                     stage_id,
                     absolute::place()

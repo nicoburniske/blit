@@ -1,19 +1,19 @@
 use alloc::vec::Vec;
-use core::{ops::Range, ptr::NonNull};
+use core::ops::Range;
 
 use blit::{FrameStore, PhysicalRect, ScratchBuffer};
 use blit_gui::display_list::DisplayList;
 
 use super::clip::{ClipId, ClipStack};
 use crate::{
-    DamageTracker, Pixel, RenderContext, StoredImage,
+    DamageTracker, Pixel, StoredImage,
     damage::region::Region,
     raster::{
-        fill::{Gradients, PreparedFill},
+        fill::Gradients,
         image_patch, mesh, rectangle,
-        rounded::RoundedLine,
+        rounded::{CornerCache, RoundedLine},
     },
-    render::{ErasedCommand, RenderTarget},
+    render::ErasedCommand,
     text::{PreparedText, TextRenderer},
 };
 
@@ -28,7 +28,7 @@ pub struct RasterCommands<P> {
     /// entries pushed during that dispatch record it as their source
     pub source: u32,
     pub metadata: Vec<Metadata>,
-    pub entries: Vec<ErasedCommand<P>>,
+    pub custom: Vec<ErasedCommand<P>>,
     pub prepared: FrameStore,
     pub scratch: ScratchBuffer,
     pub range: Range<CommandId>,
@@ -46,7 +46,7 @@ impl<P> Default for RasterCommands<P> {
             damage_bounds: PhysicalRect::default(),
             source: 0,
             metadata: Vec::new(),
-            entries: Vec::new(),
+            custom: Vec::new(),
             prepared: FrameStore::default(),
             scratch: ScratchBuffer::default(),
             range: 0..0,
@@ -68,74 +68,68 @@ impl<P: Pixel> RasterCommands<P> {
         &mut self,
         id: CommandId,
         list: &DisplayList,
-        clips: &ClipStack,
-        images: &mut blit_util::arena::Arena<StoredImage>,
+        _clips: &ClipStack,
+        corners: &mut CornerCache,
+        _images: &mut blit_util::arena::Arena<StoredImage>,
         text: &mut TextRenderer,
-    ) -> &Payload {
+    ) -> Payload<'_> {
         let command = &mut self.metadata[id as usize];
-        let input = &mut self.entries[id as usize];
-        if input.render.is_some() {
-            return &Payload::Custom;
+        if command.kind == Kind::Custom {
+            return Payload::Custom;
         }
-        if !input.is_pending() {
-            // safety: entries without a draw callback prepare Payload values
-            return unsafe { input.get(&self.prepared) };
-        }
-        input.prepare(
-            &mut self.prepared,
-            &mut RenderContext {
-                scale: self.scale,
-                area: list.commands()[command.source as usize].area,
-                bounds: command.bounds,
-                clips,
-                clip: command.clip,
-                screen: self.screen,
-                damage_bounds: self.damage_bounds,
-                list,
-                text,
-                gradients: &mut self.gradients,
-                images,
-                source: None,
-                scratch: &self.scratch,
-                target: RenderTarget::Prepare,
-            },
-        );
-        // safety: entries without a draw callback prepare Payload values
-        if let Payload::Text(_, bounds) = unsafe { input.get(&self.prepared) } {
-            command.bounds = bounds.intersection(command.bounds).unwrap_or_default();
-        }
-        let Payload::Rectangle(first) = self.get(id) else {
+        if !command.pending {
             return self.get(id);
+        }
+        let area = list.commands()[command.source as usize].area;
+        let value = match command.kind {
+            Kind::Rectangle => {
+                // safety: rectangle commands store an offset to FrameRectangle in list
+                let input = unsafe { list.store().get::<blit_gui::rectangle::FrameRectangle>(command.value) };
+                rectangle::Prepared::new(area, &input.view(list), self.scale, &mut self.gradients, corners)
+                    .map_or(u32::MAX, |value| self.prepared.push(value))
+            }
+            Kind::Image => {
+                // safety: image commands store (offset, ImagePatch) in self.prepared
+                let (offset, patch) =
+                    *unsafe { self.prepared.get::<(u32, blit_gui::image::ImagePatch)>(command.value) };
+                // safety: recording stores this offset as image data
+                let image = unsafe { list.store().get::<blit_gui::image::Image>(offset) };
+                image_patch::Prepared::new(image, patch, self.scale).map_or(u32::MAX, |value| self.prepared.push(value))
+            }
+            Kind::Text => {
+                // safety: text commands store an offset to FrameText in list
+                let input = unsafe { list.store().get::<blit_gui::text::FrameText>(command.value) };
+                let (prepared, bounds) = text.prepare(area, input, list, self.scale);
+                command.bounds = bounds.intersection(command.bounds).unwrap_or_default();
+                self.prepared.push(prepared)
+            }
+            _ => command.value,
         };
-        let first = *first;
-        let next = id + 1;
-        if matches!(first.background, PreparedFill::Solid(color) if color.alpha == 255)
-            && first.radii.is_zero()
-            && first.border_width == 0
-            && self.clip(id) == 0
-            && next < self.range.end
-            && self.clip(next) == 0
-            && self.bounds(id) == self.bounds(next)
-            && let Payload::Rectangle(second) = self.prepare(next, list, clips, images, text)
-            && let Some(pair) = first.fuse(second)
-        {
-            self.entries[id as usize] = ErasedCommand::ready(&mut self.prepared, Payload::SolidPair(pair));
-            self.entries[next as usize] = ErasedCommand::ready(&mut self.prepared, Payload::Empty);
-            self.metadata[next as usize].coverage = Coverage::None;
+        command.pending = false;
+        if value == u32::MAX {
+            command.kind = Kind::Empty;
+        } else {
+            command.value = value;
         }
         self.get(id)
     }
 
     #[inline(always)]
-    pub fn get(&self, id: CommandId) -> &Payload {
-        let input = &self.entries[id as usize];
-        if input.render.is_some() {
-            &Payload::Custom
-        } else if input.is_pending() {
-            &Payload::Pending
+    pub fn get(&self, id: CommandId) -> Payload<'_> {
+        let metadata = &self.metadata[id as usize];
+        if metadata.pending {
+            Payload::Pending
         } else {
-            // safety: entries without a draw callback prepare Payload values
-            unsafe { input.get(&self.prepared) }
+            match metadata.kind {
+                Kind::Empty => Payload::Empty,
+                Kind::Clear => Payload::Clear,
+                // safety: each kind stores its concrete prepared type in self.prepared
+                Kind::Rectangle => Payload::Rectangle(unsafe { self.prepared.get(metadata.value) }),
+                Kind::Image => Payload::Image(unsafe { self.prepared.get(metadata.value) }),
+                Kind::Text => Payload::Text(unsafe { self.prepared.get(metadata.value) }),
+                Kind::Mesh => Payload::Mesh(metadata.value),
+                Kind::Custom => Payload::Custom,
+            }
         }
     }
 
@@ -163,7 +157,10 @@ impl<P: Pixel> RasterCommands<P> {
             Coverage::Full => Some(metadata.bounds),
             Coverage::Rect => {
                 // safety: rectangular coverage stores the offset of its recorded PhysicalRect
-                let bounds = unsafe { list.store().get::<PhysicalRect>(self.entries[id as usize].opaque) };
+                let bounds = unsafe {
+                    list.store()
+                        .get::<PhysicalRect>(self.custom[metadata.value as usize].opaque)
+                };
                 bounds.intersection(metadata.bounds)
             }
             _ => None,
@@ -178,6 +175,7 @@ impl<P: Pixel> RasterCommands<P> {
         limit: i32,
         list: &DisplayList,
         clips: &ClipStack,
+        corners: &mut CornerCache,
         images: &mut blit_util::arena::Arena<StoredImage>,
         text: &mut TextRenderer,
     ) -> (Range<i32>, i32) {
@@ -198,9 +196,9 @@ impl<P: Pixel> RasterCommands<P> {
         }
         let area = metadata.bounds;
         let bounds = self.horizontal_bounds(id);
-        let (span, until) = match self.prepare(id, list, clips, images, text) {
+        let (span, until) = match self.prepare(id, list, clips, corners, images, text) {
             Payload::Rectangle(rectangle) => (
-                rectangle.opaque_span(line),
+                rectangle.opaque_span(line, corners),
                 RoundedLine::zone_until(rectangle.geometry, rectangle.radii, line),
             ),
             Payload::Image(image) => {
@@ -295,7 +293,7 @@ impl<P: Pixel> RasterCommands<P> {
             let Payload::Mesh(index) = self.get(id) else {
                 continue;
             };
-            let index = *index as usize;
+            let index = index as usize;
             let clip = self.metadata[id as usize].clip;
             let mesh = &mut self.meshes[index];
             // safety: mesh recording stores an offset to blit_gui::mesh::FrameMesh in this list
@@ -331,7 +329,7 @@ impl<P: Pixel> RasterCommands<P> {
     pub fn clear(&mut self) {
         self.scratch.prepare();
         self.metadata.clear();
-        self.entries.clear();
+        self.custom.clear();
         self.prepared.clear();
         self.range = 0..0;
         self.gradients.entries.clear();
@@ -343,45 +341,42 @@ impl<P: Pixel> RasterCommands<P> {
         self.mesh_count = 0;
     }
 
-    pub fn record(
+    #[inline(always)]
+    pub fn push_builtin(
         &mut self,
         bounds: PhysicalRect,
         clip: ClipId,
+        kind: Kind,
         value: u32,
-        prepare: fn(NonNull<()>, u32, &mut FrameStore, &mut RenderContext<'_, P>) -> u32,
+        pending: bool,
     ) -> &mut Metadata {
-        let input = ErasedCommand {
-            renderer: NonNull::dangling(),
-            value,
-            opaque: 0,
-            render: None,
-            reads: None,
-            prepare: Some(prepare),
-        };
-        self.push(input, bounds, clip)
-    }
-
-    #[inline(always)]
-    pub fn push(&mut self, input: ErasedCommand<P>, bounds: PhysicalRect, clip: ClipId) -> &mut Metadata {
-        self.entries.push(input);
         self.metadata.push(Metadata {
             bounds,
             clip,
+            value,
             source: self.source,
             coverage: Coverage::None,
+            kind,
+            pending,
         });
         self.metadata.last_mut().unwrap()
     }
+
+    #[inline(always)]
+    pub fn push_custom(&mut self, input: ErasedCommand<P>, bounds: PhysicalRect, clip: ClipId) -> &mut Metadata {
+        let index = u32::try_from(self.custom.len()).expect("too many custom commands in one frame");
+        self.custom.push(input);
+        self.push_builtin(bounds, clip, Kind::Custom, index, false)
+    }
 }
 
-pub enum Payload {
+pub enum Payload<'a> {
     Pending,
     Empty,
     Clear,
-    Rectangle(rectangle::Prepared),
-    SolidPair(rectangle::SolidPair),
-    Image(image_patch::Prepared),
-    Text(PreparedText, PhysicalRect),
+    Rectangle(&'a rectangle::Prepared),
+    Image(&'a image_patch::Prepared),
+    Text(&'a PreparedText),
     Mesh(u32),
     Custom,
 }
@@ -389,9 +384,23 @@ pub enum Payload {
 pub struct Metadata {
     pub bounds: PhysicalRect,
     pub clip: ClipId,
+    pub value: u32,
     /// display list command that produced this entry
     pub source: u32,
     pub coverage: Coverage,
+    pub kind: Kind,
+    pub pending: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Empty,
+    Clear,
+    Rectangle,
+    Image,
+    Text,
+    Mesh,
+    Custom,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -77,8 +77,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                     height: shape.height,
                     blur: math::ceilf(shadow.blur.max(0.0) * scale_factor).min(P::MAX_BLUR_RADIUS as f32) as i32,
                     radii: Radii::new(shadow.radius, scale_factor, shape.width, shape.height),
-                    offset_x: math::roundf(shadow.offset_x * scale_factor) as i32,
-                    offset_y: math::roundf(shadow.offset_y * scale_factor) as i32,
+                    offset_x: math::roundf(shadow.offset.x * scale_factor) as i32,
+                    offset_y: math::roundf(shadow.offset.y * scale_factor) as i32,
                     spread: math::roundf(shadow.spread * scale_factor) as i32,
                     inset: true,
                 },
@@ -86,8 +86,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
             )
         } else {
             let area = LogicalRect {
-                x: cx.area.x + shadow.offset_x - shadow.spread,
-                y: cx.area.y + shadow.offset_y - shadow.spread,
+                x: cx.area.x + shadow.offset.x - shadow.spread,
+                y: cx.area.y + shadow.offset.y - shadow.spread,
                 width: cx.area.width + shadow.spread * 2.0,
                 height: cx.area.height + shadow.spread * 2.0,
             };
@@ -125,9 +125,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                 },
             )
         };
-        let (image, nine_slice) = if let Some((cached, _)) = self.entries.get(&key) {
-            (cached.image.clone(), cached.nine_slice)
-        } else {
+        let (cached, _) = self.entries.try_get_or_insert(key, |key| {
             let width = bounds.width as usize;
             let height = bounds.height as usize;
             let mut alpha = if key.inset {
@@ -147,12 +145,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                     height: key.height.checked_sub(spread)?,
                 };
                 if hole_area.width > 0 && hole_area.height > 0 {
-                    let hole_radii = Radii {
-                        top_left: key.radii.top_left.saturating_sub(key.spread).max(0),
-                        top_right: key.radii.top_right.saturating_sub(key.spread).max(0),
-                        bottom_right: key.radii.bottom_right.saturating_sub(key.spread).max(0),
-                        bottom_left: key.radii.bottom_left.saturating_sub(key.spread).max(0),
-                    };
+                    let hole_radii = key.radii.inset(key.spread);
                     mask_rounded(&mut alpha, padded_width, hole_area, hole_radii);
                 } else {
                     alpha.fill(0);
@@ -249,14 +242,16 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                 image_height as u32,
             );
             let image = cx.create_image(data);
-            let cached = CachedShadow {
-                image,
-                bytes,
-                nine_slice,
-            };
-            let (cached, _) = self.entries.get_or_insert(key, |key| (key, cached));
-            (cached.image.clone(), cached.nine_slice)
-        };
+            Some((
+                key,
+                CachedShadow {
+                    image,
+                    bytes,
+                    nine_slice,
+                },
+            ))
+        })?;
+        let (image, nine_slice) = (cached.image.clone(), cached.nine_slice);
         Some(Prepared {
             image,
             bounds,

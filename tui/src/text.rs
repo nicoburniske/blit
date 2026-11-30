@@ -1,9 +1,9 @@
 use std::{
     fmt,
-    ops::{BitOr, BitOrAssign},
+    ops::{BitOr, BitOrAssign, Range},
 };
 
-use blit::{Paint, Widget, state};
+use blit::{Paint, PhysicalPoint, Widget, state};
 
 use crate::{Context, color::Color};
 
@@ -18,15 +18,8 @@ blit::builder! {
         new(#[into] text: TextSource<'a>),
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
         options: TextOptions = TextOptions::new(),
-        #[into]
-        spans: Option<&'a [Span<'a>]> = None,
-    }
-}
-
-impl<'a> Text<'a> {
-    pub fn rich(spans: &'a [Span<'a>]) -> Self {
-        Self::new("").spans(spans)
     }
 }
 
@@ -37,21 +30,48 @@ where
     type Response = ();
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
-        let run = if let Some(spans) = self.spans {
-            ui.context_mut().as_mut().renderer.rich_text(spans)
-        } else {
-            match self.text {
-                TextSource::Borrowed(text) => ui.context_mut().as_mut().renderer.text_run(text),
-                TextSource::Formatted(arguments) => {
-                    let text = ui.scratch().fmt(arguments);
-                    ui.context_mut().as_mut().renderer.text_run(&text)
-                }
+        let run = match self.text {
+            TextSource::Borrowed(text) => ui.context_mut().as_mut().renderer.text_run(text),
+            TextSource::Formatted(arguments) => {
+                let text = ui.scratch().fmt(arguments);
+                ui.context_mut().as_mut().renderer.text_run(&text)
             }
         };
         ui.insert(
             FrameText::new(run)
                 .color(self.color)
                 .attributes(self.attributes)
+                .offset(self.offset)
+                .options(self.options),
+        );
+    }
+}
+
+blit::builder! {
+    /// text partitioned by ordered, contiguous spans
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct RichText<'a> {
+        new(text: &'a str, spans: &'a [Span]),
+        color: Color = Color::Reset,
+        attributes: TextAttributes = TextAttributes::NONE,
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
+        options: TextOptions = TextOptions::new(),
+    }
+}
+
+impl<C> Widget<C, state::Insert> for RichText<'_>
+where
+    C: Context + Paint<FrameText>,
+{
+    type Response = ();
+
+    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+        let run = ui.context_mut().as_mut().renderer.rich_text(self.text, self.spans);
+        ui.insert(
+            FrameText::new(run)
+                .color(self.color)
+                .attributes(self.attributes)
+                .offset(self.offset)
                 .options(self.options),
         );
     }
@@ -68,7 +88,7 @@ blit::builder! {
         new(text: TextRun),
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
-        offset_x: i32 = 0,
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
         options: TextOptions = TextOptions::new(),
     }
 }
@@ -81,17 +101,11 @@ where
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
         let text = self.text;
-        let wrap = self.options.wrap;
-        let max_lines = self.options.max_lines;
+        let options = self.options;
         ui.measure(move |cx, constraints| {
-            let measured = cx.as_mut().renderer.measure_text(&TextLayoutRequest {
-                text,
-                wrap,
-                max_width: (wrap != TextWrap::None && constraints.max.width != i32::MAX)
-                    .then_some(constraints.max.width),
-                max_lines,
-            });
-            constraints.constrain(measured)
+            let max_width =
+                (options.wrap != TextWrap::None && constraints.max.width != i32::MAX).then_some(constraints.max.width);
+            constraints.constrain(cx.as_mut().renderer.measure(text, max_width, options))
         });
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }
@@ -100,11 +114,7 @@ where
 impl FrameText {
     /// placement used for text queries
     pub fn request(&self) -> TextRequest {
-        TextRequest {
-            text: self.text,
-            offset_x: self.offset_x,
-            options: self.options,
-        }
+        TextRequest::new(self.text).offset(self.offset).options(self.options)
     }
 }
 
@@ -149,21 +159,14 @@ impl<'a> From<fmt::Arguments<'a>> for TextSource<'a> {
     }
 }
 
-/// placed text for queries such as cursor and hit testing
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TextRequest {
-    pub text: TextRun,
-    pub offset_x: i32,
-    pub options: TextOptions,
-}
-
-/// unplaced text for measuring
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TextLayoutRequest {
-    pub text: TextRun,
-    pub wrap: TextWrap,
-    pub max_width: Option<i32>,
-    pub max_lines: Option<u16>,
+blit::builder! {
+    /// placed text for text queries such as cursor and hit testing
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct TextRequest {
+        new(text: TextRun),
+        offset: PhysicalPoint = PhysicalPoint::new(0, 0),
+        options: TextOptions = TextOptions::new(),
+    }
 }
 
 //
@@ -171,15 +174,25 @@ pub struct TextLayoutRequest {
 //
 
 blit::builder! {
+    /// style overrides for a rich text span
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct Span<'a> {
-        new(text: &'a str),
+    pub struct SpanStyle {
+        new(),
         #[into]
         color: Option<Color> = None,
         #[into]
         background: Option<Color> = None,
         attributes: TextAttributes = TextAttributes::NONE,
         remove_attributes: TextAttributes = TextAttributes::NONE,
+    }
+}
+
+blit::builder! {
+    /// a styled byte range within a rich text string
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct Span {
+        new(range: Range<usize>),
+        style: SpanStyle = SpanStyle::new(),
     }
 }
 

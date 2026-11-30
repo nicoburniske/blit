@@ -1,5 +1,3 @@
-use std::{cell::RefCell, rc::Rc};
-
 use blit::{Size, Ui, Widget, state};
 
 use crate::{
@@ -9,8 +7,9 @@ use crate::{
 };
 
 blit::builder! {
-    pub struct Sparkline {
-        new(data: Rc<RefCell<Vec<u64>>>),
+    #[derive(Clone, Copy, Debug)]
+    pub struct Sparkline<'a> {
+        new(data: &'a [u64]),
         #[into]
         maximum: Option<u64> = None,
         color: Color = Color::Reset,
@@ -19,31 +18,35 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Sparkline
+impl<C> Widget<C, state::Insert> for Sparkline<'_>
 where
     C: Context,
 {
     type Response = ();
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
-        let len = self.data.borrow().len() as i32;
+        let len = self.data.len() as i32;
+        let data = ui.store_mut().slice_from(self.data);
+        let maximum = self.maximum;
+        let color = self.color;
+        let background = self.background;
         ui.measure(move |_, constraints| constraints.constrain(Size::new(len, 1)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            let data = self.data.borrow();
-            let mut cells = cx.context_mut().as_mut().renderer.cells(area);
+            let context = cx.context_mut().as_mut();
+            let data = context.store.view(data);
+            let mut cells = context.renderer.cells(area);
             let width = cells.columns();
             let rows = cells.rows();
-            let style = if let Some(background) = self.background {
-                CellStyle::new().foreground(self.color).background(background)
+            let style = if let Some(background) = background {
+                CellStyle::new().foreground(color).background(background)
             } else {
-                CellStyle::new().foreground(self.color)
+                CellStyle::new().foreground(color)
             };
-            if let Some(background) = self.background {
+            if let Some(background) = background {
                 cells.clear(Cell::new(' ').style(CellStyle::new().background(background)));
             }
-            let maximum = self
-                .maximum
+            let maximum = maximum
                 .unwrap_or_else(|| data.iter().copied().max().unwrap_or(0))
                 .max(1);
             for (x, value) in data.iter().copied().take(width).enumerate() {

@@ -1,13 +1,17 @@
 use blit::{
-    Constraints, LayoutCx, Point, Scalar, Scope, Size, Ui,
+    Axis, LayoutCx, Scalar, Scope, Size, Ui,
     state::{NoLayout, Open},
 };
 
 use crate::{Context, interact};
 
-#[derive(Debug, Default)]
-pub struct ResizeState<T> {
-    size: Option<Size<T>>,
+blit::builder! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ResizeState<T> {
+        new(),
+        #[into]
+        size: Option<Size<T>> = None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,9 +33,6 @@ pub struct ResizeGrip {
 blit::builder! {
     pub struct Resize<'a, T: Scalar> {
         new(state: &'a mut ResizeState<T>),
-        initial: Size<T> = Size::ZERO,
-        minimum: Size<T> = Size::ZERO,
-        maximum: Size<T> = Size::uniform(T::UNBOUNDED),
         grip_size: Size<T> = Size::uniform(T::from_f32(1.0)),
     }
 }
@@ -61,22 +62,12 @@ impl<T: Scalar> Resize<'_, T> {
         let (corner, corner_delta) = grip_input(3, ResizeEdge::Corner);
         let delta = Size::new(right_delta.x + corner_delta.x, bottom_delta.y + corner_delta.y);
         if delta != Size::ZERO {
-            let size = state
-                .size
-                .or_else(|| previous.map(|area| area.size()))
-                .unwrap_or(self.initial);
-            state.size = Some(size + delta);
-        }
-        let size = Constraints {
-            min: self.minimum,
-            max: self.maximum.max(self.minimum),
-        }
-        .constrain(state.size.unwrap_or(self.initial));
-        if let Some(stored) = &mut state.size {
-            *stored = size;
+            let base = previous.map(|area| area.size()).or(state.size).unwrap_or(Size::ZERO);
+            let next = base + delta;
+            state.size = Some(Size::new(next.width.max(T::ZERO), next.height.max(T::ZERO)));
         }
         let shell = ui.layout(Layout {
-            size,
+            size: state.size,
             grip_size: self.grip_size,
         });
         ResizeContent(ResizeGrips {
@@ -130,38 +121,34 @@ enum Item {
 
 #[derive(Clone, Copy)]
 struct Layout<T> {
-    size: Size<T>,
+    size: Option<Size<T>>,
     grip_size: Size<T>,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
-        let size = bounds.constrain(self.size);
-        let grip = Size::new(
-            self.grip_size.width.max(T::ZERO).min(size.width),
-            self.grip_size.height.max(T::ZERO).min(size.height),
-        );
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        if let Some(size) = self.size {
+            return axis.extent(size).max(T::ZERO);
+        }
+        cx.children()
+            .find(|&child| matches!(*cx.item(child), Item::Content))
+            .map_or(T::ZERO, |child| cx.fit(child, axis))
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let grip = axis.extent(self.grip_size).max(T::ZERO).min(extent);
         for child in cx.children() {
-            let (position, child_size, z_index) = match *cx.item(child) {
-                Item::Content => (Point::ZERO, size, 0),
-                Item::Right => (
-                    Point::new(size.width - grip.width, T::ZERO),
-                    Size::new(grip.width, size.height),
-                    1,
-                ),
-                Item::Bottom => (
-                    Point::new(T::ZERO, size.height - grip.height),
-                    Size::new(size.width, grip.height),
-                    1,
-                ),
-                Item::Corner => (Point::new(size.width - grip.width, size.height - grip.height), grip, 2),
+            let (assigned, offset, z_index) = match (*cx.item(child), axis) {
+                (Item::Content, _) => (extent, T::ZERO, 0),
+                (Item::Right, Axis::Horizontal) | (Item::Bottom, Axis::Vertical) => (grip, extent - grip, 1),
+                (Item::Right, Axis::Vertical) | (Item::Bottom, Axis::Horizontal) => (extent, T::ZERO, 1),
+                (Item::Corner, _) => (grip, extent - grip, 2),
             };
-            cx.layout_child(child, Constraints::tight(child_size));
-            cx.set_child_position(child, position);
+            cx.set_extent(child, assigned);
+            cx.set_offset(child, offset);
             cx.set_child_z_index(child, z_index);
         }
-        size
     }
 }

@@ -21,10 +21,7 @@ pub fn focus() -> focus::Interact {
 /// return an action and apply it during the build.
 /// use [`keyboard::Interact::require_focus`] to require this widget to have focus.
 pub fn keyboard<F: keyboard::Handler>(handler: F) -> keyboard::Interact<F> {
-    keyboard::Interact {
-        handler,
-        require_focus: false,
-    }
+    keyboard::Interact::new(handler)
 }
 
 pub fn scroll() -> scroll::Interact {

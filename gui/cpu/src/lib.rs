@@ -6,7 +6,6 @@ extern crate std;
 
 mod clear;
 mod damage;
-mod glyph;
 mod math;
 mod pixel;
 mod raster;
@@ -24,14 +23,14 @@ use blit_gui::{
     display_list::{self, Compare, DisplayList},
     image::{ImageData, ImageHandle},
     style::BorderRadius,
-    text::system::TextSystem,
+    text::TextSystem,
 };
 use blit_util::arena::Arena;
 
 use self::{
     damage::passes::{PassDamage, StageDamage},
     pixel::PixelSpan,
-    raster::image::StoredImage,
+    raster::{image::StoredImage, rounded::CornerCache},
     render::{ErasedCommand, RenderTarget, Replay},
     strategy::{
         clip::ClipStack,
@@ -57,7 +56,7 @@ pub struct Renderer<B: PixelBuffer, S: RenderStrategy<B> = Direct, D: DamageTrac
 }
 
 impl<B: PixelBuffer> Renderer<B> {
-    pub fn new(buffer: B, text: TextSystem, config: RendererConfig) -> Self {
+    pub fn new(buffer: B, text: Box<dyn TextSystem>, config: RendererConfig) -> Self {
         Self {
             context: RenderState {
                 buffer,
@@ -68,6 +67,7 @@ impl<B: PixelBuffer> Renderer<B> {
                 reads_framebuffer: false,
                 raster: RasterCommands::default(),
                 clips: ClipStack::default(),
+                corners: CornerCache::default(),
                 snapshot: Surface {
                     bounds: PhysicalRect::default(),
                     width: 0,
@@ -266,7 +266,8 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                     let bounds = context.raster.bounds(node.index);
                     let area =
                         context.list.commands()[context.raster.metadata[node.index as usize].source as usize].area;
-                    context.raster.entries[node.index as usize].render(
+                    let metadata = &context.raster.metadata[node.index as usize];
+                    context.raster.custom[metadata.value as usize].render(
                         &mut context.raster.prepared,
                         &mut RenderContext {
                             scale,
@@ -277,8 +278,8 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                             screen: context.raster.screen,
                             damage_bounds: node.bounds,
                             list: &context.list,
-                            text: &mut context.text,
                             gradients: &mut context.raster.gradients,
+                            corners: &mut context.corners,
                             images: &mut context.images,
                             source: Some(snapshot),
                             scratch: &context.raster.scratch,
@@ -314,6 +315,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
             }
         }
         context.raster.clear();
+        context.corners.finish_frame();
         // taken so a panicking tracker cannot leave a swapped in list behind
         let mut list = core::mem::take(&mut context.list);
         self.damage.finish_frame(&mut list);
@@ -434,8 +436,8 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::HasFrameStore
 }
 
 impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Context for Renderer<B, S, D> {
-    fn text(&mut self) -> &mut TextSystem {
-        &mut self.context.text.system
+    fn text(&mut self) -> &mut dyn TextSystem {
+        &mut *self.context.text.system
     }
 }
 
@@ -522,7 +524,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_mut() }.render(value, cx);
                 }),
             };
-            let metadata = cx.commands.push(call, cx.bounds, cx.clip);
+            let metadata = cx.commands.push_custom(call, cx.bounds, cx.clip);
             if opaque {
                 metadata.coverage = Coverage::Rect;
             }
@@ -554,7 +556,7 @@ impl<P: Pixel> RecordContext<'_, P> {
                     unsafe { renderer.cast::<R>().as_ref() }.reads(value, output)
                 }),
             };
-            cx.commands.push(call, cx.bounds, cx.clip);
+            cx.commands.push_custom(call, cx.bounds, cx.clip);
         });
     }
 
@@ -599,6 +601,7 @@ pub struct RenderState<B: PixelBuffer> {
     reads_framebuffer: bool,
     raster: RasterCommands<B::Pixel>,
     clips: ClipStack,
+    corners: CornerCache,
     snapshot: Surface<B::Pixel>,
     preserved: Vec<B::Pixel>,
 }

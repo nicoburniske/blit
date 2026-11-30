@@ -1,5 +1,5 @@
 use blit::{
-    Axis, Constraints, LayoutCx, Point, Scalar, Scope, Size, Ui,
+    Axis, LayoutCx, Scalar, Scope, Ui,
     state::{NoLayout, Open},
 };
 
@@ -8,7 +8,6 @@ use crate::{Context, interact};
 blit::builder! {
     pub struct Split<'a, T: Scalar> {
         new(state: &'a mut SplitState<T>),
-        initial_extent: T = T::ZERO,
         axis: Axis = Axis::Horizontal,
         divider_extent: T = T::from_f32(1.0),
         minimum_first: T = T::ZERO,
@@ -25,25 +24,12 @@ pub struct SplitDivider {
     pub active: bool,
 }
 
-#[derive(Debug, Default)]
-pub struct SplitState<T> {
-    extent: Option<T>,
-    changed: bool,
-}
-
-impl<T: Scalar> SplitState<T> {
-    pub fn extent(&self) -> Option<T> {
-        self.extent
-    }
-
-    pub fn set_extent(&mut self, extent: T) {
-        self.extent = Some(extent.max(T::ZERO));
-        self.changed = true;
-    }
-
-    pub fn reset(&mut self) {
-        self.extent = None;
-        self.changed = true;
+blit::builder! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SplitState<T> {
+        new(),
+        #[into]
+        extent: Option<T> = None,
     }
 }
 
@@ -67,21 +53,14 @@ impl<T: Scalar> Split<'_, T> {
             Axis::Horizontal => drag.delta.x,
             Axis::Vertical => drag.delta.y,
         };
-        if !state.changed
-            && let Some(measured) = measured
-        {
-            state.extent = Some(measured);
-        }
         if delta != T::ZERO {
-            let extent = state.extent.unwrap_or(self.initial_extent);
-            state.extent = Some(extent + delta);
+            let base = measured.or(state.extent).unwrap_or(T::ZERO);
+            state.extent = Some((base + delta).max(T::ZERO));
         }
-        let extent = state.extent.unwrap_or(self.initial_extent);
-        state.changed = false;
         let panes = ui.layout(Layout {
             axis,
             divider_extent: self.divider_extent,
-            extent,
+            extent: state.extent,
             minimum_first: self.minimum_first,
             minimum_second: self.minimum_second,
         });
@@ -142,7 +121,7 @@ const DIVIDER: u8 = 1;
 struct Layout<T> {
     axis: Axis,
     divider_extent: T,
-    extent: T,
+    extent: Option<T>,
     minimum_first: T,
     minimum_second: T,
 }
@@ -150,54 +129,67 @@ struct Layout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = ();
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
         let mut children = cx.children();
-        let first = children.next();
-        let divider = children.next();
-        let second = children.next();
-        let cross_axis = self.axis.other();
-        let main = self.axis.extent(bounds.max);
-        assert!(main.is_finite(), "split needs a finite main axis budget");
-        let divider_extent = self.divider_extent.max(T::ZERO).min(main);
-        let available = (main - divider_extent).max(T::ZERO);
+        let (first, _, second) = (children.next(), children.next(), children.next());
+        if axis == self.axis {
+            let divider = self.divider_extent.max(T::ZERO);
+            let minimum = self
+                .minimum_first
+                .max(T::ZERO)
+                .endpoint(divider)
+                .endpoint(self.minimum_second.max(T::ZERO));
+            let natural = first
+                .map_or(T::ZERO, |c| cx.fit(c, axis))
+                .endpoint(divider)
+                .endpoint(second.map_or(T::ZERO, |c| cx.fit(c, axis)));
+            minimum.max(natural)
+        } else {
+            [first, second]
+                .into_iter()
+                .flatten()
+                .fold(T::ZERO, |cross, child| cross.max(cx.fit(child, axis)))
+        }
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        if axis != self.axis {
+            for child in cx.children() {
+                cx.set_extent(child, extent);
+                cx.set_offset(child, T::ZERO);
+            }
+            return;
+        }
+        assert!(extent.is_finite(), "split needs a finite main axis budget");
+        let divider_extent = self.divider_extent.max(T::ZERO).min(extent);
+        let available = (extent - divider_extent).max(T::ZERO);
+        let first_extent = self.first_extent(available);
+        for (child, (size, offset)) in cx.children().zip([
+            (first_extent, T::ZERO),
+            (divider_extent, first_extent),
+            (available - first_extent, first_extent + divider_extent),
+        ]) {
+            cx.set_extent(child, size);
+            cx.set_offset(child, offset);
+        }
+    }
+}
+
+impl<T: Scalar> Layout<T> {
+    fn first_extent(&self, available: T) -> T {
         let minimum_first = self.minimum_first.max(T::ZERO);
         let minimum_second = self.minimum_second.max(T::ZERO);
-        let desired = self.extent.max(T::ZERO);
-        let first_extent = if minimum_first <= available - minimum_second {
+        let desired = self
+            .extent
+            .unwrap_or_else(|| T::from_f32(available.to_f32() * 0.5))
+            .max(T::ZERO);
+        if minimum_first <= available - minimum_second {
             desired.clamp(minimum_first, available - minimum_second)
         } else {
             T::from_f32(
                 available.to_f32() * minimum_first.to_f32() / (minimum_first.to_f32() + minimum_second.to_f32()),
             )
         }
-        .min(available);
-        let mut cross = cross_axis.extent(bounds.min);
-        for (child, extent, offset) in [
-            (first, first_extent, T::ZERO),
-            (second, available - first_extent, first_extent + divider_extent),
-        ] {
-            let Some(child) = child else {
-                continue;
-            };
-            let mut child_bounds = bounds;
-            self.axis.set_extent(&mut child_bounds.min, extent);
-            self.axis.set_extent(&mut child_bounds.max, extent);
-            let mut point = Size::ZERO;
-            self.axis.set_extent(&mut point, offset);
-            let size = cx.layout_child(child, child_bounds);
-            cx.set_child_position(child, Point::new(point.width, point.height));
-            cross = cross.max(cross_axis.extent(size));
-        }
-        let mut size = Size::ZERO;
-        self.axis.set_extent(&mut size, divider_extent);
-        cross_axis.set_extent(&mut size, cross);
-        if let Some(divider) = divider {
-            let mut point = Size::ZERO;
-            self.axis.set_extent(&mut point, first_extent);
-            cx.layout_child(divider, Constraints::tight(size));
-            cx.set_child_position(divider, Point::new(point.width, point.height));
-        }
-        self.axis.set_extent(&mut size, main);
-        bounds.constrain(size)
+        .min(available)
     }
 }

@@ -1,27 +1,16 @@
-use std::{cell::RefCell, rc::Rc};
-
-use blit::{Size, Ui, Widget, state};
+use blit::{Paint, PhysicalRect, Size, Ui, Widget, state};
 
 use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
+    text::{FrameText, HorizontalAlign, TextOptions, TextRun, TextSource},
 };
 
-pub struct Bar {
-    pub value: u64,
-    pub label: String,
-}
-
-impl Bar {
-    pub fn new(value: u64, label: String) -> Self {
-        Self { value, label }
-    }
-}
-
 blit::builder! {
-    pub struct BarChart {
-        new(bars: Rc<RefCell<Vec<Bar>>>),
+    #[derive(Clone, Copy, Debug)]
+    pub struct BarChart<I> {
+        new(bars: I),
         #[into]
         maximum: Option<u64> = None,
         bar_width: usize = 3,
@@ -33,68 +22,105 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for BarChart
+#[derive(Clone, Copy)]
+struct FrameBar {
+    value: u64,
+    label: TextRun,
+}
+
+impl<'a, C, I, L> Widget<C, state::Insert> for BarChart<I>
 where
-    C: Context,
+    C: Context + Paint<FrameText>,
+    I: IntoIterator<Item = (L, u64)>,
+    I::IntoIter: ExactSizeIterator,
+    L: Into<TextSource<'a>>,
 {
     type Response = ();
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
-        let width = self
-            .bars
-            .borrow()
-            .len()
-            .saturating_mul(self.bar_width + self.gap)
-            .saturating_sub(self.gap) as i32;
+        let bars = self.bars.into_iter();
+        let len = bars.len();
+        let width = len.saturating_mul(self.bar_width + self.gap).saturating_sub(self.gap) as i32;
+        let scratch = ui.scratch();
+        let context = ui.context_mut().as_mut();
+        let mut stored = context.store.as_mut().slice::<FrameBar>(len);
+        let mut max_value = 0u64;
+        for (label, value) in bars {
+            let label = match label.into() {
+                TextSource::Borrowed(text) => context.renderer.text_run(text),
+                TextSource::Formatted(arguments) => {
+                    let text = scratch.fmt(arguments);
+                    context.renderer.text_run(&text)
+                }
+            };
+            max_value = max_value.max(value);
+            stored.push(FrameBar { value, label });
+        }
+        let bars = stored.finish();
+        let maximum = self.maximum.unwrap_or(max_value).max(1);
+        let bar_width = self.bar_width;
+        let gap = self.gap;
+        let color = self.color;
+        let label_color = self.label_color;
+        let background = self.background;
         ui.measure(move |_, constraints| constraints.constrain(Size::new(width, 5)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            let bars = self.bars.borrow();
-            let mut cells = cx.context_mut().as_mut().renderer.cells(area);
-            let width = cells.columns();
-            let rows = cells.rows();
-            if let Some(background) = self.background {
-                cells.clear(Cell::new(' ').style(CellStyle::new().background(background)));
-            }
-            if rows == 0 || self.bar_width == 0 {
-                return;
-            }
-            let chart_rows = rows.saturating_sub(1);
-            let maximum = self
-                .maximum
-                .unwrap_or_else(|| bars.iter().map(|bar| bar.value).max().unwrap_or(0))
-                .max(1);
-            let bar_style = if let Some(background) = self.background {
-                CellStyle::new().foreground(self.color).background(background)
-            } else {
-                CellStyle::new().foreground(self.color)
+            let (width, rows) = {
+                let context = cx.context_mut().as_mut();
+                let bars = context.store.view(bars);
+                let mut cells = context.renderer.cells(area);
+                let width = cells.columns();
+                let rows = cells.rows();
+                if let Some(background) = background {
+                    cells.clear(Cell::new(' ').style(CellStyle::new().background(background)));
+                }
+                if rows == 0 || bar_width == 0 {
+                    return;
+                }
+                let chart_rows = rows.saturating_sub(1);
+                let bar_style = if let Some(background) = background {
+                    CellStyle::new().foreground(color).background(background)
+                } else {
+                    CellStyle::new().foreground(color)
+                };
+                for (index, bar) in bars.iter().enumerate() {
+                    let start = index * (bar_width + gap);
+                    if start >= width {
+                        break;
+                    }
+                    let mut eighths = ((bar.value as u128 * chart_rows as u128 * 8) / maximum as u128) as usize;
+                    for y in (0..chart_rows).rev() {
+                        if eighths == 0 {
+                            break;
+                        }
+                        let level = eighths.min(8);
+                        for x in start..(start + bar_width).min(width) {
+                            cells.set_cell(x, y, Cell::new(LEVELS[level]).style(bar_style));
+                        }
+                        eighths = eighths.saturating_sub(8);
+                    }
+                }
+                (width, rows)
             };
-            let label_style = if let Some(background) = self.background {
-                CellStyle::new().foreground(self.label_color).background(background)
-            } else {
-                CellStyle::new().foreground(self.label_color)
-            };
-            for (index, bar) in bars.iter().enumerate() {
-                let start = index * (self.bar_width + self.gap);
+            for index in 0..len {
+                let start = index * (bar_width + gap);
                 if start >= width {
                     break;
                 }
-                let mut eighths = ((bar.value as u128 * chart_rows as u128 * 8) / maximum as u128) as usize;
-                for y in (0..chart_rows).rev() {
-                    if eighths == 0 {
-                        break;
-                    }
-                    let level = eighths.min(8);
-                    for x in start..(start + self.bar_width).min(width) {
-                        cells.set_cell(x, y, Cell::new(LEVELS[level]).style(bar_style));
-                    }
-                    eighths = eighths.saturating_sub(8);
-                }
-                let label_width = bar.label.chars().count().min(self.bar_width);
-                let label_start = start + self.bar_width.saturating_sub(label_width) / 2;
-                for (offset, character) in bar.label.chars().take(label_width).enumerate() {
-                    cells.set_cell(label_start + offset, rows - 1, Cell::new(character).style(label_style));
-                }
+                let label = cx.context_mut().as_mut().store.view(bars)[index].label;
+                let text = FrameText::new(label).color(label_color).options(
+                    TextOptions::new()
+                        .max_lines(1)
+                        .horizontal_align(HorizontalAlign::Center),
+                );
+                let label_area = PhysicalRect::new(
+                    area.x + start as i32,
+                    area.y + (rows - 1) as i32,
+                    bar_width.min(width - start) as i32,
+                    1,
+                );
+                cx.context_mut().paint(label_area, &text);
             }
         });
     }

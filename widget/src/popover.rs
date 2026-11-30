@@ -34,6 +34,8 @@ blit::builder! {
         #[into]
         height: Sizing<T> = Sizing::fit(),
         hit: Sides<T> = Sides::all(T::ZERO),
+        flip: bool = true,
+        clamp: bool = true,
         open_on_hover: bool = false,
         close: PopoverClose = PopoverClose::Click,
     }
@@ -93,14 +95,15 @@ impl<T: Scalar> Popover<'_, T> {
         let open = state.open;
         let mut root = ui.layout(flex::column().align(Align::Start));
         if open && self.close != PopoverClose::Manual {
-            root.child_in(scope, BACKDROP)
-                .parent(self.parent)
-                .z_index(1)
-                .place(
-                    self.parent,
-                    absolute::place().width(Sizing::full()).height(Sizing::full()),
-                )
-                .insert(());
+            root.place_in(
+                scope,
+                BACKDROP,
+                self.parent,
+                absolute::place().width(Sizing::full()).height(Sizing::full()),
+            )
+            .parent(self.parent)
+            .z_index(1)
+            .insert(());
         }
         PopoverTrigger {
             press,
@@ -111,18 +114,30 @@ impl<T: Scalar> Popover<'_, T> {
                 trigger_id,
                 open,
                 parent: self.parent,
-                hit: Sides::new()
-                    .top(self.y.max(T::ZERO))
-                    .right((-self.x).max(T::ZERO))
-                    .bottom((-self.y).max(T::ZERO))
-                    .left(self.x.max(T::ZERO)),
+                hit: if self.flip {
+                    let horizontal = self.x.max(T::ZERO - self.x);
+                    let vertical = self.y.max(T::ZERO - self.y);
+                    Sides::new()
+                        .top(vertical)
+                        .right(horizontal)
+                        .bottom(vertical)
+                        .left(horizontal)
+                } else {
+                    Sides::new()
+                        .top(self.y.max(T::ZERO))
+                        .right((-self.x).max(T::ZERO))
+                        .bottom((-self.y).max(T::ZERO))
+                        .left(self.x.max(T::ZERO))
+                },
                 place: absolute::place()
                     .target_anchor(self.target_anchor)
                     .child_anchor(self.child_anchor)
                     .x(self.x)
                     .y(self.y)
                     .width(self.width)
-                    .height(self.height),
+                    .height(self.height)
+                    .flip(self.flip)
+                    .clamp(self.clamp),
             },
         }
     }
@@ -171,11 +186,10 @@ impl<C: Context> PopoverContent<'_, C> {
         }
         // stacks above the backdrop as its later sibling
         self.root
-            .child_in(self.scope, CONTENT)
+            .place_in(self.scope, CONTENT, self.trigger_id, self.place)
             .parent(self.parent)
             .z_index(1)
             .hit(self.hit)
-            .place(self.trigger_id, self.place)
             .layout(())
             .child()
             .build(content);
@@ -242,8 +256,7 @@ mod tests {
         ] {
             let (background, content) = next(Input::Scroll {
                 position,
-                delta_x: delta.x,
-                delta_y: delta.y,
+                delta,
                 continuous: false,
                 phase: ScrollPhase::Moved,
                 modifiers: Modifiers::NONE,

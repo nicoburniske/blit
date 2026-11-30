@@ -1,8 +1,4 @@
-use blit::{
-    Axis, KeyboardEvent, Paint, Sides, Ui, Widget,
-    input::{Input, MouseButton, TouchPhase},
-};
-use blit_widget::interact::{self, keyboard::Handler};
+use blit::{KeyboardEvent, Paint, Sides, Ui, Widget};
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -10,19 +6,20 @@ use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, TextAttributes, TextLayoutRequest, TextOptions, TextRequest, TextWrap},
+    text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
 };
 
 blit::builder! {
-    /// single line text editing with configurable keyboard bindings
+    /// single or multiline text editing with configurable keyboard bindings
     ///
-    /// [`Self::keymap`] replaces [`default_keymap`]. return `None` to let an event bubble.
+    /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
+    /// return `None` to let an event bubble.
+    /// the edited text lives in [`TextInputState`]
+    /// only the text, selection, and caret are painted so callers draw any frame behind it
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState, value: &'a mut String),
-        #[bounds(Handler<Action = Edit>)]
-        keymap<F = fn(KeyboardEvent<'_>) -> Option<Edit>>: F = default_keymap,
-        #[into]
-        background: Option<Color> = None,
+        new(state: &'a mut TextInputState),
+        multiline: bool = false,
+        keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         placeholder: &'a str = "",
         padding: Sides<i32> = Sides::all(0),
         color: Color = Color::Reset,
@@ -33,19 +30,17 @@ blit::builder! {
     }
 }
 
-impl<C, F> Widget<C> for TextInput<'_, F>
+impl<C> Widget<C> for TextInput<'_>
 where
     C: Context + Paint<FrameText>,
-    F: Handler<Action = Edit>,
 {
     type Response = TextInputResponse;
 
     fn build(self, mut ui: Ui<'_, C>) -> Self::Response {
         let Self {
             state,
-            value,
+            multiline,
             keymap,
-            background,
             placeholder,
             padding,
             color,
@@ -54,140 +49,67 @@ where
             cursor_background,
             attributes,
         } = self;
-        let press = ui.interact(interact::press());
-        let drag = ui.interact(interact::drag().axis(Axis::Horizontal));
-        let mut focused = ui.interact(interact::focus());
-        let editing = ui.interact(interact::keyboard(keymap).require_focus());
-        if focused && editing == Some(Edit::Blur) {
-            ui.clear_focus();
-            focused = false;
-        }
-        let input_text = match ui.input() {
-            Input::Text(text) => text.as_str(),
-            _ => "",
-        };
-        let response = state.update(value, if focused { editing } else { None }, input_text);
-        let moved = matches!(
-            ui.input(),
-            Input::MouseMove { .. }
-                | Input::Touch {
-                    phase: TouchPhase::Move,
-                    ..
-                }
-        );
-        let released = matches!(
-            ui.input(),
-            Input::MouseUp {
-                button: MouseButton::Primary,
-                ..
-            } | Input::Touch {
-                phase: TouchPhase::Up,
-                ..
-            }
-        );
-        let extend = match ui.input() {
-            Input::MouseDown { modifiers, .. } | Input::MouseUp { modifiers, .. } => modifiers.shift(),
-            _ => false,
-        };
-        let text = ui.context_mut().as_mut().renderer.text_run(value);
-        let options = TextOptions::new().max_lines(1);
-        let press_position = press.contact.and_then(|id| ui.contact_position(id));
-        let pointer = if !focused {
-            None
-        } else if (drag.active || drag.released) && (moved || released) {
-            Some((drag.position, true))
-        } else if press.activated || press.clicked {
-            press_position.map(|position| (position, extend))
-        } else if press.active && moved {
-            press_position.map(|position| (position, true))
+        let options = if multiline {
+            TextOptions::new().wrap(TextWrap::Word)
         } else {
-            None
+            TextOptions::new().max_lines(1)
         };
-        if let Some(area) = ui.area() {
-            let area = area.inset(padding);
-            let request = TextRequest {
-                text,
-                offset_x: state.offset_x,
-                options,
-            };
-            if let Some((position, extend)) = pointer {
-                let offset = ui
-                    .context_mut()
-                    .as_mut()
-                    .renderer
-                    .text_offset_at_position(area, &request, position);
-                state.move_to(value, offset, extend);
-            }
-            if area.width > 0 {
-                let cursor = ui
-                    .context_mut()
-                    .as_mut()
-                    .renderer
-                    .text_cursor_rect(area, &request, state.cursor);
-                if cursor.x < area.x {
-                    state.offset_x = (state.offset_x - area.x + cursor.x).max(0);
-                } else if cursor.x + cursor.width > area.x + area.width {
-                    state.offset_x += cursor.x + cursor.width - area.x - area.width;
-                }
-            }
-        } else {
-            ui.request_frame();
-        }
-        let display = if value.is_empty() && !placeholder.is_empty() {
+        let (response, text) = blit_widget::text_input::drive(
+            &mut ui,
+            state,
+            multiline,
+            keymap,
+            padding,
+            |cx, text| cx.as_mut().renderer.text_run(text),
+            |cx, run, area, offset, position| {
+                let request = TextRequest::new(run).offset(offset).options(options);
+                cx.as_mut().renderer.offset_at_position(area, &request, position)
+            },
+            |cx, run, area, offset, cursor, upstream| {
+                let request = TextRequest::new(run).offset(offset).options(options);
+                cx.as_mut().renderer.caret_rect(area, &request, cursor, upstream)
+            },
+        );
+        let display = if state.value().is_empty() && !placeholder.is_empty() {
             ui.context_mut().as_mut().renderer.text_run(placeholder)
         } else {
             text
         };
-        let state = *state;
+        let (cursor, anchor, upstream, offset) = (state.cursor, state.anchor, state.upstream, state.offset);
         ui.measure(move |cx, constraints| {
-            let size = cx.as_mut().renderer.measure_text(&TextLayoutRequest {
-                text: display,
-                wrap: TextWrap::None,
-                max_width: None,
-                max_lines: Some(1),
-            });
+            let max_width = (multiline && constraints.max.width != i32::MAX)
+                .then_some((constraints.max.width - padding.size().width).max(0));
+            let size = cx.as_mut().renderer.measure(display, max_width, options);
             constraints.constrain(size + padding.size())
         });
         ui.paint(move |cx, area| {
+            let scratch = cx.scratch();
             let renderer = &mut cx.context_mut().as_mut().renderer;
             let area = area.inset(padding);
-            if let Some(background) = background {
-                renderer
-                    .cells(area)
-                    .clear(Cell::default().style(CellStyle::new().background(background)));
-            }
-            let request = TextRequest {
-                text,
-                offset_x: state.offset_x,
-                options,
-            };
-            let start = state.cursor.min(state.anchor);
-            let end = state.cursor.max(state.anchor);
+            let request = TextRequest::new(text).offset(offset).options(options);
+            let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let start = renderer.text_cursor_rect(area, &request, start);
-                let end = renderer.text_cursor_rect(area, &request, end);
-                if let Some(selection) =
-                    blit::PhysicalRect::new(start.x, start.y, end.x - start.x, 1).intersection(area)
-                {
-                    renderer
-                        .cells(selection)
-                        .clear(Cell::default().style(CellStyle::new().background(selection_background)));
+                let rects = renderer.range_rects(area, &request, start..end, scratch);
+                for rect in &*rects {
+                    if let Some(selection) = rect.intersection(area) {
+                        renderer
+                            .cells(selection)
+                            .clear(Cell::default().style(CellStyle::new().background(selection_background)));
+                    }
                 }
             }
-            if focused
-                && let Some(cursor) = renderer
-                    .text_cursor_rect(area, &request, state.cursor)
-                    .intersection(area)
+            if response.focused
+                && let Some(caret) = renderer.caret_rect(area, &request, cursor, upstream).intersection(area)
             {
                 renderer
-                    .cells(cursor)
+                    .cells(caret)
                     .clear(Cell::default().style(CellStyle::new().background(cursor_background)));
             }
             let color = if display != text { placeholder_color } else { color };
             let text = FrameText::new(display)
                 .color(color)
                 .attributes(attributes)
-                .offset_x(state.offset_x)
+                .offset(offset)
                 .options(options);
             cx.context_mut().paint(area, &text);
         });

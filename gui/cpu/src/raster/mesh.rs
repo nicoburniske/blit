@@ -8,11 +8,7 @@ use blit_gui::{
 };
 
 use super::triangle;
-use crate::{
-    Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer,
-    render::{DrawContext, ErasedCommand},
-    strategy::command::Payload,
-};
+use crate::{Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, render::DrawContext, strategy::command::Kind};
 
 impl<B, S, D> Paint<mesh::FrameMesh> for Renderer<B, S, D>
 where
@@ -45,8 +41,7 @@ fn draw_mesh<P: Pixel>(value: &mesh::FrameMesh, cx: &mut DrawContext<'_, P>) {
         target.meshes[index].source = cx.offset;
     }
     target.mesh_count += 1;
-    let call = ErasedCommand::ready(&mut target.prepared, Payload::Mesh(index as u32));
-    target.push(call, bounds, cx.clip);
+    target.push_builtin(bounds, cx.clip, Kind::Mesh, index as u32, false);
 }
 
 pub struct Prepared {

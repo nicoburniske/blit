@@ -499,6 +499,7 @@ impl<C: Context> Kernel<C> {
     #[inline(always)]
     fn push_node(&mut self, parent: Option<NodeId>, id: Id, mark: Mark) -> NodeId {
         let node = NodeId::new(self.nodes.len());
+        let place_scope = parent.map_or(node, |parent| self.nodes[parent.index()].place_scope);
         self.slots.set(id, node);
         self.nodes.push(StoredNode {
             mark,
@@ -511,6 +512,7 @@ impl<C: Context> Kernel<C> {
             layout_kind: 0,
             aux: AuxId::NONE,
             place: PlaceId::NONE,
+            place_scope,
             item: BumpId::NONE,
             target: parent.unwrap_or(node),
             interactive: false,

@@ -10,7 +10,7 @@ use super::image_patch::{AlphaRows, Prepared};
 use crate::{
     Pixel, PixelBuffer, RenderStrategy, Renderer, math,
     render::DrawContext,
-    strategy::command::{Coverage, Payload},
+    strategy::command::{Coverage, Kind},
 };
 
 impl<B, S, D> Paint<Image> for Renderer<B, S, D>
@@ -31,18 +31,8 @@ fn draw_image<P: Pixel>(request: &Image, cx: &mut DrawContext<'_, P>) {
         request.for_each_patch(cx.area, scale, |patch| {
             if let Some(bounds) = patch.bounds.intersection(cx.bounds) {
                 let value = target.prepared.push((cx.offset, patch));
-                target
-                    .record(bounds, cx.clip, value, |_, offset, prepared, cx| {
-                        // safety: recording stores the image input offset and patch together
-                        let (offset, patch) = *unsafe { prepared.get::<(u32, ImagePatch)>(offset) };
-                        // safety: recording stores this offset as image data
-                        let image = unsafe { cx.list.store().get::<Image>(offset) };
-                        let value = crate::raster::image_patch::Prepared::new(image, patch, cx.scale)
-                            .map(Payload::Image)
-                            .unwrap_or(Payload::Empty);
-                        prepared.push(value)
-                    })
-                    .coverage = texture.coverage(request, patch);
+                target.push_builtin(bounds, cx.clip, Kind::Image, value, true).coverage =
+                    texture.coverage(request, patch);
             }
         });
     }

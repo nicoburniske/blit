@@ -4,7 +4,7 @@ use core::ops::Range;
 use blit::{LogicalRect, PhysicalRect, Scale2};
 use blit_gui::style::BorderRadius;
 
-use crate::raster::rounded::{Radii, RoundedLine};
+use crate::raster::rounded::{CornerCache, CornerIndices, Radii, RoundedLine};
 
 pub type ClipId = u32;
 
@@ -21,15 +21,14 @@ pub struct ClipNode {
     radii: Radii,
 }
 
-pub struct ClipLine<'a> {
+pub struct ClipLine {
     pub range: Range<i32>,
     pub opaque: Range<i32>,
     /// first row of the next corner zone
     pub until: i32,
-    stack: &'a ClipStack,
     id: ClipId,
     y: i32,
-    rounded: Option<RoundedLine>,
+    corners: CornerIndices,
     // where every ancestor is opaque so edges only need this clip
     parents: Range<i32>,
 }
@@ -65,15 +64,14 @@ impl ClipStack {
         }
     }
 
-    pub fn line(&self, id: ClipId, y: i32) -> ClipLine<'_> {
+    pub fn line(&self, id: ClipId, y: i32, corners: &mut CornerCache) -> ClipLine {
         let mut line = ClipLine {
             range: i32::MIN..i32::MAX,
             opaque: i32::MIN..i32::MAX,
             until: i32::MAX,
-            stack: self,
             id,
             y,
-            rounded: None,
+            corners: CornerIndices::default(),
             parents: i32::MIN..i32::MAX,
         };
         let mut id = id;
@@ -99,12 +97,13 @@ impl ClipStack {
                 break;
             }
             line.until = line.until.min(RoundedLine::zone_until(node.area, node.radii, y));
-            let Some(rounded) = RoundedLine::new(node.area, node.radii, y) else {
+            let indices = corners.resolve(node.radii);
+            let Some(rounded) = RoundedLine::new_cached(node.area, node.radii, indices, corners, y) else {
                 line.range = 0..0;
                 break;
             };
             if id == line.id {
-                line.rounded = Some(rounded);
+                line.corners = indices;
             } else {
                 line.parents.start = line.parents.start.max(rounded.full_start());
                 line.parents.end = line.parents.end.min(rounded.full_end());
@@ -126,37 +125,38 @@ impl ClipStack {
     }
 }
 
-impl ClipLine<'_> {
-    pub fn for_each(&self, range: Range<i32>, mut draw: impl FnMut(Range<i32>, u8)) {
+impl ClipLine {
+    pub fn spans(&self, range: Range<i32>) -> (Range<i32>, Range<i32>, Range<i32>) {
         let start = range.start.max(self.range.start);
         let end = range.end.min(self.range.end);
         if start >= end {
-            return;
+            return (0..0, 0..0, 0..0);
         }
         let full_start = self.opaque.start.clamp(start, end);
         let full_end = self.opaque.end.clamp(full_start, end);
-        if full_start < full_end {
-            draw(full_start..full_end, 255);
+        (full_start..full_end, start..full_start, full_end..end)
+    }
+
+    pub fn coverage(&self, x: i32, stack: &ClipStack, corners: &mut CornerCache) -> u8 {
+        if self.parents.contains(&x) {
+            let node = &stack.nodes[self.id as usize - 1];
+            return RoundedLine::new_cached(node.area, node.radii, self.corners, corners, self.y)
+                .map_or(0, |rounded| rounded.coverage(x));
         }
-        for x in (start..full_start).chain(full_end..end) {
-            let coverage = match &self.rounded {
-                Some(rounded) if self.parents.contains(&x) => rounded.coverage(x),
-                // overlapping rounded edges resolve through every ancestor
-                _ => {
-                    let mut id = self.id;
-                    let mut coverage = 255u32;
-                    while id != 0 {
-                        let node = &self.stack.nodes[id as usize - 1];
-                        let rounded = RoundedLine::new(node.area, node.radii, self.y);
-                        coverage = (coverage * rounded.map_or(0, |rounded| rounded.coverage(x)) as u32 + 127) / 255;
-                        id = node.parent;
-                    }
-                    coverage as u8
-                }
+        // overlapping rounded edges resolve through every ancestor
+        let mut id = self.id;
+        let mut coverage = 255u32;
+        while id != 0 {
+            let node = &stack.nodes[id as usize - 1];
+            let indices = if id == self.id {
+                self.corners
+            } else {
+                corners.resolve(node.radii)
             };
-            if coverage != 0 {
-                draw(x..x + 1, coverage);
-            }
+            let rounded = RoundedLine::new_cached(node.area, node.radii, indices, corners, self.y);
+            coverage = (coverage * rounded.map_or(0, |rounded| rounded.coverage(x)) as u32 + 127) / 255;
+            id = node.parent;
         }
+        coverage as u8
     }
 }

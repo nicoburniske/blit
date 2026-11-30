@@ -29,9 +29,9 @@ pub use self::{
 
 pub type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TuiContext, S>;
 
-pub trait Context: blit_widget::Context<Scalar = i32> + AsMut<TuiContext> {}
+pub trait Context: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
 
-impl<C> Context for C where C: blit_widget::Context<Scalar = i32> + AsMut<TuiContext> {}
+impl<C> Context for C where C: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
 
 use std::{
     io,
@@ -42,7 +42,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, Kernel, PhysicalPoint, PhysicalSize,
+    FrameInfo, Kernel, PhysicalPoint, PhysicalSize, Point,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use terminal::{Size, Terminal};
@@ -153,6 +153,7 @@ where
         context.as_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
+            context.as_mut().store.clear();
             self.kernel.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
                 if !ui.context_mut().as_mut().should_quit {
                     render(ui);
@@ -163,12 +164,14 @@ where
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
         }
         if context.as_mut().should_quit {
+            context.as_mut().store.clear();
             context.as_mut().profiler.cancel_frame();
             self.finish(context)?;
             return Ok(false);
         }
         context.as_mut().renderer.begin_frame();
         self.kernel.paint(context);
+        context.as_mut().store.clear();
         context.as_mut().renderer.end_frame();
         context.as_mut().profiler.mark(stages.paint, || self.started.elapsed());
         self.present(context)?;
@@ -212,7 +215,7 @@ where
         }
         self.query_terminal()?;
         let mut result = Poll::default();
-        for _ in 0..inputs.len() {
+        while result.input_count < inputs.len() {
             let Some(event) = self.terminal.read(timeout)? else {
                 break;
             };
@@ -302,7 +305,7 @@ where
                     column,
                     row,
                 } => {
-                    let position = PhysicalPoint::new(i32::from(column), i32::from(row));
+                    let position = PhysicalPoint::new(column, row);
                     let modifiers =
                         Modifiers::new(modifiers.shift, modifiers.control, modifiers.alt, modifiers.super_key);
                     let button = |button| match button {
@@ -328,25 +331,28 @@ where
                         protocol::MouseKind::Move => Input::MouseMove { position, modifiers },
                         protocol::MouseKind::Scroll { x, y } => Input::Scroll {
                             position,
-                            delta_x: f32::from(x) * 3.0,
-                            delta_y: f32::from(y) * 3.0,
+                            delta: Point::new(f32::from(x) * 3.0, f32::from(y) * 3.0),
                             modifiers,
                             continuous: false,
                             phase: ScrollPhase::Moved,
                         },
                     })
                 }
+                protocol::Event::Focus(false) => Some(Input::Cancel),
                 _ => None,
             };
             if let Some(input) = input {
-                if result.input_count != 0
-                    && matches!(input, Input::MouseMove { .. })
-                    && matches!(inputs[result.input_count - 1], Input::MouseMove { .. })
-                {
-                    inputs[result.input_count - 1] = input;
-                } else {
-                    inputs[result.input_count] = input;
-                    result.input_count += 1;
+                match (result.input_count.checked_sub(1).map(|i| &mut inputs[i]), input) {
+                    (Some(Input::MouseMove { .. }), input @ Input::MouseMove { .. }) => {
+                        inputs[result.input_count - 1] = input;
+                    }
+                    (Some(Input::Text(previous)), Input::Text(text)) => {
+                        previous.push_str(&text);
+                    }
+                    (_, input) => {
+                        inputs[result.input_count] = input;
+                        result.input_count += 1;
+                    }
                 }
             }
         }

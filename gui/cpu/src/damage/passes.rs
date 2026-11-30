@@ -40,7 +40,10 @@ impl PassDamage {
         }
         let mut count = 0;
         for index in 0..commands.len() {
-            if commands.entries[index as usize].reads.is_none() {
+            let metadata = &commands.metadata[index as usize];
+            if metadata.kind != crate::strategy::command::Kind::Custom
+                || commands.custom[metadata.value as usize].reads.is_none()
+            {
                 continue;
             }
             let Some(bounds) = context
@@ -76,7 +79,7 @@ impl PassDamage {
         }
         let size = 1i32 << shift;
         for node in &mut self.passes {
-            let call = &commands.entries[node.index as usize];
+            let call = &commands.custom[commands.metadata[node.index as usize].value as usize];
             let mut y = node.bounds.y & !(size - 1);
             while y < node.bounds.y + node.bounds.height {
                 let mut x = node.bounds.x & !(size - 1);
@@ -96,7 +99,7 @@ impl PassDamage {
         for index in (0..count).rev() {
             let node = &mut self.passes[index];
             node.reads.reset(screen, shift);
-            let call = &commands.entries[node.index as usize];
+            let call = &commands.custom[commands.metadata[node.index as usize].value as usize];
             for output in self.stages[index + 1]
                 .rects()
                 .filter_map(|bounds| bounds.intersection(node.bounds))

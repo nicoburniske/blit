@@ -1,6 +1,6 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{LogicalRect, Paint, Ui, Widget, state};
+use blit::{LogicalPoint, LogicalRect, Paint, Ui, Widget, state};
 
 use crate::{color::Color, style::BorderRadius};
 
@@ -9,8 +9,7 @@ blit::builder! {
     pub struct Shadow {
         new(color: Color),
         radius: BorderRadius = BorderRadius::new(),
-        offset_x: f32 = 0.0,
-        offset_y: f32 = 0.0,
+        offset: LogicalPoint = LogicalPoint::new(0.0, 0.0),
         blur: f32 = 0.0,
         spread: f32 = 0.0,
         inset: bool = false,
@@ -18,20 +17,14 @@ blit::builder! {
 }
 
 impl Shadow {
-    pub fn offset(mut self, x: f32, y: f32) -> Self {
-        self.offset_x = x;
-        self.offset_y = y;
-        self
-    }
-
     pub fn bounds(self, area: LogicalRect) -> LogicalRect {
         if self.inset {
             return area;
         }
         let outset = self.spread + self.blur.max(0.0);
         LogicalRect {
-            x: area.x + self.offset_x - outset,
-            y: area.y + self.offset_y - outset,
+            x: area.x + self.offset.x - outset,
+            y: area.y + self.offset.y - outset,
             width: area.width + outset * 2.0,
             height: area.height + outset * 2.0,
         }
@@ -56,8 +49,8 @@ impl Hash for Shadow {
             self.radius.top_right,
             self.radius.bottom_right,
             self.radius.bottom_left,
-            self.offset_x,
-            self.offset_y,
+            self.offset.x,
+            self.offset.y,
             self.blur,
             self.spread,
         ]

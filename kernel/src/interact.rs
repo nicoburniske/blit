@@ -499,8 +499,7 @@ impl<T: Scalar> InteractionState<T> {
             Input::MouseLeave => self.mouse_position = None,
             &Input::Scroll {
                 position,
-                delta_x,
-                delta_y,
+                delta,
                 phase,
                 continuous,
                 ..
@@ -531,7 +530,7 @@ impl<T: Scalar> InteractionState<T> {
                         delta: if phase == ScrollPhase::Cancelled {
                             Point::ZERO
                         } else {
-                            Point::new(delta_x, delta_y)
+                            delta
                         },
                         continuous,
                     }),

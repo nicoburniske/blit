@@ -26,6 +26,28 @@ fn scratch_preserves_live_buffers_and_reuses_storage() {
 }
 
 #[test]
+fn scratch_grows_in_place_or_spills_without_clobbering() {
+    let mut buffer = blit::ScratchBuffer::default();
+    for frame in 0..2 {
+        let mut first = buffer.alloc::<u32>(0);
+        first.extend(0..64);
+        let mut second = buffer.alloc::<u32>(1);
+        second.push(7);
+        // after prepare reserves the peak both guards fit in place back to back
+        if frame == 1 {
+            assert_eq!(second.as_ptr().addr(), first.as_ptr().addr() + 64 * size_of::<u32>());
+        }
+        // first is no longer the newest so growing must spill rather than overwrite second
+        first.extend(64..128);
+        assert!(first.iter().copied().eq(0..128));
+        assert_eq!(&*second, &[7]);
+        drop(second);
+        drop(first);
+        buffer.prepare();
+    }
+}
+
+#[test]
 fn preserves_alignment_and_values_across_growth() {
     #[repr(C, align(64))]
     struct Aligned([u64; 8]);

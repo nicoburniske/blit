@@ -263,8 +263,8 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
 
     /// registers a deferred measurement closure on the current node
     ///
-    /// measurement may be skipped under tight constraints. painting must not
-    /// depend on prior measurement.
+    /// measurement may be skipped under tight constraints or when widened past natural width.
+    /// painting must not depend on prior measurement.
     #[inline]
     pub fn measure<F>(&mut self, measure: F)
     where
@@ -324,21 +324,32 @@ impl<'ui, C: Context, S: state::Owned> Ui<'ui, C, S> {
         self
     }
 
-    /// places this node against the node with `target` outside its parent's flow
+    /// creates a child placed against `target` outside its parent's flow
     ///
     /// a target not built before this node places it against its parent
-    pub fn place<P: Place<C>>(self, target: Id, place: P) -> Self {
-        let kernel = &mut *self.inner.kernel;
-        let reference = resolve_target(kernel, self.inner.node, target);
-        let id = PlaceId::new(kernel.places.len());
-        kernel.places.push(StoredPlace {
-            bump_id: kernel.bump.store(place),
-            run: layout::place::<C, P>,
-        });
-        let node = &mut kernel.nodes[self.inner.node.index()];
-        node.target = reference.unwrap_or(node.target);
-        node.place = id;
-        self
+    #[inline]
+    #[track_caller]
+    pub fn place<P: Place<C>>(&mut self, target: Id, place: P) -> Ui<'_, C, state::Build> {
+        let (node, old) = self.inner.child(Location::caller());
+        attach_place(self.inner.kernel, node, target, place);
+        Ui::new(self.inner.kernel, self.inner.context, self.inner.scratch, node, old)
+    }
+
+    /// creates the child keyed `key` in `scope`, placed against `target` outside its parent's flow
+    ///
+    /// a target not built before this node places it against its parent
+    #[inline]
+    #[track_caller]
+    pub fn place_in<P: Place<C>>(
+        &mut self,
+        scope: Scope,
+        key: impl Key,
+        target: Id,
+        place: P,
+    ) -> Ui<'_, C, state::Build> {
+        let (node, old) = self.inner.child_in(scope.0, key.value(), Location::caller());
+        attach_place(self.inner.kernel, node, target, place);
+        Ui::new(self.inner.kernel, self.inner.context, self.inner.scratch, node, old)
     }
 
     #[inline]
@@ -409,7 +420,8 @@ impl<'ui, C: Context, S: state::NoLayout> Ui<'ui, C, S> {
             .unwrap_or_else(|| {
                 kernel.layout_kinds.push(LayoutKind {
                     type_id,
-                    run: layout::run::<C, L>,
+                    fit: layout::fit::<C, L>,
+                    distribute: layout::distribute::<C, L>,
                     default_item: BumpId::NONE,
                 });
                 kernel.layout_kinds.len() - 1
@@ -504,6 +516,19 @@ impl<'ui, C: Context, L: Layout<C>> Ui<'ui, C, state::Open<L>> {
 pub fn resolve_target<C: Context>(kernel: &Kernel<C>, node: NodeId, target: Id) -> Option<NodeId> {
     let target = kernel.slots.node(target)?;
     (target.index() < node.index()).then_some(target)
+}
+
+fn attach_place<C: Context, P: Place<C>>(kernel: &mut Kernel<C>, node: NodeId, target: Id, place: P) {
+    let reference = resolve_target(kernel, node, target);
+    let id = PlaceId::new(kernel.places.len());
+    kernel.places.push(StoredPlace {
+        bump_id: kernel.bump.store(place),
+        run: layout::place::<C, P>,
+    });
+    let stored = &mut kernel.nodes[node.index()];
+    stored.target = reference.unwrap_or(stored.target);
+    stored.place = id;
+    stored.place_scope = node;
 }
 
 struct UiInner<'ui, C: Context> {

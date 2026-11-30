@@ -1,6 +1,4 @@
-use blit::{Axis, Constraints, Context, LayoutCx, Point, Scalar, Size};
-
-use super::flow_constraints;
+use blit::{Axis, Context, LayoutCx, Scalar, Scratch};
 
 blit::builder! {
     /// fixed column row major grid
@@ -46,7 +44,141 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, bounds: Constraints<T>) -> Size<T> {
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        let columns = self.columns as usize;
+        let column_gap = self.column_gap.max(T::ZERO);
+        let row_gap = self.row_gap.max(T::ZERO);
+        if axis == Axis::Horizontal {
+            let mut count = 0usize;
+            let mut required = 0.0f32;
+            for child in cx.children() {
+                let item = cx.item(child);
+                let child_w = item
+                    .width
+                    .map_or_else(|| cx.fit(child, Axis::Horizontal), |w| w.max(T::ZERO));
+                let span = item.column_span as usize;
+                required = required.max(
+                    (child_w - column_gap.repeat(span.saturating_sub(1)))
+                        .max(T::ZERO)
+                        .to_f32()
+                        * columns as f32
+                        / span as f32,
+                );
+                count += 1;
+            }
+            if count == 0 {
+                return T::ZERO;
+            }
+            let mut width = T::from_f32(required);
+            // round up to preserve intrinsic widths when snapping to integer cells
+            if width.to_f32() < required {
+                width = width.endpoint(T::from_f32(1.0));
+            }
+            return width + column_gap.repeat(columns.saturating_sub(1));
+        }
+
+        let (count, spanning, row_count, _) = self.grid_cells(cx, false);
+        if row_count == 0 {
+            return T::ZERO;
+        }
+        let height = if spanning {
+            T::from_f32(self.row_track(cx, row_gap) * row_count as f32)
+        } else {
+            let mut children = cx.children();
+            let mut height = T::ZERO;
+            let mut index = 0;
+            while index < count {
+                let group = columns.min(count - index);
+                let mut row_height = T::ZERO;
+                for child in children.by_ref().take(group) {
+                    row_height = row_height.max(self.child_height(cx, child));
+                }
+                height += row_height;
+                index += group;
+            }
+            height
+        };
+        height + row_gap.repeat(row_count.saturating_sub(1))
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let columns = self.columns as usize;
+        let column_gap = self.column_gap.max(T::ZERO);
+        let row_gap = self.row_gap.max(T::ZERO);
+        let (count, spanning, row_count, positions) = self.grid_cells(cx, true);
+        if row_count == 0 {
+            return;
+        }
+        if axis == Axis::Horizontal {
+            let horizontal_gaps = column_gap.repeat(columns.saturating_sub(1));
+            let content_width = (extent - horizontal_gaps).max(T::ZERO).to_f32();
+            let column_edge = |column: usize| T::from_f32(column as f32 * content_width / columns as f32);
+            for (index, child) in cx.children().enumerate() {
+                let column = if spanning { positions[index].1 } else { index % columns };
+                let span = cx.item(child).column_span as usize;
+                let assigned =
+                    column_edge(column + span) - column_edge(column) + column_gap.repeat(span.saturating_sub(1));
+                cx.set_extent(child, assigned);
+                cx.set_offset(child, column_edge(column) + column_gap.repeat(column));
+            }
+            return;
+        }
+
+        if spanning {
+            let row_track = self.row_track(cx, row_gap);
+            for (index, child) in cx.children().enumerate() {
+                let row = positions[index].0;
+                let span = cx.item(child).row_span as usize;
+                let assigned = T::from_f32((row + span) as f32 * row_track) - T::from_f32(row as f32 * row_track)
+                    + row_gap.repeat(span.saturating_sub(1));
+                cx.set_extent(child, assigned);
+                cx.set_offset(child, T::from_f32(row as f32 * row_track) + row_gap.repeat(row));
+            }
+        } else {
+            let mut children = cx.children();
+            let mut index = 0;
+            let mut y = T::ZERO;
+            while index < count {
+                let group = columns.min(count - index);
+                let mut row_height = T::ZERO;
+                for child in children.take(group) {
+                    row_height = row_height.max(self.child_height(cx, child));
+                }
+                for child in children.by_ref().take(group) {
+                    cx.set_extent(child, row_height);
+                    cx.set_offset(child, y);
+                }
+                y += row_height + row_gap;
+                index += group;
+            }
+        }
+    }
+}
+
+impl<T: Scalar> Layout<T> {
+    #[inline]
+    fn child_height<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, child: blit::NodeId) -> T {
+        cx.item(child)
+            .height
+            .map_or_else(|| cx.fit(child, Axis::Vertical), |h| h.max(T::ZERO))
+    }
+
+    fn row_track<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, row_gap: T) -> f32 {
+        let mut row_track = 0.0f32;
+        for child in cx.children() {
+            let child_h = self.child_height(cx, child);
+            let span = cx.item(child).row_span as usize;
+            row_track =
+                row_track.max((child_h - row_gap.repeat(span.saturating_sub(1))).max(T::ZERO).to_f32() / span as f32);
+        }
+        row_track
+    }
+
+    fn grid_cells<'a, C: Context<Scalar = T>>(
+        &self,
+        cx: &LayoutCx<'a, C, Item<T>>,
+        need_positions: bool,
+    ) -> (usize, bool, usize, Scratch<'a, (usize, usize)>) {
         assert!(self.columns != 0, "grid must have at least one column");
         let columns = self.columns as usize;
         let mut count = 0usize;
@@ -57,10 +189,14 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 item.row_span != 0 && item.column_span != 0,
                 "grid spans must be nonzero"
             );
+            assert!(
+                item.column_span <= self.columns,
+                "grid column span exceeds its column count"
+            );
             spanning |= item.row_span != 1 || item.column_span != 1;
             count += 1;
         }
-        let mut positions = cx.scratch().alloc(if spanning { count } else { 0 });
+        let mut positions = cx.scratch().alloc(if spanning && need_positions { count } else { 0 });
         let row_count = if spanning {
             let mut column_rows = cx.scratch().alloc(columns);
             column_rows.resize(columns, 0usize);
@@ -68,10 +204,6 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             let mut rows = 0usize;
             for child in cx.children() {
                 let item = cx.item(child);
-                assert!(
-                    item.column_span <= self.columns,
-                    "grid column span exceeds its column count"
-                );
                 let span = item.column_span as usize;
                 let (cursor_row, cursor_column) = cursor;
                 let (row, column) = if span <= columns - cursor_column
@@ -99,134 +231,15 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 } else {
                     (row, column + span)
                 };
-                positions.push((row, column));
+                if need_positions {
+                    positions.push((row, column));
+                }
                 rows = rows.max(row + item.row_span as usize);
             }
             rows
         } else {
             count.div_ceil(columns)
         };
-        let column_gap = self.column_gap.max(T::ZERO);
-        let row_gap = self.row_gap.max(T::ZERO);
-        if row_count == 0 {
-            return bounds.constrain(Size::ZERO);
-        }
-        let horizontal_gaps = column_gap.repeat(columns.saturating_sub(1));
-        let maximum = bounds.max;
-        let range = |preferred: Option<T>, available| {
-            if let Some(preferred) = preferred {
-                let preferred = preferred.max(T::ZERO);
-                (preferred, preferred)
-            } else {
-                (T::ZERO, available)
-            }
-        };
-        let width = if bounds.min.width == bounds.max.width {
-            bounds.min.width
-        } else {
-            let mut required: f32 = 0.0;
-            for child in cx.children() {
-                let item = cx.item(child);
-                let size = cx.layout_child(
-                    child,
-                    flow_constraints(
-                        Axis::Horizontal,
-                        range(item.width, maximum.width),
-                        range(item.height, maximum.height),
-                    ),
-                );
-                let span = item.column_span as usize;
-                required = required.max(
-                    (size.width - column_gap.repeat(span.saturating_sub(1)))
-                        .max(T::ZERO)
-                        .to_f32()
-                        * columns as f32
-                        / span as f32,
-                );
-            }
-            let mut width = T::from_f32(required);
-            // round up to preserve intrinsic widths when snapping to integer cells
-            if width.to_f32() < required {
-                width = width.endpoint(T::from_f32(1.0));
-            }
-            (width + horizontal_gaps).clamp(bounds.min.width, bounds.max.width)
-        };
-        let content_width = (width - horizontal_gaps).max(T::ZERO).to_f32();
-        let column_edge = |column: usize| T::from_f32(column as f32 * content_width / columns as f32);
-        let mut height = T::ZERO;
-        let mut children = cx.children();
-        let mut index = 0;
-        let mut y = T::ZERO;
-        while index < count {
-            let group = if spanning { count } else { columns.min(count - index) };
-            let mut row_height = T::ZERO;
-            let mut row_track: f32 = 0.0;
-            for (offset, child) in children.take(group).enumerate() {
-                let column = if spanning { positions[index + offset].1 } else { offset };
-                let item = cx.item(child);
-                let span = item.column_span as usize;
-                let assigned =
-                    column_edge(column + span) - column_edge(column) + column_gap.repeat(span.saturating_sub(1));
-                let size = cx.layout_child(
-                    child,
-                    flow_constraints(
-                        Axis::Horizontal,
-                        (assigned, assigned),
-                        range(item.height, maximum.height),
-                    ),
-                );
-                if spanning {
-                    let span = item.row_span as usize;
-                    row_track = row_track.max(
-                        (size.height - row_gap.repeat(span.saturating_sub(1)))
-                            .max(T::ZERO)
-                            .to_f32()
-                            / span as f32,
-                    );
-                } else {
-                    row_height = row_height.max(size.height);
-                }
-            }
-            for (offset, child) in children.by_ref().take(group).enumerate() {
-                let (row, column) = if spanning {
-                    positions[index + offset]
-                } else {
-                    (0, offset)
-                };
-                let current = cx.size(child);
-                let child_size = Size::new(
-                    current.width,
-                    if spanning {
-                        let row_span = cx.item(child).row_span as usize;
-                        T::from_f32((row + row_span) as f32 * row_track) - T::from_f32(row as f32 * row_track)
-                            + row_gap.repeat(row_span.saturating_sub(1))
-                    } else {
-                        row_height
-                    },
-                );
-                if current != child_size {
-                    cx.layout_child(child, Constraints::tight(child_size));
-                }
-                cx.set_child_position(
-                    child,
-                    Point::new(
-                        column_edge(column) + column_gap.repeat(column),
-                        if spanning {
-                            T::from_f32(row as f32 * row_track) + row_gap.repeat(row)
-                        } else {
-                            y
-                        },
-                    ),
-                );
-            }
-            height += if spanning {
-                T::from_f32(row_track * row_count as f32)
-            } else {
-                row_height
-            };
-            y += row_height + row_gap;
-            index += group;
-        }
-        bounds.constrain(Size::new(width, height + row_gap.repeat(row_count.saturating_sub(1))))
+        (count, spanning, row_count, positions)
     }
 }

@@ -18,7 +18,8 @@ pub struct ScratchBuffer {
 }
 
 impl ScratchBuffer {
-    /// reserves a fixed capacity without initializing elements
+    /// reserves capacity without initializing elements
+    /// pushing past it grows in place while this is the newest guard and spills to the heap otherwise
     pub fn alloc<T: Copy>(&self, capacity: usize) -> Scratch<'_, T> {
         const {
             assert!(
@@ -34,21 +35,16 @@ impl ScratchBuffer {
             .filter(|&end| end <= isize::MAX as usize)
             .expect("too much scratch data");
         let live = self.live.get().checked_add(1).expect("too many scratch guards");
+        // owned guards never occupy the arena so only borrowed ones advance used
         let inner = if end <= self.bump.capacity() {
-            let pointer = if capacity == 0 || size_of::<T>() == 0 {
-                core::ptr::NonNull::<T>::dangling().as_ptr()
-            } else {
-                // safety: this range is disjoint from all live scratch guards
-                unsafe { self.bump.as_ptr().add(offset).cast::<T>() }
-            };
-            // safety: the storage is aligned and sized for this uninitialized slice
-            ScratchInner::Ref(unsafe { core::slice::from_raw_parts_mut(pointer.cast::<MaybeUninit<T>>(), capacity) })
+            self.used.set(end);
+            // safety: this aligned range starts past every live guard and ends within capacity
+            ScratchInner::Ref(unsafe { core::slice::from_raw_parts_mut(self.slots(offset, capacity), capacity) })
         } else {
             let mut values = Vec::with_capacity(capacity);
             values.resize_with(capacity, MaybeUninit::uninit);
             ScratchInner::Owned(values)
         };
-        self.used.set(end);
         self.peak.set(self.peak.get().max(end));
         self.live.set(live);
         Scratch {
@@ -68,34 +64,23 @@ impl ScratchBuffer {
             fn write_str(&mut self, text: &str) -> fmt::Result {
                 let bytes = text.as_bytes();
                 let new_len = self.0.len + bytes.len();
-                if new_len > self.0.capacity() {
-                    match &mut self.0.inner {
-                        ScratchInner::Owned(values) => values.resize(new_len, MaybeUninit::uninit()),
-                        ScratchInner::Ref(slice) => {
-                            let mut owned = Vec::with_capacity(new_len);
-                            owned.extend_from_slice(&slice[..self.0.len]);
-                            owned.resize(new_len, MaybeUninit::uninit());
-                            self.0.inner = ScratchInner::Owned(owned);
-                            if self.0.buffer.used.get() == self.0.end {
-                                self.0.buffer.used.set(self.0.start);
-                            }
-                        }
-                    }
-                }
+                self.0.grow(new_len);
                 self.0.inner.as_mut_slice()[self.0.len..new_len].write_copy_of_slice(bytes);
                 self.0.len = new_len;
                 Ok(())
             }
         }
 
-        let start = self.used.get().max(self.bump.used());
-        let mut scratch = self.alloc::<u8>(self.bump.capacity().saturating_sub(start));
+        let mut scratch = self.alloc::<u8>(0);
         let _ = Writer(&mut scratch).write_fmt(arguments);
-        scratch.end = scratch.start + scratch.len;
-        if matches!(scratch.inner, ScratchInner::Ref(_)) {
+        // trims growth slack so the next guard starts right after the text
+        if let ScratchInner::Ref(values) = &mut scratch.inner
+            && self.used.get() == scratch.end
+        {
+            *values = &mut core::mem::take(values)[..scratch.len];
+            scratch.end = scratch.start + scratch.len;
             self.used.set(scratch.end);
         }
-        self.peak.set(self.peak.get().max(scratch.end));
         ScratchStr(scratch)
     }
 
@@ -107,7 +92,18 @@ impl ScratchBuffer {
     }
 }
 
-/// a fixed capacity temporary buffer exposing only its initialized elements
+impl ScratchBuffer {
+    /// start of `len` elements at `offset`, dangling when no storage is touched
+    fn slots<T>(&self, offset: usize, len: usize) -> *mut MaybeUninit<T> {
+        if len == 0 || size_of::<T>() == 0 {
+            core::ptr::NonNull::dangling().as_ptr()
+        } else {
+            self.bump.as_ptr().wrapping_add(offset).cast()
+        }
+    }
+}
+
+/// a growable temporary buffer exposing only its initialized elements
 pub struct Scratch<'a, T: Copy> {
     inner: ScratchInner<'a, T>,
     len: usize,
@@ -122,12 +118,14 @@ impl<T: Copy> Scratch<'_, T> {
     }
 
     pub fn push(&mut self, value: T) {
+        self.grow(self.len + 1);
         self.inner.as_mut_slice()[self.len].write(value);
         self.len += 1;
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
         if len > self.len {
+            self.grow(len);
             self.inner.as_mut_slice()[self.len..len].fill(MaybeUninit::new(value));
         }
         self.len = len;
@@ -141,6 +139,54 @@ impl<T: Copy> Scratch<'_, T> {
 
     pub fn clear(&mut self) {
         self.len = 0;
+    }
+}
+
+impl<T: Copy> Scratch<'_, T> {
+    /// ensures capacity for `len` elements
+    #[inline]
+    fn grow(&mut self, len: usize) {
+        // kept out of line so pushes stay small since growth is rare once prepare reserves the peak
+        #[cold]
+        #[inline(never)]
+        fn reallocate<T: Copy>(scratch: &mut Scratch<'_, T>, len: usize) {
+            let capacity = scratch.capacity();
+            // doubling bounds the spills of one guard to a few allocations
+            let target = len.max(capacity.saturating_mul(2));
+            let buffer = scratch.buffer;
+            let offset = scratch.end - capacity * size_of::<T>();
+            let end = size_of::<T>()
+                .checked_mul(target)
+                .and_then(|bytes| offset.checked_add(bytes))
+                .filter(|&end| end <= isize::MAX as usize)
+                .expect("too much scratch data");
+            // the next prepare reserves this so later frames fit in place
+            buffer.peak.set(buffer.peak.get().max(end));
+            match &mut scratch.inner {
+                ScratchInner::Ref(values) => {
+                    let newest = buffer.used.get() == scratch.end;
+                    if newest && end <= buffer.bump.capacity() {
+                        // safety: as the newest guard nothing else borrows this aligned range up to capacity
+                        *values = unsafe { core::slice::from_raw_parts_mut(buffer.slots(offset, target), target) };
+                        buffer.used.set(end);
+                    } else {
+                        let mut owned = Vec::with_capacity(target);
+                        owned.extend_from_slice(&values[..scratch.len]);
+                        owned.resize(target, MaybeUninit::uninit());
+                        if newest {
+                            buffer.used.set(scratch.start);
+                        }
+                        scratch.inner = ScratchInner::Owned(owned);
+                    }
+                }
+                ScratchInner::Owned(values) => values.resize(target, MaybeUninit::uninit()),
+            }
+            scratch.end = end;
+        }
+
+        if len > self.capacity() {
+            reallocate(self, len);
+        }
     }
 }
 
@@ -175,7 +221,7 @@ impl<T: Copy> Drop for Scratch<'_, T> {
         // gaps from guards dropped out of order remain until the last guard drops
         if live == 0 {
             self.buffer.used.set(self.buffer.bump.used());
-        } else if self.buffer.used.get() == self.end {
+        } else if matches!(self.inner, ScratchInner::Ref(_)) && self.buffer.used.get() == self.end {
             self.buffer.used.set(self.start);
         }
     }

@@ -29,9 +29,9 @@ blit::builder! {
     }
 }
 
-impl<'a, T: Scalar> ScrollList<'a, T> {
+impl<'state, T: Scalar> ScrollList<'state, T> {
     /// starts the list in `ui`, whose rows then come from [`Rows::next`]
-    pub fn begin<C, S>(self, mut ui: Ui<'a, C, S>) -> Rows<'a, C>
+    pub fn begin<'ui, C, S>(self, mut ui: Ui<'ui, C, S>) -> Rows<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
         S: state::NoLayout,
@@ -211,12 +211,12 @@ impl<'a, T: Scalar> ScrollList<'a, T> {
 ///
 /// rows are keyed by their index unless [`Rows::keys`] names them.
 /// finish with [`Rows::scrollbar`] to draw a scrollbar
-pub struct Rows<'a, C: Context, K = fn(usize) -> usize> {
-    list: List<'a, C>,
+pub struct Rows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
+    list: List<'state, 'ui, C>,
     keys: K,
 }
 
-impl<'a, C: Context, K> Rows<'a, C, K> {
+impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
     /// the next row to build and its index, until the viewport is covered
     #[allow(clippy::should_implement_trait)]
     pub fn next<O: Key>(&mut self) -> Option<(usize, Ui<'_, C>)>
@@ -227,7 +227,7 @@ impl<'a, C: Context, K> Rows<'a, C, K> {
     }
 
     /// names the row at each index, so a row keeps its state as rows before it come and go
-    pub fn keys<F, O>(self, keys: F) -> Rows<'a, C, F>
+    pub fn keys<F, O>(self, keys: F) -> Rows<'state, 'ui, C, F>
     where
         F: FnMut(usize) -> O,
         O: Key,
@@ -255,9 +255,9 @@ impl<'a, C: Context, K> Rows<'a, C, K> {
 }
 
 // everything but the keys, which finishes state updates when dropped and so cannot be taken apart
-struct List<'a, C: Context> {
-    state: &'a mut ScrollListState<C::Scalar>,
-    content: Ui<'a, C, state::Open<VirtualLayout<C::Scalar>>>,
+struct List<'state, 'ui, C: Context> {
+    state: &'state mut ScrollListState<C::Scalar>,
+    content: Ui<'ui, C, state::Open<VirtualLayout<C::Scalar>>>,
     parts: Scope,
     rows: Scope,
     axis: Axis,
@@ -276,7 +276,7 @@ struct List<'a, C: Context> {
     progress: Option<ThumbProgress>,
 }
 
-impl<C: Context> List<'_, C> {
+impl<C: Context> List<'_, '_, C> {
     fn next<K: Key>(&mut self, key: impl FnOnce(usize) -> K) -> Option<(usize, Ui<'_, C>)> {
         if self.phase == Phase::Done {
             return None;
@@ -408,7 +408,7 @@ impl<C: Context> List<'_, C> {
     }
 }
 
-impl<C: Context> Drop for List<'_, C> {
+impl<C: Context> Drop for List<'_, '_, C> {
     fn drop(&mut self) {
         self.finish();
     }
@@ -695,77 +695,102 @@ struct VirtualLayout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
     type Item = ListItem;
 
-    fn layout(&self, cx: &mut LayoutCx<'_, C, Self::Item>, constraints: Constraints<T>) -> Size<T> {
-        let axis = self.axis;
-        let cross = axis.other();
-        // rows keep the bounds they were measured with until the viewport geometry catches up
-        let mut window = Window {
-            first: self.anchor.index,
-            end: self.anchor.index,
-            ..Window::default()
-        };
-        let mut track = None;
-        let mut thumb = None;
-        for child in cx.children() {
-            match cx.item(child).0 {
-                Kind::Row(index) => {
-                    let extent = axis.extent(cx.layout_child(child, self.row_bounds));
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+        if axis == self.axis {
+            let mut window = Window {
+                first: self.anchor.index,
+                end: self.anchor.index,
+                ..Window::default()
+            };
+            for child in cx.children() {
+                if let Kind::Row(index) = cx.item(child).0 {
+                    let extent = cx.fit(child, axis);
                     window.push(self.anchor, index, extent);
                 }
-                Kind::Track(progress) => track = Some((child, progress)),
-                Kind::Thumb => thumb = Some(child),
             }
-        }
-        let content_extent = window.after_anchor.endpoint(window.before_anchor);
-        let mut size = Size::ZERO;
-        axis.set_extent(
-            &mut size,
+            let content_extent = window.after_anchor.endpoint(window.before_anchor);
             content_extent.endpoint(if self.count == Some(window.end) {
                 T::ZERO
             } else {
                 axis.extent(self.size)
-            }),
-        );
-        let width = cross.extent(constraints.max);
-        cross.set_extent(
-            &mut size,
-            if width.is_finite() {
-                width
+            })
+        } else {
+            let cross = axis.extent(self.size);
+            if cross > T::ZERO {
+                cross
             } else {
-                cross.extent(self.size)
-            },
-        );
-        let size = constraints.constrain(size);
-        let offset = window.offset(axis.extent(size), self.count);
-        let mut positions = Window::default();
-        for child in cx.children() {
-            if let Kind::Row(index) = cx.item(child).0 {
-                let extent = axis.extent(cx.size(child));
-                let top = positions
-                    .push(self.anchor, index, extent)
-                    .endpoint(window.before_anchor)
-                    - offset;
-                let position = match axis {
-                    Axis::Horizontal => Point::new(top, T::ZERO),
-                    Axis::Vertical => Point::new(T::ZERO, top),
-                };
-                cx.set_child_position(child, position);
+                let mut max = T::ZERO;
+                for child in cx.children() {
+                    if let Kind::Row(_) = cx.item(child).0 {
+                        max = max.max(cx.fit(child, axis));
+                    }
+                }
+                max
             }
         }
-        if size != self.size
-            || offset < T::ZERO
-            || content_extent - offset < axis.extent(size) && self.count != Some(window.end)
-        {
+    }
+
+    fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
+        let mut track = None;
+        let mut thumb = None;
+        if axis == self.axis {
+            let mut window = Window {
+                first: self.anchor.index,
+                end: self.anchor.index,
+                ..Window::default()
+            };
+            for child in cx.children() {
+                match cx.item(child).0 {
+                    Kind::Row(index) => {
+                        let row_extent = cx.set_extent(child, cx.fit(child, axis));
+                        window.push(self.anchor, index, row_extent);
+                    }
+                    Kind::Track(progress) => track = Some((child, progress)),
+                    Kind::Thumb => thumb = Some(child),
+                }
+            }
+            let content_extent = window.after_anchor.endpoint(window.before_anchor);
+            let offset = window.offset(extent, self.count);
+            let mut positions = Window::default();
+            for child in cx.children() {
+                if let Kind::Row(index) = cx.item(child).0 {
+                    let row_extent = axis.extent(cx.size(child));
+                    let top = positions
+                        .push(self.anchor, index, row_extent)
+                        .endpoint(window.before_anchor)
+                        - offset;
+                    cx.set_offset(child, top);
+                }
+            }
+            if offset < T::ZERO || content_extent - offset < extent && self.count != Some(window.end) {
+                cx.request_frame();
+            }
+            if let Some(((track, progress), thumb)) = track.zip(thumb) {
+                self.scrollbar.distribute_main(cx, extent, progress, track, thumb);
+            }
+        } else {
+            for child in cx.children() {
+                match cx.item(child).0 {
+                    Kind::Row(_) => {
+                        let assigned = axis
+                            .extent(self.row_bounds.max)
+                            .min(extent)
+                            .max(axis.extent(self.row_bounds.min));
+                        cx.set_extent(child, assigned);
+                        cx.set_offset(child, T::ZERO);
+                    }
+                    Kind::Track(progress) => track = Some((child, progress)),
+                    Kind::Thumb => thumb = Some(child),
+                }
+            }
+            if let Some(((track, _), thumb)) = track.zip(thumb) {
+                let thickness = cx.fit(track, axis).min(extent);
+                self.scrollbar.distribute_cross(cx, extent, thickness, track, thumb);
+            }
+        }
+        if axis == Axis::Vertical && cx.size(cx.node()) != self.size {
             cx.request_frame();
         }
-        if let Some(((track, progress), thumb)) = track.zip(thumb) {
-            // the track's own size sets the scrollbar thickness
-            let thickness = cross
-                .extent(cx.layout_child(track, Constraints::loose(constraints.max)))
-                .min(cross.extent(size));
-            self.scrollbar.layout(cx, axis, size, progress, thickness, track, thumb);
-        }
-        size
     }
 }
 

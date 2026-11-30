@@ -53,13 +53,10 @@ impl<C: Context> Widget<C, state::Insert> for ResponsiveContent {
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         ui.measure(|_, constraints| {
+            let narrow = constraints.max.width < C::Scalar::from_f32(10.0);
             constraints.constrain(Size::new(
-                C::Scalar::from_f32(4.0),
-                if constraints.max.width < C::Scalar::from_f32(10.0) || !constraints.max.width.is_finite() {
-                    C::Scalar::from_f32(2.0)
-                } else {
-                    C::Scalar::from_f32(1.0)
-                },
+                C::Scalar::from_f32(if narrow { 4.0 } else { 10.0 }),
+                C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
             ))
         });
     }
@@ -84,7 +81,9 @@ fn absolute_percentages_use_the_target() {
             let target_id = target.id();
             target.insert(BoxContent(Size::new(6.0, 2.0)));
             drop(target);
-            root.child_in(Scope::ROOT, id).place(
+            root.place_in(
+                Scope::ROOT,
+                id,
                 target_id,
                 absolute::place()
                     .target_anchor(Anchor::BottomRight)
@@ -111,7 +110,9 @@ fn absolute_flips_then_clamps_into_the_screen() {
             target.insert(BoxContent(Size::new(6, 2)));
             drop(target);
             // flips above and clamps x
-            root.child_in(Scope::ROOT, popup).place(
+            root.place_in(
+                Scope::ROOT,
+                popup,
                 target_id,
                 absolute::place()
                     .target_anchor(Anchor::BottomLeft)
@@ -209,9 +210,11 @@ fn explicit_items_and_grid_accept_custom_layouts() {
     impl blit::Layout<TestContext> for Plain {
         type Item = ();
 
-        fn layout(&self, _: &mut blit::LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
-            bounds.constrain(Size::uniform(10.0))
+        fn fit(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis) -> f32 {
+            10.0
         }
+
+        fn distribute(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis, _: f32) {}
     }
 
     for use_grid in [false, true] {
@@ -249,7 +252,7 @@ fn flex_cross_grow_uses_fit_siblings_under_loose_constraints() {
         &mut TestContext,
         FrameInfo::new(Size::new(100.0, 100.0)),
         |ui: Ui<'_, TestContext>| {
-            let mut column = ui.layout(flex::column());
+            let mut column = ui.layout(flex::column().align(Align::Stretch));
             column.child_in(Scope::ROOT, header).build(|ui: Ui<'_, TestContext>| {
                 let mut row = ui.layout(flex::row());
                 row.child()
@@ -283,9 +286,15 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
     impl Layout<CountContext> for CountedFlex {
         type Item = flex::Item<f32>;
 
-        fn layout(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, bounds: Constraints<f32>) -> Size<f32> {
-            cx.context_mut().0[self.1] += 1;
-            self.0.layout(cx, bounds)
+        fn fit(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis) -> f32 {
+            self.0.fit(cx, axis)
+        }
+
+        fn distribute(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis, extent: f32) {
+            if axis == Axis::Vertical {
+                cx.context_mut().0[self.1] += 1;
+            }
+            self.0.distribute(cx, axis, extent)
         }
     }
 
@@ -303,8 +312,13 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                 FrameInfo::new(screen),
                 |ui: Ui<'_, CountContext>| {
                     let mut outer = ui.layout(flex::column().align(Align::Start));
+                    let root_item = match axis {
+                        Axis::Horizontal => flex::item().width(Sizing::grow()),
+                        Axis::Vertical => flex::item().height(Sizing::grow()),
+                    };
                     let mut root = outer
                         .child()
+                        .item(root_item)
                         .layout(CountedFlex(flex::layout(axis).gap(4.0), 0))
                         .pad(2.0);
                     let grow_item = match (axis, cross_fixed) {
@@ -370,20 +384,20 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
     impl Layout<TestContext> for UnboundedCross {
         type Item = ();
 
-        fn layout(&self, cx: &mut LayoutCx<'_, TestContext>, bounds: Constraints<f32>) -> Size<f32> {
-            let mut child_bounds = bounds;
-            match self.0 {
-                Axis::Horizontal => {
-                    child_bounds.min.height = self.1;
-                    child_bounds.max.height = f32::INFINITY;
-                }
-                Axis::Vertical => {
-                    child_bounds.min.width = self.1;
-                    child_bounds.max.width = f32::INFINITY;
-                }
-            }
+        fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> f32 {
             let child = cx.children().next().unwrap();
-            bounds.constrain(cx.layout_child(child, child_bounds))
+            let fit = cx.fit(child, axis);
+            if axis == self.0.other() { fit.max(self.1) } else { fit }
+        }
+
+        fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
+            let child = cx.children().next().unwrap();
+            if axis == self.0.other() {
+                cx.set_extent(child, cx.fit(child, axis).max(self.1));
+            } else {
+                cx.set_extent(child, extent);
+            }
+            cx.set_offset(child, 0.0);
         }
     }
 
@@ -426,10 +440,7 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                     if include_fit {
                         assert_eq!(axis.other().extent(area(&kernel, fit).unwrap().size()), 12.0);
                     }
-                    assert_eq!(
-                        axis.other().extent(area(&kernel, grow).unwrap().size()),
-                        if include_fit { 8.0 } else { 0.0 }
-                    );
+                    assert_eq!(axis.other().extent(area(&kernel, grow).unwrap().size()), 8.0);
                 }
             }
         }
@@ -664,7 +675,7 @@ fn percentage_children_share_rounded_space() {
         &mut Cells,
         FrameInfo::new(Size::new(3, 2)),
         |ui: Ui<'_, Cells>| {
-            let mut column = ui.layout(flex::column());
+            let mut column = ui.layout(flex::column().align(Align::Stretch));
             {
                 let mut row = column.child().layout(flex::row().align(Align::Start));
                 for id in &ids[..2] {
@@ -808,4 +819,57 @@ fn grid_preserves_an_animated_child_extent_with_a_larger_sibling() {
     assert_eq!(render(4, Duration::ZERO), 1);
     assert_eq!(render(4, Duration::from_millis(500)), 3);
     assert_eq!(render(4, Duration::from_secs(1)), 4);
+}
+
+#[test]
+fn vertical_wrap_relayouts_in_one_frame() {
+    let mut kernel = Kernel::default();
+    let vwrap = 1041;
+    for _ in 0..2 {
+        layout_frame(
+            &mut kernel,
+            &mut TestContext,
+            FrameInfo::new(Size::new(200.0, 100.0)),
+            |ui: Ui<'_, TestContext>| {
+                let mut col = ui.layout(flex::column());
+                col.child().insert(BoxContent(Size::new(10.0, 30.0)));
+                let mut wrap = col
+                    .child_in(Scope::ROOT, vwrap)
+                    .item(flex::item().height(Sizing::grow()))
+                    .layout(wrap::vertical());
+                for _ in 0..4 {
+                    // container children have zero height in round 0 fit(X)
+                    let mut card = wrap.child().layout(flex::column());
+                    card.child().insert(BoxContent(Size::new(15.0, 30.0)));
+                }
+            },
+        );
+        // 70px height fits 2 items of 30px per column -> 2 columns of 15px = 30px wide
+        assert_eq!(area(&kernel, vwrap), Some(Rect::new(0.0, 30.0, 30.0, 70.0)));
+    }
+}
+
+#[test]
+fn deep_nesting_and_nested_grids_stay_linear() {
+    fn build_nested_grid(ui: Ui<'_, TestContext>, depth: usize) {
+        if depth == 0 {
+            ui.build(|mut ui: Ui<'_, TestContext>| {
+                ui.insert(BoxContent(Size::new(10.0, 10.0)));
+            });
+            return;
+        }
+        let mut grid = ui.layout(grid::new(2));
+        grid.child()
+            .build(|ui: Ui<'_, TestContext>| build_nested_grid(ui, depth - 1));
+        grid.child().insert(BoxContent(Size::new(10.0, 20.0)));
+    }
+
+    let mut kernel = Kernel::default();
+    layout_frame(
+        &mut kernel,
+        &mut TestContext,
+        FrameInfo::new(Size::new(200.0, 200.0)),
+        |ui: Ui<'_, TestContext>| build_nested_grid(ui, 16),
+    );
+    assert_eq!(kernel.area(blit::Id::ROOT), Some(Rect::new(0.0, 0.0, 200.0, 200.0)));
 }

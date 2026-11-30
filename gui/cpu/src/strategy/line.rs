@@ -6,7 +6,7 @@ use blit::PhysicalRect;
 use super::{
     RenderStrategy,
     clip::{ClipId, ClipLine},
-    command::{CommandId, Payload},
+    command::{CommandId, Kind, Payload},
     raster,
 };
 use crate::{DamageTracker, Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderState};
@@ -53,6 +53,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
         let commands = &mut context.raster;
         let list = &context.list;
         let clips = &context.clips;
+        let corners = &mut context.corners;
         let images = &mut context.images;
         let text = &mut context.text;
         let buffer = &mut context.buffer;
@@ -126,9 +127,9 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     continue;
                 }
                 // corners only move one way within a zone so its first and last rows bound the opaque span
-                let clip = clips.line(id, line);
+                let clip = clips.line(id, line, corners);
                 until = until.min(clip.until);
-                let last = clips.line(id, clip.until.saturating_sub(1).max(line));
+                let last = clips.line(id, clip.until.saturating_sub(1).max(line), corners);
                 let opaque = if clip.range.is_empty() || last.range.is_empty() {
                     0..0
                 } else {
@@ -159,7 +160,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 if !self.span_occlusion {
                     continue;
                 }
-                let (span, zone) = commands.opaque_span(command, line, until, list, clips, images, text);
+                let (span, zone) = commands.opaque_span(command, line, until, list, clips, corners, images, text);
                 until = until.min(zone);
                 let (last, _) = commands.opaque_span(
                     command,
@@ -167,6 +168,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     until,
                     list,
                     clips,
+                    corners,
                     images,
                     text,
                 );
@@ -192,10 +194,12 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 core::mem::swap(&mut self.uncovered, &mut self.remaining);
             }
 
-            // resolve band wide colors in painter order since preparation fuses neighbors
+            // resolve band wide colors
             for draw in self.plan.iter_mut().rev() {
                 if let Row::Clip(0) = draw.row
-                    && let Payload::Rectangle(rectangle) = commands.prepare(draw.command, list, clips, images, text)
+                    && commands.metadata[draw.command as usize].kind == Kind::Rectangle
+                    && let Payload::Rectangle(rectangle) =
+                        commands.prepare(draw.command, list, clips, corners, images, text)
                     && let Some(color) = rectangle.uniform(line..until, draw.range.clone())
                 {
                     draw.row = Row::Fill(color);
@@ -245,9 +249,16 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     self.plan.sort_unstable_by_key(|draw| (draw.command, draw.range.start));
                 }
             }
-            let mut draw_line = |command, line, range: Range<i32>, coverage, row: PixelSpan<'_, B::Pixel>| {
+            let mut draw_line = |corners: &mut crate::raster::rounded::CornerCache,
+                                 command,
+                                 line,
+                                 range: Range<i32>,
+                                 coverage,
+                                 row: PixelSpan<'_, B::Pixel>| {
                 let span = PhysicalRect::new(range.start, line, range.end - range.start, 1);
-                raster::draw_line(commands, list, clips, command, line, span, coverage, images, text, row);
+                raster::draw_line(
+                    commands, list, clips, corners, command, line, span, coverage, images, text, row,
+                );
             };
             for line in line..until {
                 // draws sharing a clip sit next to each other so the last resolved clip row is reused
@@ -257,22 +268,42 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     let pixels = buffer.write_line(line as usize, x as usize..draw.range.end as usize);
                     match draw.row {
                         Row::Fill(color) => B::Pixel::blend_slice(pixels, color),
-                        Row::Clip(0) => draw_line(command, line, draw.range.clone(), 255, PixelSpan { x, pixels }),
+                        Row::Clip(0) => {
+                            draw_line(corners, command, line, draw.range.clone(), 255, PixelSpan { x, pixels })
+                        }
                         Row::Clip(clip) => {
                             shared.take_if(|(id, _)| *id != clip);
-                            let (_, clip) = shared.get_or_insert_with(|| (clip, clips.line(clip, line)));
-                            clip.for_each(draw.range.clone(), |range, coverage| {
+                            let (_, clip) = shared.get_or_insert_with(|| (clip, clips.line(clip, line, corners)));
+                            let (full, left, right) = clip.spans(draw.range.clone());
+                            if !full.is_empty() {
                                 draw_line(
+                                    corners,
                                     command,
                                     line,
-                                    range,
-                                    coverage,
+                                    full,
+                                    255,
                                     PixelSpan {
                                         x,
                                         pixels: &mut *pixels,
                                     },
-                                )
-                            });
+                                );
+                            }
+                            for col in left.chain(right) {
+                                let coverage = clip.coverage(col, clips, corners);
+                                if coverage != 0 {
+                                    draw_line(
+                                        corners,
+                                        command,
+                                        line,
+                                        col..col + 1,
+                                        coverage,
+                                        PixelSpan {
+                                            x,
+                                            pixels: &mut *pixels,
+                                        },
+                                    );
+                                }
+                            }
                         }
                     }
                 }
