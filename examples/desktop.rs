@@ -205,7 +205,6 @@ impl Application for App {
             let radius = BorderRadius::all(2.0);
             let text_style = TextStyle::new().size(14.0);
             let mut overlay = root
-                .child()
                 .place(
                     blit::Id::ROOT,
                     absolute::place()
@@ -421,33 +420,29 @@ impl Widget<DesktopContext> for &mut AnimationPage {
                         .layout(flex::column().gap(sz::XXS));
                     row.child()
                         .insert(Text::new(label).style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-                    let mut lane = row.child().item(flex::item().grow()).layout(()).clip(0.0);
+                    let mut lane = row.child().item(flex::item().grow()).clip(0.0);
                     lane.insert(panel(colors::CANVAS));
                     let lane_id = lane.id();
-                    let mut track = lane
-                        .child()
-                        .place(
-                            lane_id,
-                            absolute::place()
-                                .target_anchor(Anchor::Center)
-                                .child_anchor(Anchor::Center)
-                                .width(absolute::Sizing::percent(0.65))
-                                .height(absolute::Sizing::full()),
-                        )
-                        .layout(());
+                    let mut track = lane.place(
+                        lane_id,
+                        absolute::place()
+                            .target_anchor(Anchor::Center)
+                            .child_anchor(Anchor::Center)
+                            .width(absolute::Sizing::percent(0.65))
+                            .height(absolute::Sizing::full()),
+                    );
                     let marker = absolute::place()
                         .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
                         .child_anchor(Anchor::Center)
                         .width(20.0)
                         .height(20.0);
                     let track_id = track.id();
-                    track.child().place(track_id, marker).insert(
+                    track.place(track_id, marker).insert(
                         Rectangle::new()
                             .border(Border::solid(sz::BORDER, colors::CANVAS_BORDER))
                             .radius(BorderRadius::all(sz::XXS)),
                     );
                     track
-                        .child()
                         .place(track_id, marker)
                         .motion(Motion::new(animation).x().restart(restart))
                         .insert(
@@ -1323,30 +1318,30 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     }));
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
-        item.child().parent(canvas).z_index(1).build(|ui: Ui<'_>| {
-            let parent = ui.parent_id();
-            let mut badge = ui
-                .place(
-                    parent,
-                    absolute::place()
-                        .target_anchor(anchor)
-                        .child_anchor(Anchor::Center)
-                        .width(sz::BADGE_WIDTH * config.zoom)
-                        .height(sz::LG * config.zoom),
-                )
-                .layout(flex::row().align(Align::Center).justify(Justify::Center));
-            badge.insert(
-                Rectangle::new()
-                    .background(colors::BACKGROUND)
-                    .border(Border::solid(sz::BORDER, Color::WHITE))
-                    .radius(BorderRadius::all(sz::XXS)),
-            );
-            badge.child().insert(Text::new("ABS").style(TextStyle {
-                size: (sz::XS * config.zoom).max(sz::XS),
-                color: Color::WHITE,
-                ..TextStyle::default()
-            }));
-        });
+        let item_id = item.id();
+        let mut badge = item
+            .place(
+                item_id,
+                absolute::place()
+                    .target_anchor(anchor)
+                    .child_anchor(Anchor::Center)
+                    .width(sz::BADGE_WIDTH * config.zoom)
+                    .height(sz::LG * config.zoom),
+            )
+            .parent(canvas)
+            .z_index(1)
+            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        badge.insert(
+            Rectangle::new()
+                .background(colors::BACKGROUND)
+                .border(Border::solid(sz::BORDER, Color::WHITE))
+                .radius(BorderRadius::all(sz::XXS)),
+        );
+        badge.child().insert(Text::new("ABS").style(TextStyle {
+            size: (sz::XS * config.zoom).max(sz::XS),
+            color: Color::WHITE,
+            ..TextStyle::default()
+        }));
     }
 }
 

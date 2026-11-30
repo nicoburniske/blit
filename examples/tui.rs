@@ -156,7 +156,6 @@ impl Demo {
         if self.show_performance {
             let border = Border::new(colors::ACCENT).style(BorderStyle::Rounded);
             let mut overlay = root
-                .child()
                 .place(
                     blit::Id::ROOT,
                     absolute::place()
@@ -379,34 +378,29 @@ impl Widget<TuiContext> for &mut AnimationPage {
                     let mut track = row
                         .child()
                         .item(flex::item().width(Sizing::grow()).height(1))
-                        .layout(())
                         .clip(0);
                     track.insert(Block::new().background(colors::SURFACE_HIGH));
                     let track_id = track.id();
-                    let mut range = track
-                        .child()
-                        .place(
-                            track_id,
-                            absolute::place()
-                                .target_anchor(Anchor::Center)
-                                .child_anchor(Anchor::Center)
-                                .width(absolute::Sizing::percent(0.65))
-                                .height(absolute::Sizing::full()),
-                        )
-                        .layout(());
+                    let mut range = track.place(
+                        track_id,
+                        absolute::place()
+                            .target_anchor(Anchor::Center)
+                            .child_anchor(Anchor::Center)
+                            .width(absolute::Sizing::percent(0.65))
+                            .height(absolute::Sizing::full()),
+                    );
                     let marker = absolute::place()
                         .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
                         .child_anchor(Anchor::Center)
                         .width(3)
                         .height(1);
                     let range_id = range.id();
-                    range.child().place(range_id, marker).insert(
+                    range.place(range_id, marker).insert(
                         Text::new("│")
                             .color(colors::TEXT)
                             .options(TextOptions::new().horizontal_align(HorizontalAlign::Center)),
                     );
                     range
-                        .child()
                         .place(range_id, marker)
                         .motion(Motion::new(animation).x().restart(restart))
                         .insert(Block::new().background(if restart { colors::ACCENT_DARK } else { colors::ACCENT }));
@@ -517,29 +511,28 @@ impl Widget<TuiContext> for &mut Modal {
         ];
         let (_, accent) = palettes[self.accent];
         let mut modal = root
-            .child_in(Scope::ROOT, backdrop_key)
-            .parent(blit::Id::ROOT)
-            .z_index(1)
-            .place(
+            .place_in(
+                Scope::ROOT,
+                backdrop_key,
                 blit::Id::ROOT,
                 absolute::place()
                     .width(absolute::Sizing::full())
                     .height(absolute::Sizing::full()),
             )
-            .layout(());
+            .parent(blit::Id::ROOT)
+            .z_index(1);
         modal.insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
-        let mut panel = modal.child();
-        panel.interact(interact::press());
-        let parent = panel.parent_id();
-        let mut panel = panel
+        let modal_id = modal.id();
+        let mut panel = modal
             .place(
-                parent,
+                modal_id,
                 absolute::place()
                     .target_anchor(Anchor::Center)
                     .child_anchor(Anchor::Center),
             )
             .layout(flex::column().gap(1))
             .pad(1);
+        panel.interact(interact::press());
         panel.insert(
             Block::new()
                 .background(colors::SURFACE)
@@ -1427,21 +1420,21 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     );
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
-        item.child().parent(canvas).z_index(1).build(|ui: Ui<'_>| {
-            let parent = ui.parent_id();
-            let mut badge = ui
-                .place(
-                    parent,
-                    absolute::place()
-                        .target_anchor(anchor)
-                        .child_anchor(Anchor::Center)
-                        .width(unit.width * 2)
-                        .height(unit.height),
-                )
-                .layout(flex::row().align(Align::Center).justify(Justify::Center));
-            badge.insert(Block::new().background(colors::ACCENT_DARK));
-            badge.child().insert(Text::new("A").color(colors::TEXT));
-        });
+        let item_id = item.id();
+        let mut badge = item
+            .place(
+                item_id,
+                absolute::place()
+                    .target_anchor(anchor)
+                    .child_anchor(Anchor::Center)
+                    .width(unit.width * 2)
+                    .height(unit.height),
+            )
+            .parent(canvas)
+            .z_index(1)
+            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        badge.insert(Block::new().background(colors::ACCENT_DARK));
+        badge.child().insert(Text::new("A").color(colors::TEXT));
     }
 }
 

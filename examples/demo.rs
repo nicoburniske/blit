@@ -57,31 +57,39 @@ pub fn board<'a, C: Context>(
                 .pad(gap);
             decorate(&mut column, name);
             for &id in cards {
-                let mut node = column.child_in(tiles, id);
-                let response = node.interact(interact::drag());
+                let node_id = column.resolve(tiles, id);
+                let response = column.node(node_id).interact(interact::drag());
                 if response.active {
                     dragged = Some((id, response.position));
                 }
                 // it stays lifted on the release frame and lands from there the next
-                let Some(area) = (response.active || response.released).then(|| node.area()).flatten() else {
-                    node.item(item())
+                let Some(area) = (response.active || response.released)
+                    .then(|| column.node(node_id).area())
+                    .flatten()
+                else {
+                    column
+                        .child_in(tiles, id)
+                        .item(item())
                         .motion(Motion::new(spring).position().lift(Id::ROOT))
                         .build(|ui: Ui<'_, C>| card(ui, Some(id), false));
                     continue;
                 };
-                node.place(
-                    Id::ROOT,
-                    absolute::place()
-                        .x(area.x + response.delta.x)
-                        .y(area.y + response.delta.y)
-                        .width(area.width)
-                        .height(area.height),
-                )
-                .parent(Id::ROOT)
-                .z_index(1)
-                // no properties so it follows the pointer exactly and keeps its motion state
-                .motion(Motion::new(spring))
-                .build(|ui: Ui<'_, C>| card(ui, Some(id), true));
+                column
+                    .place_in(
+                        tiles,
+                        id,
+                        Id::ROOT,
+                        absolute::place()
+                            .x(area.x + response.delta.x)
+                            .y(area.y + response.delta.y)
+                            .width(area.width)
+                            .height(area.height),
+                    )
+                    .parent(Id::ROOT)
+                    .z_index(1)
+                    // no properties so it follows the pointer exactly and keeps its motion state
+                    .motion(Motion::new(spring))
+                    .build(|ui: Ui<'_, C>| card(ui, Some(id), true));
                 // the gap where it lands
                 column.child().item(item()).build(|ui: Ui<'_, C>| card(ui, None, false));
             }

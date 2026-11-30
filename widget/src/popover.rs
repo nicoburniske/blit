@@ -95,14 +95,15 @@ impl<T: Scalar> Popover<'_, T> {
         let open = state.open;
         let mut root = ui.layout(flex::column().align(Align::Start));
         if open && self.close != PopoverClose::Manual {
-            root.child_in(scope, BACKDROP)
-                .parent(self.parent)
-                .z_index(1)
-                .place(
-                    self.parent,
-                    absolute::place().width(Sizing::full()).height(Sizing::full()),
-                )
-                .insert(());
+            root.place_in(
+                scope,
+                BACKDROP,
+                self.parent,
+                absolute::place().width(Sizing::full()).height(Sizing::full()),
+            )
+            .parent(self.parent)
+            .z_index(1)
+            .insert(());
         }
         PopoverTrigger {
             press,
@@ -185,11 +186,10 @@ impl<C: Context> PopoverContent<'_, C> {
         }
         // stacks above the backdrop as its later sibling
         self.root
-            .child_in(self.scope, CONTENT)
+            .place_in(self.scope, CONTENT, self.trigger_id, self.place)
             .parent(self.parent)
             .z_index(1)
             .hit(self.hit)
-            .place(self.trigger_id, self.place)
             .layout(())
             .child()
             .build(content);

@@ -81,7 +81,9 @@ fn absolute_percentages_use_the_target() {
             let target_id = target.id();
             target.insert(BoxContent(Size::new(6.0, 2.0)));
             drop(target);
-            root.child_in(Scope::ROOT, id).place(
+            root.place_in(
+                Scope::ROOT,
+                id,
                 target_id,
                 absolute::place()
                     .target_anchor(Anchor::BottomRight)
@@ -108,7 +110,9 @@ fn absolute_flips_then_clamps_into_the_screen() {
             target.insert(BoxContent(Size::new(6, 2)));
             drop(target);
             // flips above and clamps x
-            root.child_in(Scope::ROOT, popup).place(
+            root.place_in(
+                Scope::ROOT,
+                popup,
                 target_id,
                 absolute::place()
                     .target_anchor(Anchor::BottomLeft)
