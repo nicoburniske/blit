@@ -30,7 +30,7 @@ blit::builder! {
 
 impl<C> Widget<C> for TextInput<'_>
 where
-    C: Context + blit_widget::Context,
+    C: Context + blit_widget::Context + blit_widget::Clipboard,
     C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
 {
     type Response = TextInputResponse;

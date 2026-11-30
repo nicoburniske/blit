@@ -10,6 +10,8 @@ pub struct TuiContext {
     pub store: FrameStore,
     pub should_quit: bool,
     pub(crate) stages: Stages,
+    pub(crate) pending_copy: Option<String>,
+    pub(crate) pending_paste: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +56,18 @@ impl blit_widget::Context for TuiContext {
     const MOUSE_SLOP: i32 = 1;
 }
 
+impl blit_widget::Clipboard for TuiContext {
+    fn copy(&mut self, text: &str) {
+        self.pending_copy = Some(text.into());
+    }
+
+    fn request_paste(&mut self) {}
+
+    fn paste(&self) -> Option<&str> {
+        self.pending_paste.as_deref()
+    }
+}
+
 impl AsMut<TuiContext> for TuiContext {
     fn as_mut(&mut self) -> &mut TuiContext {
         self
@@ -75,6 +89,8 @@ impl TuiContext {
             store: FrameStore::default(),
             should_quit: false,
             stages,
+            pending_copy: None,
+            pending_paste: None,
         }
     }
 }

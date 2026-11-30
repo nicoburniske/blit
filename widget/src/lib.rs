@@ -24,6 +24,12 @@ pub trait Context: blit::Context {
     const MOUSE_SLOP: Self::Scalar;
 }
 
+pub trait Clipboard {
+    fn copy(&mut self, text: &str);
+    fn request_paste(&mut self);
+    fn paste(&self) -> Option<&str>;
+}
+
 #[cfg(test)]
 mod test {
     use std::time::Duration;

@@ -29,9 +29,15 @@ pub use self::{
 
 pub type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TuiContext, S>;
 
-pub trait Context: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
+pub trait Context:
+    blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + blit::HasFrameStore + AsMut<TuiContext>
+{
+}
 
-impl<C> Context for C where C: blit_widget::Context<Scalar = i32> + blit::HasFrameStore + AsMut<TuiContext> {}
+impl<C> Context for C where
+    C: blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + blit::HasFrameStore + AsMut<TuiContext>
+{
+}
 
 use std::{
     io,
@@ -159,6 +165,7 @@ where
                     render(ui);
                 }
             });
+            context.as_mut().pending_paste = None;
             context.as_mut().profiler.mark(stages.build, || self.started.elapsed());
             self.kernel.layout(context);
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
@@ -249,6 +256,10 @@ where
                         context.as_mut().renderer.resize(self.config);
                         result.redraw = true;
                     }
+                }
+                protocol::Event::Paste(character) => {
+                    context.as_mut().pending_paste.get_or_insert_default().push(*character);
+                    result.redraw = true;
                 }
                 _ => {}
             }
@@ -361,12 +372,22 @@ where
     }
 
     pub fn present(&mut self, context: &mut C) -> io::Result<()> {
+        let copy = context.as_mut().pending_copy.take();
         let output = context.as_mut().renderer.output();
         // avoid flushing when rendering produced no terminal changes
-        if output.is_empty() {
+        if output.is_empty() && copy.is_none() {
             return Ok(());
         }
-        self.terminal.write_all(output)?;
+        if !output.is_empty() {
+            self.terminal.write_all(output)?;
+        }
+        if let Some(text) = copy {
+            let mut sequence = String::with_capacity(9 + text.len().div_ceil(3) * 4);
+            sequence.push_str("\x1b]52;c;");
+            protocol::encode_base64(text.as_bytes(), &mut sequence);
+            sequence.push_str("\x1b\\");
+            self.terminal.write_all(sequence.as_bytes())?;
+        }
         self.terminal.flush()
     }
 

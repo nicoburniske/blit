@@ -286,14 +286,17 @@ fn paste_is_literal_and_streamed() {
     let input = format!("\x1b[200~{content}\x1b[201~z");
     for split in 0..=input.len() {
         let mut parser = Parser::default();
-        let mut actual = String::new();
+        let mut pasted = String::new();
+        let mut typed = String::new();
         let mut emit = |event| match event {
-            Event::Text(c) => actual.push(c),
+            Event::Paste(c) => pasted.push(c),
+            Event::Text(c) => typed.push(c),
             _ => panic!("paste became a command"),
         };
         parser.parse(&input.as_bytes()[..split], &mut emit);
         parser.parse(&input.as_bytes()[split..], &mut emit);
-        assert_eq!(actual, format!("{content}z"));
+        assert_eq!(pasted, content);
+        assert_eq!(typed, "z");
     }
 }
 

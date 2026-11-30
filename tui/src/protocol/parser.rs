@@ -24,12 +24,12 @@ impl Parser {
                         };
                     } else {
                         for &literal in &END[..matched] {
-                            self.text(literal, &mut emit);
+                            self.text(literal, |character| emit(Event::Paste(character)));
                         }
                         let matched = usize::from(byte == END[0]);
                         self.state = State::Paste(matched);
                         if matched == 0 {
-                            self.text(byte, &mut emit);
+                            self.text(byte, |character| emit(Event::Paste(character)));
                         }
                     }
                 }
@@ -49,7 +49,7 @@ impl Parser {
                         }));
                     }
                     0x00..=0x1f => self.utf8.clear(),
-                    _ => self.text(byte, &mut emit),
+                    _ => self.text(byte, |character| emit(Event::Text(character))),
                 },
                 State::Escape => {
                     self.sequence.clear();
@@ -308,7 +308,7 @@ impl Parser {
 }
 
 impl Parser {
-    fn text(&mut self, byte: u8, emit: &mut impl FnMut(Event)) {
+    fn text(&mut self, byte: u8, mut emit: impl FnMut(char)) {
         if byte & 0xc0 != 0x80 {
             self.utf8.clear();
         }
@@ -316,7 +316,7 @@ impl Parser {
         match std::str::from_utf8(&self.utf8) {
             Ok(text) => {
                 if let Some(character) = text.chars().next() {
-                    emit(Event::Text(character));
+                    emit(character);
                 }
                 self.utf8.clear();
             }

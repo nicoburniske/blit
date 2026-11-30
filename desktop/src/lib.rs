@@ -9,6 +9,7 @@ pub use self::{
     event_loop::{Session, run},
 };
 
+mod clipboard;
 mod context;
 #[cfg(feature = "cpu")]
 pub mod cpu;
@@ -75,7 +76,7 @@ impl<T> EventLoopProxy<T> {
             .send_event(event_loop::Event::Input(input))
             .map_err(|error| match error.0 {
                 event_loop::Event::Input(input) => EventLoopClosed(input),
-                event_loop::Event::TasksReady => unreachable!(),
+                event_loop::Event::TasksReady | event_loop::Event::Paste(_) => unreachable!(),
             })
     }
 }

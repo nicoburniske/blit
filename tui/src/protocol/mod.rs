@@ -8,6 +8,7 @@ use crate::color::PaletteSlot;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Text(char),
+    Paste(char),
     Key(Key),
     Mouse {
         kind: MouseKind,
@@ -107,6 +108,52 @@ pub fn query_colors(output: &mut impl Write) -> io::Result<()> {
         write!(output, "\x1b]4;{index};?\x1b\\")?;
     }
     Ok(())
+}
+
+pub fn encode_base64(input: &[u8], output: &mut String) {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let encoded = input.len().div_ceil(3) * 4;
+    output.reserve(encoded);
+    // safety: every written byte is ascii from TABLE or '=' and all `encoded` bytes are initialized
+    unsafe {
+        let output = output.as_mut_vec();
+        let start = output.len();
+        let dst = &mut output.spare_capacity_mut()[..encoded];
+        let groups = input.chunks_exact(3);
+        let remainder = groups.remainder();
+        let mut out_groups = dst.chunks_exact_mut(4);
+        for (group, out) in groups.zip(&mut out_groups) {
+            let bits = (u32::from(group[0]) << 16) | (u32::from(group[1]) << 8) | u32::from(group[2]);
+            out.write_copy_of_slice(&[
+                TABLE[((bits >> 18) & 0x3f) as usize],
+                TABLE[((bits >> 12) & 0x3f) as usize],
+                TABLE[((bits >> 6) & 0x3f) as usize],
+                TABLE[(bits & 0x3f) as usize],
+            ]);
+        }
+        match remainder {
+            [a] => {
+                let bits = u32::from(*a) << 16;
+                out_groups.next().unwrap().write_copy_of_slice(&[
+                    TABLE[((bits >> 18) & 0x3f) as usize],
+                    TABLE[((bits >> 12) & 0x3f) as usize],
+                    b'=',
+                    b'=',
+                ]);
+            }
+            [a, b] => {
+                let bits = (u32::from(*a) << 16) | (u32::from(*b) << 8);
+                out_groups.next().unwrap().write_copy_of_slice(&[
+                    TABLE[((bits >> 18) & 0x3f) as usize],
+                    TABLE[((bits >> 12) & 0x3f) as usize],
+                    TABLE[((bits >> 6) & 0x3f) as usize],
+                    b'=',
+                ]);
+            }
+            _ => {}
+        }
+        output.set_len(start + encoded);
+    }
 }
 
 #[cfg(test)]

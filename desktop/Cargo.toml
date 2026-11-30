@@ -21,11 +21,14 @@ blit-widget.workspace = true
 pollster = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+smithay-clipboard = "0.7.3"
 softbuffer = { version = "0.4.8", default-features = false, features = ["wayland", "wayland-dlopen"], optional = true }
 wgpu = { workspace = true, features = ["std", "vulkan"], optional = true }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSPasteboard"] }
+objc2-foundation = { version = "0.2.2", default-features = false, features = ["NSArray", "NSString"] }
 softbuffer = { version = "0.4.8", default-features = false, optional = true }
 wgpu = { workspace = true, features = ["std", "metal"], optional = true }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }

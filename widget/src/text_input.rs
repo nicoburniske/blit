@@ -7,7 +7,7 @@ use blit::{
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use crate::{Context, interact};
+use crate::{Clipboard, Context, interact};
 
 const DEFAULT_MAX_UNDOS: usize = 100;
 const UNDO_GROUP_WINDOW: Duration = Duration::from_secs(1);
@@ -52,6 +52,9 @@ pub enum Edit {
         extend: bool,
     },
     SelectAll,
+    Copy,
+    Cut,
+    Paste,
     Undo,
     Redo,
     Submit,
@@ -111,6 +114,12 @@ impl<T: Scalar> State<T> {
         &self.value
     }
 
+    pub fn selected_text(&self) -> &str {
+        let cursor = self.value.floor_char_boundary(self.cursor);
+        let anchor = self.value.floor_char_boundary(self.anchor);
+        &self.value[cursor.min(anchor)..cursor.max(anchor)]
+    }
+
     /// replaces the text and clears the undo history it no longer matches
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.value = value.into();
@@ -156,7 +165,7 @@ pub struct Response {
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
 /// the queries reuse the run `text_run` registers, which is returned for painting
-pub fn drive<C: Context, R: Copy>(
+pub fn drive<C: Context + Clipboard, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,
     multiline: bool,
@@ -179,6 +188,18 @@ pub fn drive<C: Context, R: Copy>(
         ui.clear_focus();
         focused = false;
     }
+    if focused {
+        match editing {
+            Some(Edit::Copy | Edit::Cut) => {
+                let selected = state.selected_text();
+                if !selected.is_empty() {
+                    ui.context_mut().copy(selected);
+                }
+            }
+            Some(Edit::Paste) => ui.context_mut().request_paste(),
+            _ => {}
+        }
+    }
     let input_text = match ui.input() {
         Input::Text(text) => text.as_str(),
         _ => "",
@@ -186,6 +207,9 @@ pub fn drive<C: Context, R: Copy>(
     // line moves start from the caret as drawn before the edit clears upstream
     let (before, upstream) = ((state.cursor, state.anchor), state.upstream);
     let mut response = state.update(if focused { editing } else { None }, input_text, multiline, ui.time());
+    if focused && let Some(text) = ui.context().paste() {
+        response.changed |= state.paste(text, multiline, ui.time());
+    }
     response.focused = focused;
     let run = text_run(ui.context_mut(), &state.value);
     if let Some(area) = ui.area().map(|area| area.inset(padding)) {
@@ -315,12 +339,15 @@ impl<T: Scalar> State<T> {
         self.upstream &= edit.is_none();
         let mut response = Response::default();
         match edit {
-            Some(Edit::Insert) => response.changed = self.insert_text(text, multiline, now),
-            Some(Edit::InsertNewline) => response.changed = self.insert_text("\n", multiline, now),
+            Some(Edit::Insert) => response.changed = self.insert_text(text, multiline, true, now),
+            Some(Edit::InsertNewline) => response.changed = self.insert_text("\n", multiline, true, now),
             Some(Edit::SelectAll) => {
                 self.anchor = 0;
                 self.cursor = self.value.len();
                 self.last_edit = None;
+            }
+            Some(Edit::Cut) if self.cursor != self.anchor => {
+                response.changed = self.delete(EditKind::DeleteBackward, false, now);
             }
             Some(Edit::DeleteBackward) => response.changed = self.delete(EditKind::DeleteBackward, false, now),
             Some(Edit::DeleteForward) => response.changed = self.delete(EditKind::DeleteForward, false, now),
@@ -370,6 +397,15 @@ impl<T: Scalar> State<T> {
         response
     }
 
+    pub fn paste(&mut self, text: &str, multiline: bool, now: Duration) -> bool {
+        self.cursor = self.value.floor_char_boundary(self.cursor);
+        self.anchor = self.value.floor_char_boundary(self.anchor);
+        self.offset = Point::new(self.offset.x.max(T::ZERO), self.offset.y.max(T::ZERO));
+        self.preferred_x = None;
+        self.upstream = false;
+        self.insert_text(text, multiline, false, now)
+    }
+
     pub fn move_to(&mut self, offset: usize, extend: bool) {
         self.cursor = boundary(&self.value, offset);
         if !extend {
@@ -406,6 +442,9 @@ pub fn default_keymap(event: KeyboardEvent<'_>, multiline: bool) -> Option<Edit>
             };
             Some(match key.key {
                 Key::Character('a' | 'A') if shortcut => Edit::SelectAll,
+                Key::Character('c' | 'C') if shortcut => Edit::Copy,
+                Key::Character('x' | 'X') if shortcut => Edit::Cut,
+                Key::Character('v' | 'V') if shortcut => Edit::Paste,
                 Key::Character('z' | 'Z') if shortcut && extend => Edit::Redo,
                 Key::Character('z' | 'Z') if shortcut => Edit::Undo,
                 Key::Character('y' | 'Y') if !macos && shortcut => Edit::Redo,
@@ -507,15 +546,14 @@ impl<T: Scalar> State<T> {
         true
     }
 
-    fn insert_text(&mut self, text: &str, multiline: bool, now: Duration) -> bool {
-        let allowed = |character: char| !character.is_control() || (multiline && character == '\n');
-        let mut chunks = text
-            .split(|character| !allowed(character))
-            .filter(|chunk| !chunk.is_empty());
-        let Some(first) = chunks.next() else {
+    fn insert_text(&mut self, text: &str, multiline: bool, merge: bool, now: Duration) -> bool {
+        if !text
+            .chars()
+            .any(|character| !character.is_control() || (multiline && matches!(character, '\n' | '\r')))
+        {
             return false;
-        };
-        let single_char = text.chars().count() == 1 && text != "\n";
+        }
+        let single_char = merge && text.chars().count() == 1 && !matches!(text, "\n" | "\r");
         let (sel_start, sel_end) = self.selection();
         let had_selection = sel_start != sel_end;
         let (prev_cursor, prev_anchor) = (self.cursor, self.anchor);
@@ -529,9 +567,22 @@ impl<T: Scalar> State<T> {
             self.cursor = sel_start;
         }
         let mut cursor = self.cursor;
-        for chunk in core::iter::once(first).chain(chunks) {
-            self.value.insert_str(cursor, chunk);
-            cursor += chunk.len();
+        let mut prev_cr = false;
+        for chunk in text.split_inclusive(char::is_control) {
+            let trimmed = chunk.trim_end_matches(char::is_control);
+            if !trimmed.is_empty() {
+                self.value.insert_str(cursor, trimmed);
+                cursor += trimmed.len();
+            }
+            if multiline && let Some(control) = chunk.chars().next_back().filter(|c| c.is_control()) {
+                if control == '\r' || (control == '\n' && !prev_cr) {
+                    self.value.insert(cursor, '\n');
+                    cursor += 1;
+                }
+                prev_cr = control == '\r';
+            } else {
+                prev_cr = false;
+            }
         }
         let inserted = cursor - self.cursor;
         // text joining a following grapheme leaves the caret after the whole cluster

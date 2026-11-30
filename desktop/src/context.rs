@@ -9,11 +9,14 @@ use blit_gui::{
 use blit_profile::FrameProfiler;
 use winit::window::Window;
 
-use crate::{GraphicsBackend, GraphicsError};
+use crate::{GraphicsBackend, GraphicsError, clipboard::Clipboard};
 
 pub struct DesktopContext<G> {
     pub profiler: FrameProfiler,
     pub graphics: G,
+    pub(crate) clipboard: Option<Clipboard>,
+    pub(crate) paste_requested: bool,
+    pub(crate) pending_paste: Option<String>,
     pub(crate) window: Option<Arc<Window>>,
 }
 
@@ -22,6 +25,9 @@ impl<G: GraphicsBackend> DesktopContext<G> {
         Self {
             profiler: FrameProfiler::default(),
             graphics,
+            clipboard: None,
+            paste_requested: false,
+            pending_paste: None,
             window: None,
         }
     }
@@ -65,6 +71,22 @@ impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
 impl<G: GraphicsBackend> blit_widget::Context for DesktopContext<G> {
     const SLOP: f32 = 6.0;
     const MOUSE_SLOP: f32 = 2.0;
+}
+
+impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
+    fn copy(&mut self, text: &str) {
+        if let Some(clipboard) = &mut self.clipboard {
+            clipboard.copy(text);
+        }
+    }
+
+    fn request_paste(&mut self) {
+        self.paste_requested = true;
+    }
+
+    fn paste(&self) -> Option<&str> {
+        self.pending_paste.as_deref()
+    }
 }
 
 impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {

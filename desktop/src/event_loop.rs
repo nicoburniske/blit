@@ -13,17 +13,18 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize as WindowSize, PhysicalPosition, PhysicalSize},
     event::{ElementState, Ime, MouseButton as WinitMouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy as WinitEventLoopProxy},
     keyboard::{Key as WindowKey, NamedKey},
     platform::pump_events::{EventLoopExtPumpEvents, PumpStatus},
     window::{Window, WindowId},
 };
 
-use crate::{Application, Config, DesktopContext, EventLoopProxy, GraphicsBackend, RunError, Ui};
+use crate::{Application, Config, DesktopContext, EventLoopProxy, GraphicsBackend, RunError, Ui, clipboard::Clipboard};
 
 pub enum Event<T> {
     Input(T),
     TasksReady,
+    Paste(String),
 }
 
 pub fn run<A>(config: Config<A::Graphics>) -> Result<(), RunError>
@@ -129,6 +130,7 @@ struct Active<A: Application> {
     context: DesktopContext<A::Graphics>,
     stages: Stages,
     kernel: Kernel<DesktopContext<A::Graphics>>,
+    proxy: WinitEventLoopProxy<Event<A::Input>>,
     window: Arc<Window>,
     ui_scale: f32,
     render_deferred: bool,
@@ -229,7 +231,11 @@ impl<A: Application> Runner<A> {
             .kernel
             .next_timer_deadline()
             .is_some_and(|deadline| time >= deadline);
-        if self.inputs.is_empty() && !active.kernel.has_pending_redraw() && !timer_due {
+        if self.inputs.is_empty()
+            && !active.kernel.has_pending_redraw()
+            && !timer_due
+            && active.context.pending_paste.is_none()
+        {
             return;
         }
         let scale = active.scale();
@@ -244,12 +250,18 @@ impl<A: Application> Runner<A> {
                 .build(&mut active.context, info, time, input, |ui: Ui<'_, A::Graphics>| {
                     active.app.build(ui)
                 });
+            active.context.pending_paste = None;
             active.context.profiler.mark(stages.build, || self.started_at.elapsed());
             active.kernel.layout(&mut active.context);
             active
                 .context
                 .profiler
                 .mark(stages.layout, || self.started_at.elapsed());
+        }
+        if std::mem::take(&mut active.context.paste_requested)
+            && let Some(clipboard) = &active.context.clipboard
+        {
+            clipboard.request_paste(active.proxy.clone());
         }
         active.kernel.paint(&mut active.context);
         active.context.profiler.mark(stages.paint, || self.started_at.elapsed());
@@ -314,11 +326,13 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
         }
         context.graphics.set_scale(window.scale_factor() as f32);
         let kernel = Kernel::default();
-        let wake = input.inner.clone();
+        let proxy = input.inner.clone();
+        let wake = proxy.clone();
         let executor = LocalExecutor::new(move || {
             let _ = wake.send_event(Event::TasksReady);
         });
         let root = executor.root();
+        context.clipboard = Clipboard::new(window.clone());
         context.window = Some(window.clone());
         let app = A::new(input, root, &mut context);
         let mut active = Box::new(Active {
@@ -327,6 +341,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             context,
             stages,
             kernel,
+            proxy,
             window,
             ui_scale: 1.0,
             render_deferred: false,
@@ -358,6 +373,10 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 true
             }
             Event::TasksReady => active.executor.run_ready(&mut active.app),
+            Event::Paste(text) => {
+                active.context.pending_paste = Some(text);
+                true
+            }
         };
         if request_frame {
             active.kernel.request_frame();
