@@ -1,7 +1,12 @@
+pub mod blur;
+pub mod clear;
 pub mod fill;
 pub mod image;
 pub mod image_patch;
 pub mod mesh;
+pub mod path;
 pub mod rectangle;
 pub mod rounded;
+pub mod shadow;
+pub mod text;
 pub mod triangle;

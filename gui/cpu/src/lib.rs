@@ -4,14 +4,12 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
-mod clear;
 mod damage;
 mod math;
 mod pixel;
 mod raster;
 pub mod render;
 mod strategy;
-mod text;
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{any::TypeId, hash::Hasher, marker::PhantomData, mem::offset_of, ptr::NonNull};
@@ -30,16 +28,17 @@ use blit_util::arena::Arena;
 use self::{
     damage::passes::{PassDamage, StageDamage},
     pixel::PixelSpan,
-    raster::{image::StoredImage, rounded::CornerCache},
+    raster::{image::StoredImage, rounded::CornerCache, text::TextRenderer},
     render::{ErasedCommand, RenderTarget, Replay},
     strategy::{
         clip::ClipStack,
         command::{Coverage, RasterCommands},
     },
-    text::TextRenderer,
 };
 pub use self::{
-    pixel::{Argb8888, Pixel, PixelBuffer, PremultipliedRgbaColor, Rgb8Pixel, Rgba8888, VecBuffer, Xrgb8888},
+    pixel::{
+        Argb8888, PackedPixel, Pixel, PixelBuffer, PremultipliedRgbaColor, Rgb8Pixel, Rgba8888, VecBuffer, Xrgb8888,
+    },
     render::{DrawContext, Render, RenderContext, Span, Surface},
     strategy::{Direct, RenderStrategy, Scanline},
 };

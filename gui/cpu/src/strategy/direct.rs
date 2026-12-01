@@ -3,7 +3,7 @@ use core::ops::Range;
 
 use blit::PhysicalRect;
 
-use super::{RenderStrategy, raster};
+use super::{RenderStrategy, execute};
 use crate::{DamageTracker, PixelBuffer, PixelSpan, RenderState};
 
 #[derive(Default)]
@@ -41,7 +41,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Direct {
                     for range in &self.ranges {
                         let (full, left, right) = clip_line.spans(range.start as i32..range.end as i32);
                         if !full.is_empty() {
-                            raster::draw_line(
+                            execute::draw_line(
                                 commands,
                                 list,
                                 clips,
@@ -61,7 +61,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Direct {
                         for x in left.chain(right) {
                             let coverage = clip_line.coverage(x, clips, corners);
                             if coverage != 0 {
-                                raster::draw_line(
+                                execute::draw_line(
                                     commands,
                                     list,
                                     clips,

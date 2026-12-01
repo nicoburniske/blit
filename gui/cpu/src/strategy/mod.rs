@@ -1,8 +1,8 @@
 pub mod clip;
 pub mod command;
 mod direct;
+mod execute;
 mod line;
-mod raster;
 
 pub use self::{direct::Direct, line::Scanline};
 use crate::{DamageTracker, PixelBuffer, RenderState};

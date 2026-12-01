@@ -12,9 +12,9 @@ use crate::{
         fill::Gradients,
         image_patch, mesh, rectangle,
         rounded::{CornerCache, RoundedLine},
+        text::{PreparedText, TextRenderer},
     },
     render::ErasedCommand,
-    text::{PreparedText, TextRenderer},
 };
 
 pub type CommandId = u32;

@@ -7,7 +7,7 @@ use super::{
     RenderStrategy,
     clip::{ClipId, ClipLine},
     command::{CommandId, Kind, Payload},
-    raster,
+    execute,
 };
 use crate::{DamageTracker, Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderState};
 
@@ -256,7 +256,7 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                                  coverage,
                                  row: PixelSpan<'_, B::Pixel>| {
                 let span = PhysicalRect::new(range.start, line, range.end - range.start, 1);
-                raster::draw_line(
+                execute::draw_line(
                     commands, list, clips, corners, command, line, span, coverage, images, text, row,
                 );
             };
