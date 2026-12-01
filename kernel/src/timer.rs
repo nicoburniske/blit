@@ -76,7 +76,7 @@ impl TimerState {
         if !self.repeat && self.count != 0 {
             return None;
         }
-        let next = self.period.as_nanos() * (u128::from(self.count) + 1);
+        let next = self.period.as_nanos().saturating_mul(u128::from(self.count) + 1);
         Some(
             self.start
                 .saturating_add(Duration::from_nanos(next.min(u64::MAX as u128) as u64)),

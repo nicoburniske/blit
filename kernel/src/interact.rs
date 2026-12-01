@@ -343,26 +343,23 @@ impl<T: Scalar> InteractionState<T> {
         config: K,
         time: Duration,
     ) -> K::Response {
-        let kinds = &mut self.kinds;
-        let type_id = TypeId::of::<K>();
-        let kind = kinds
-            .kinds
-            .iter()
-            .position(|kind| kind.type_id == type_id)
-            .unwrap_or_else(|| {
-                assert!(kinds.kinds.len() <= u16::MAX as usize, "too many interaction kinds");
-                kinds.kinds.push(Kind {
-                    type_id,
-                    update: |kinds, index, cx| {
-                        let (config, state, response) = kinds.get_mut::<C, K>(index);
-                        *response = config.update(state, cx);
-                    },
-                    free: None,
-                });
-                kinds.kinds.len() - 1
-            });
-        let kind = kind as u16;
-        let index = match kinds.find(id, Some(kind)) {
+        fn update<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
+            kinds: &mut Kinds<T>,
+            index: usize,
+            cx: &mut InteractCx<'_, T>,
+        ) {
+            let (config, state, response) = kinds.get_mut::<C, K>(index);
+            *response = config.update(state, cx);
+        }
+
+        let kind = self.kinds.register(TypeId::of::<K>(), update::<T, C, K>);
+        match self.kinds.find(id, Some(kind)) {
+            Ok(index) => {
+                self.kinds.mark_requested(index);
+                let cell = self.kinds.get_mut::<C, K>(index);
+                cell.0 = config;
+                cell.2
+            }
             Err(bucket) => {
                 let mut focused = self.focused;
                 let mut state = K::State::default();
@@ -386,14 +383,15 @@ impl<T: Scalar> InteractionState<T> {
                 );
                 let value = (config, state, response);
                 // reserve first so a panic cannot lose a reused cell
-                kinds.slots.reserve(1);
-                let free = &mut kinds.kinds[kind as usize].free;
+                self.kinds.slots.reserve(1);
+                let free = &mut self.kinds.kinds[kind as usize].free;
                 let offset = match *free {
                     Some(offset) => {
                         let offset = offset.get() - 1;
                         // safety: free cells of this kind are dead cells of this layout holding the next link
                         unsafe {
-                            let cell = kinds
+                            let cell = self
+                                .kinds
                                 .state
                                 .get_mut::<Cell<(K, K::State, K::Response)>>(Offset::new(offset));
                             *free = cell.next;
@@ -401,29 +399,12 @@ impl<T: Scalar> InteractionState<T> {
                         }
                         offset
                     }
-                    None => kinds.state.push(Cell { value }).byte(),
+                    None => self.kinds.state.push(Cell { value }).byte(),
                 };
-                kinds.insert(
-                    bucket,
-                    Slot {
-                        id,
-                        node: UNRESOLVED,
-                        offset,
-                        order: UNRESOLVED,
-                        kind,
-                    },
-                )
+                self.kinds.insert_requested(bucket, id, kind, offset);
+                response
             }
-            Ok(index) => index,
-        };
-        let slot = &mut kinds.slots[index];
-        if slot.order == UNRESOLVED {
-            slot.order = kinds.requested;
-            kinds.requested += 1;
         }
-        let cell = kinds.get_mut::<C, K>(index);
-        cell.0 = config;
-        cell.2
     }
 
     pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode]) {
@@ -660,6 +641,7 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
     let Kinds {
         slots, kinds, state, ..
     } = retained;
+    let before = slots.len();
     slots.retain(|slot| {
         if slot.order != UNRESOLVED {
             return true;
@@ -671,15 +653,23 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
         *free = NonZeroU32::new(slot.offset + 1);
         false
     });
+    let removed = slots.len() != before;
     let nodes = &kernel.nodes;
-    // postorder with missing widgets last
-    slots.sort_unstable_by_key(|slot| {
+    let key = |slot: &Slot| {
         let end = nodes
             .get(slot.node as usize)
             .map_or(UNRESOLVED, |stored| stored.subtree_end);
         (end, core::cmp::Reverse(slot.node), slot.order)
-    });
-    retained.rebuild();
+    };
+    // postorder with missing widgets last
+    let reordered = !slots.is_sorted_by_key(key);
+    if reordered {
+        slots.sort_unstable_by_key(key);
+    }
+    // table indices only shift when slots are removed or reordered
+    if removed || reordered {
+        retained.rebuild();
+    }
     retained.requested = 0;
     for slot in &mut retained.slots {
         slot.order = UNRESOLVED;
@@ -749,7 +739,11 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
                     area.width + hit.left + hit.right,
                     area.height + hit.top + hit.bottom,
                 );
-                let clip = kernel.resolved_clips[index];
+                let clip = if kernel.resolved_clips.is_empty() {
+                    ResolvedClipId::NONE
+                } else {
+                    kernel.resolved_clips[index]
+                };
                 let clip_bounds = clip
                     .index()
                     .map_or(kernel.screen, |clip| kernel.interaction.clips[clip].bounds);
@@ -762,12 +756,12 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
             }
         };
         if kernel.paint_order.is_empty() {
-            for (index, (stored, placement)) in nodes.iter().zip(placements).enumerate() {
-                collect(index, stored, placement.area);
+            for (index, (stored, &area)) in nodes.iter().zip(placements).enumerate() {
+                collect(index, stored, area);
             }
         } else {
             for id in &kernel.paint_order[..count] {
-                collect(id.index(), &nodes[id.index()], placements[id.index()].area);
+                collect(id.index(), &nodes[id.index()], placements[id.index()]);
             }
         }
     }
@@ -787,6 +781,10 @@ fn hit<T: Scalar>(hits: &[HitItem<T>], clips: &[ResolvedClip<T>], position: Poin
                 } = clips[index];
                 if !area.contains(position) {
                     return false;
+                }
+                if radius == Corners::all(T::ZERO) {
+                    clip = parent;
+                    continue;
                 }
                 let left = (position.x - area.x).to_f32();
                 let right = (area.x.endpoint(area.width) - position.x).to_f32();
@@ -877,6 +875,53 @@ struct Kinds<T> {
 }
 
 impl<T> Kinds<T> {
+    #[inline(never)]
+    fn register(&mut self, type_id: TypeId, update: fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>)) -> u16 {
+        let kind = self
+            .kinds
+            .iter()
+            .position(|kind| kind.type_id == type_id)
+            .unwrap_or_else(|| {
+                assert!(self.kinds.len() <= u16::MAX as usize, "too many interaction kinds");
+                self.kinds.push(Kind {
+                    type_id,
+                    update,
+                    free: None,
+                });
+                self.kinds.len() - 1
+            });
+        kind as u16
+    }
+
+    fn mark_requested(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        if slot.order == UNRESOLVED {
+            slot.order = self.requested;
+            self.requested += 1;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn insert_requested(&mut self, bucket: usize, id: Id, kind: u16, offset: u32) {
+        let order = self.requested;
+        self.requested += 1;
+        let index = self.slots.len();
+        assert!(index < UNRESOLVED as usize, "too many interaction slots");
+        self.slots.push(Slot {
+            id,
+            node: UNRESOLVED,
+            offset,
+            order,
+            kind,
+        });
+        if self.slots.len() > self.table.len() / 2 {
+            self.rebuild();
+        } else {
+            self.table[bucket] = index as u32;
+        }
+    }
+
     fn get_mut<C: Context<Scalar = T>, K: Interact<C>>(&mut self, index: usize) -> &mut (K, K::State, K::Response) {
         let slot = &self.slots[index];
         assert_eq!(
@@ -898,18 +943,6 @@ impl<T> Kinds<T> {
             UNRESOLVED => Err(bucket),
             index => Ok(index as usize),
         }
-    }
-
-    fn insert(&mut self, bucket: usize, slot: Slot) -> usize {
-        let index = self.slots.len();
-        assert!(index < UNRESOLVED as usize, "too many interaction slots");
-        self.slots.push(slot);
-        if self.slots.len() > self.table.len() / 2 {
-            self.rebuild();
-        } else {
-            self.table[bucket] = index as u32;
-        }
-        index
     }
 
     fn rebuild(&mut self) {

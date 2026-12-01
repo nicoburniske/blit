@@ -29,9 +29,8 @@ pub enum FocusRequest {
     Focus(Id),
 }
 
+// keep this under 64 bytes to fit in a cache line
 pub struct StoredNode {
-    // how it was told apart from its siblings, which the next build matches against
-    pub mark: Mark,
     pub id: Id,
     pub parent: NodeId,
     pub subtree_end: u32,
@@ -64,12 +63,6 @@ pub fn visual_parent<T>(aux: &[Aux<T>], stored: &StoredNode) -> NodeId {
         .aux
         .index()
         .map_or(stored.parent, |index| aux[index].visual_parent)
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Placement<T> {
-    pub area: Rect<T>,
-    pub z_index: i16,
 }
 
 #[derive(Clone, Copy)]

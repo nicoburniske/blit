@@ -83,13 +83,17 @@ where
 
 pub fn resolve_order<C: Context>(kernel: &mut Kernel<C>, bump: &BumpArena) {
     kernel.paint_order.clear();
+    if !kernel.has_custom_order {
+        return;
+    }
     let count = kernel.nodes.len();
-    let placements = &kernel.placements[..count];
+    let z_indices = &kernel.z_indices;
+    let z_index = |index: usize| z_indices.get(index).copied().unwrap_or(0);
     if !kernel
         .nodes
         .iter()
-        .zip(placements)
-        .any(|(node, placement)| placement.z_index != 0 || visual_parent(&kernel.aux, node) != node.parent)
+        .enumerate()
+        .any(|(index, node)| z_index(index) != 0 || visual_parent(&kernel.aux, node) != node.parent)
     {
         return;
     }
@@ -119,14 +123,14 @@ pub fn resolve_order<C: Context>(kernel: &mut Kernel<C>, bump: &BumpArena) {
         while child != 0 {
             let index = child as usize;
             child = links[index].next_sibling;
-            needs_sort = needs_sort || placements[index].z_index != 0;
+            needs_sort = needs_sort || z_index(index) != 0;
             pending -= 1;
             debug_assert!(pending > output);
             order[pending] = NodeId::new(index);
         }
         let children = &mut order[pending..start];
         if needs_sort {
-            children.sort_unstable_by_key(|id| (placements[id.index()].z_index, id.index()));
+            children.sort_unstable_by_key(|id| (z_index(id.index()), id.index()));
         }
     }
     debug_assert_eq!(pending, count);
@@ -134,24 +138,26 @@ pub fn resolve_order<C: Context>(kernel: &mut Kernel<C>, bump: &BumpArena) {
 
 pub fn resolve_clips<C: Context>(kernel: &mut Kernel<C>) {
     kernel.interaction.clips.clear();
+    kernel.resolved_clips.clear();
+    if !kernel.has_clips {
+        return;
+    }
     let count = kernel.nodes.len();
     let nodes = &kernel.nodes[..count];
     let placements = &kernel.placements[..count];
     let aux = &kernel.aux;
-    kernel.resolved_clips.clear();
-    kernel.resolved_clips.resize(count, ResolvedClipId::NONE);
-    let resolved = &mut kernel.resolved_clips[..count];
+    kernel.resolved_clips.reserve(count);
     for index in 0..count {
         let parent = if index == 0 {
             ResolvedClipId::NONE
         } else {
-            resolved[visual_parent(aux, &nodes[index]).index()]
+            kernel.resolved_clips[visual_parent(aux, &nodes[index]).index()]
         };
-        resolved[index] = parent;
         let Some(radius) = nodes[index].aux.index().and_then(|index| aux[index].clip) else {
+            kernel.resolved_clips.push(parent);
             continue;
         };
-        let area = placements[index].area;
+        let area = placements[index];
         let bounds = parent
             .index()
             .map_or(kernel.screen, |clip| kernel.interaction.clips[clip].bounds)
@@ -168,7 +174,7 @@ pub fn resolve_clips<C: Context>(kernel: &mut Kernel<C>) {
             radius,
             bounds,
         });
-        resolved[index] = id;
+        kernel.resolved_clips.push(id);
     }
 }
 
@@ -194,6 +200,9 @@ fn set<C: Context>(
     active: &mut Scratch<'_, ResolvedClipId>,
     target: ResolvedClipId,
 ) {
+    if active.last().map_or(u32::MAX, |clip| clip.0) == target.0 {
+        return;
+    }
     let mut common = target;
     while let Some(index) = common.index() {
         let depth = kernel.interaction.clips[index].depth as usize;
@@ -206,22 +215,16 @@ fn set<C: Context>(
         active.pop();
         context.pop_clip();
     }
-    push(kernel, context, active, target, common.0);
-
-    fn push<C: Context>(
-        kernel: &Kernel<C>,
-        context: &mut C,
-        active: &mut Scratch<'_, ResolvedClipId>,
-        clip: ResolvedClipId,
-        common: u32,
-    ) {
-        if clip.0 == common {
-            return;
-        }
-        let stored = kernel.interaction.clips[clip.index().unwrap()];
-        push(kernel, context, active, stored.parent, common);
-        context.push_clip(stored.area, stored.radius);
+    let start = active.len();
+    let mut clip = target;
+    while clip.0 != common.0 {
         active.push(clip);
+        clip = kernel.interaction.clips[clip.index().unwrap()].parent;
+    }
+    active[start..].reverse();
+    for &clip in &active[start..] {
+        let stored = kernel.interaction.clips[clip.index().unwrap()];
+        context.push_clip(stored.area, stored.radius);
     }
 }
 
@@ -235,8 +238,12 @@ fn paint_node<C: Context>(
     let Some(last) = kernel.nodes[node].last_paint.index() else {
         return;
     };
-    let area = kernel.placements[node].area;
-    let resolved_clip = kernel.resolved_clips[node];
+    let area = kernel.placements[node];
+    let resolved_clip = if kernel.resolved_clips.is_empty() {
+        ResolvedClipId::NONE
+    } else {
+        kernel.resolved_clips[node]
+    };
     // painters may draw past their area so renderers cull by what they draw
     let bounds = resolved_clip
         .index()

@@ -235,8 +235,12 @@ pub struct Kernel<C: Context> {
     // current build
     //
     nodes: Vec<StoredNode>,
-    placements: Vec<Placement<C::Scalar>>,
-    // each node's clip, resolved after layout
+    // how each node was told apart from its siblings, kept apart so nodes fit one cache line
+    marks: Vec<Mark>,
+    placements: Vec<Rect<C::Scalar>>,
+    // sparse paint order offsets, empty when all zero
+    z_indices: Vec<i16>,
+    // each node's clip, resolved after layout, empty when no clips
     resolved_clips: Vec<ResolvedClipId>,
     measures: Vec<StoredMeasure<C>>,
     paints: Vec<StoredPaint<C>>,
@@ -249,12 +253,15 @@ pub struct Kernel<C: Context> {
     sites: Vec<Site>,
     bump: BumpArena,
     scratch: ScratchBuffer,
+    has_custom_order: bool,
+    has_clips: bool,
 
     //
     // latest layout
     //
     old_nodes: Vec<StoredNode>,
-    old_placements: Vec<Placement<C::Scalar>>,
+    old_marks: Vec<Mark>,
+    old_placements: Vec<Rect<C::Scalar>>,
 
     //
     // retained state
@@ -290,7 +297,9 @@ impl<C: Context> Default for Kernel<C> {
     fn default() -> Self {
         Self {
             nodes: Vec::new(),
+            marks: Vec::new(),
             placements: Vec::new(),
+            z_indices: Vec::new(),
             resolved_clips: Vec::new(),
             measures: Vec::new(),
             paints: Vec::new(),
@@ -301,8 +310,11 @@ impl<C: Context> Default for Kernel<C> {
             sites: Vec::new(),
             bump: BumpArena::default(),
             scratch: ScratchBuffer::default(),
+            has_custom_order: false,
+            has_clips: false,
 
             old_nodes: Vec::new(),
+            old_marks: Vec::new(),
             old_placements: Vec::new(),
 
             slots: Slots::default(),
@@ -353,9 +365,14 @@ impl<C: Context> Kernel<C> {
         // interactions update against the previous build's nodes
         self.interaction.begin(&input, time, &self.nodes);
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
+        core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
         self.nodes.clear();
+        self.marks.clear();
         self.placements.clear();
+        self.z_indices.clear();
+        self.has_custom_order = false;
+        self.has_clips = false;
         self.slots.begin();
         self.focus = FocusRequest::Keep;
         self.measures.clear();
@@ -435,7 +452,8 @@ impl<C: Context> Kernel<C> {
             // a target that was not built before the node leaves it with its own parent
             if flying && let Some(parent) = ui::resolve_target(self, node, lift) {
                 self.aux_mut(node).visual_parent = parent;
-                self.placements[node.index()].z_index = i16::MAX;
+                self.set_z_index(node, i16::MAX);
+                self.has_custom_order = true;
             }
         }
         paint::resolve_order(self, &bump);
@@ -481,7 +499,7 @@ impl<C: Context> Kernel<C> {
     /// valid after [`Self::layout`]
     pub fn area(&self, id: Id) -> Option<Rect<C::Scalar>> {
         let node = self.slots.node(id)?;
-        self.placements.get(node.index()).map(|placement| placement.area)
+        self.placements.get(node.index()).copied()
     }
 
     /// the id keyed `key` in `scope`, if anything holds it
@@ -501,8 +519,8 @@ impl<C: Context> Kernel<C> {
         let node = NodeId::new(self.nodes.len());
         let place_scope = parent.map_or(node, |parent| self.nodes[parent.index()].place_scope);
         self.slots.set(id, node);
+        self.marks.push(mark);
         self.nodes.push(StoredNode {
-            mark,
             id,
             parent: parent.unwrap_or(node),
             subtree_end: node.index() as u32,
@@ -518,6 +536,19 @@ impl<C: Context> Kernel<C> {
             interactive: false,
         });
         node
+    }
+
+    fn set_z_index(&mut self, node: NodeId, z_index: i16) {
+        if z_index != 0 {
+            self.has_custom_order = true;
+        } else if self.z_indices.is_empty() {
+            return;
+        }
+        let index = node.index();
+        if self.z_indices.len() <= index {
+            self.z_indices.resize(index + 1, 0);
+        }
+        self.z_indices[index] = z_index;
     }
 
     fn aux_mut(&mut self, node: NodeId) -> &mut Aux<C::Scalar> {
