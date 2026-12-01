@@ -127,7 +127,6 @@ impl<'ui, C: Context> ScrollContent<'_, 'ui, C> {
             viewport: self.viewport,
             parts: self.parts,
             thumb_active: self.thumb_active,
-            shown: self.state.maximum_offset() > C::Scalar::ZERO,
         }
     }
 }
@@ -137,22 +136,19 @@ pub struct ScrollBar<'a, C: Context> {
     viewport: Ui<'a, C, Open<ScrollLayout<C::Scalar>>>,
     parts: Scope,
     thumb_active: bool,
-    shown: bool,
 }
 
 impl<C: Context> ScrollBar<'_, C> {
     pub fn scrollbar(mut self, track: impl FnOnce(Ui<'_, C>), thumb: impl FnOnce(Ui<'_, C>, bool)) {
-        if self.shown {
-            self.viewport
-                .child_in(self.parts, TRACK)
-                .item(ScrollItem::Track)
-                .build(track);
-            let thumb_active = self.thumb_active;
-            self.viewport
-                .child_in(self.parts, THUMB)
-                .item(ScrollItem::Thumb)
-                .build(|ui: Ui<'_, C>| thumb(ui, thumb_active));
-        }
+        self.viewport
+            .child_in(self.parts, TRACK)
+            .item(ScrollItem::Track)
+            .build(track);
+        let thumb_active = self.thumb_active;
+        self.viewport
+            .child_in(self.parts, THUMB)
+            .item(ScrollItem::Thumb)
+            .build(|ui: Ui<'_, C>| thumb(ui, thumb_active));
     }
 }
 

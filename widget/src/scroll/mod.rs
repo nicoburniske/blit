@@ -162,24 +162,28 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
             let content_extent = ui.set_extent(content, ui.fit(content, axis));
             let maximum = (content_extent - extent).max(T::ZERO);
             let offset = self.offset.clamp(T::ZERO, maximum);
-            if extent != self.viewport_extent || offset != self.offset || bars.is_some() != (maximum > T::ZERO) {
+            if extent != self.viewport_extent || offset != self.offset {
                 ui.request_frame();
             }
             ui.set_offset(content, -offset);
             if let Some((track, thumb)) = bars {
-                let progress = ThumbProgress {
-                    position: if maximum > T::ZERO {
-                        offset.to_f32() / maximum.to_f32()
-                    } else {
-                        0.0
-                    },
-                    visible_fraction: if content_extent > T::ZERO {
-                        extent.to_f32() / content_extent.to_f32()
-                    } else {
-                        1.0
-                    },
-                };
-                self.scrollbar.distribute_main(ui, extent, progress, track, thumb);
+                if maximum > T::ZERO {
+                    let progress = ThumbProgress {
+                        position: offset.to_f32() / maximum.to_f32(),
+                        visible_fraction: if content_extent > T::ZERO {
+                            extent.to_f32() / content_extent.to_f32()
+                        } else {
+                            1.0
+                        },
+                    };
+                    self.scrollbar.distribute_main(ui, extent, progress, track, thumb);
+                } else {
+                    // move past the clipped viewport so non-zero min constraints stay hidden
+                    ui.set_extent(track, T::ZERO);
+                    ui.set_offset(track, extent);
+                    ui.set_extent(thumb, T::ZERO);
+                    ui.set_offset(thumb, extent);
+                }
             }
         } else {
             let thickness = bars.map_or(T::ZERO, |(track, _)| ui.fit(track, axis).min(extent));
@@ -620,7 +624,7 @@ mod tests {
 
     #[test]
     fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
-        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 200.0)] {
+        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 199.0)] {
             let mut kernel = Kernel::default();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
@@ -647,10 +651,10 @@ mod tests {
                 })
             };
             step();
-            step();
             let (area, track) = step();
             assert_eq!(area.unwrap().width, width);
-            assert_eq!(track.is_some(), height > 200.0);
+            let track = track.unwrap();
+            assert_eq!(track.y < 200.0 && track.height > 0.0, height > 200.0);
         }
     }
 
