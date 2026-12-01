@@ -282,7 +282,7 @@ impl<P: Pixel> RasterCommands<P> {
                         (right - left) as i32,
                         (bottom - top) as i32,
                     ));
-                    if self.opaque.contains(screen) {
+                    if self.opaque.contains(self.damage_bounds) {
                         for metadata in &mut self.metadata[self.range.start as usize..id as usize] {
                             metadata.bounds = PhysicalRect::default();
                         }
