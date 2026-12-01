@@ -7,25 +7,12 @@ use blit_gui::{
 };
 
 #[test]
-fn damage_tracking_and_backend_dispatch_share_a_display_list() {
-    type Replay = fn(&DisplayList, usize, &mut usize);
-
-    fn draw(list: &DisplayList, index: usize, output: &mut usize) {
-        let (value, _) = list.input::<String>(index);
-        *output = value.len();
-    }
-
+fn damage_tracking_and_input_lookup_share_a_display_list() {
     fn check<D: DamageTracker>(mut damage: D) {
         let bounds = PhysicalRect::new(0, 0, 8, 8);
         let mut list = DisplayList::default();
         for (value, changed) in [("same", true), ("same", false), ("changed", true)] {
-            list.push(
-                LogicalRect::new(0.0, 0.0, 8.0, 8.0),
-                bounds,
-                0,
-                String::from(value),
-                draw as Replay,
-            );
+            list.push(LogicalRect::new(0.0, 0.0, 8.0, 8.0), bounds, 0, String::from(value));
             damage.update(&list, bounds, 1.0, 1);
             assert_eq!(damage.is_empty(), !changed);
             assert_eq!(damage.intersects(bounds, 0), changed);
@@ -35,9 +22,8 @@ fn damage_tracking_and_backend_dispatch_share_a_display_list() {
             if changed {
                 assert_eq!(ranges[0], 0..8);
             }
-            let mut output = 0usize;
-            list.replay::<Replay>(0)(&list, 0, &mut output);
-            assert_eq!(output, value.len());
+            let (recorded, _) = list.input::<String>(0);
+            assert_eq!(recorded.len(), value.len());
             damage.finish_frame(&mut list);
             list.clear();
         }
@@ -51,7 +37,7 @@ fn damage_tracking_and_backend_dispatch_share_a_display_list() {
 fn values_and_slices_survive_growth_and_release_resources() {
     let resource: Rc<str> = Rc::from("retained for the frame");
     let mut list = DisplayList::default();
-    list.push(LogicalRect::default(), PhysicalRect::default(), 0, resource.clone(), ());
+    list.push(LogicalRect::default(), PhysicalRect::default(), 0, resource.clone());
     let mut points = list.store_mut().slice(10_000);
     points.extend((0..10_000).map(|index| [index, index + 1]));
     let points = points.finish();
@@ -64,17 +50,10 @@ fn values_and_slices_survive_growth_and_release_resources() {
 }
 
 #[test]
-fn input_and_replay_reject_wrong_types() {
+fn input_rejects_wrong_types() {
     let mut list = DisplayList::default();
-    list.push(
-        LogicalRect::default(),
-        PhysicalRect::default(),
-        0,
-        1_u32,
-        (|_: &mut usize| {}) as fn(&mut usize),
-    );
+    list.push(LogicalRect::default(), PhysicalRect::default(), 0, 1_u32);
     assert!(std::panic::catch_unwind(AssertUnwindSafe(|| list.input::<u64>(0))).is_err());
-    assert!(std::panic::catch_unwind(AssertUnwindSafe(|| list.replay::<fn(&mut u32)>(0))).is_err());
 }
 
 #[test]
@@ -117,7 +96,7 @@ fn panicking_destructors_invalidate_slices_before_dropping_values() {
     let mut slice = list.store_mut().slice(1);
     slice.push(1u8);
     let slice = slice.finish();
-    list.push(LogicalRect::default(), PhysicalRect::default(), 0, Resource, ());
+    list.push(LogicalRect::default(), PhysicalRect::default(), 0, Resource);
     assert!(std::panic::catch_unwind(AssertUnwindSafe(|| list.clear())).is_err());
     assert!(std::panic::catch_unwind(AssertUnwindSafe(|| list.store().view(slice))).is_err());
     list.clear();

@@ -2,7 +2,6 @@ use alloc::vec::Vec;
 use core::{
     any::TypeId,
     hash::{BuildHasher, Hash, Hasher},
-    mem::offset_of,
 };
 
 use blit::{FrameStore, FrameStoreMut, LogicalRect, PhysicalRect};
@@ -11,7 +10,7 @@ use crate::style::BorderRadius;
 
 pub type DisplayHasher = <hashbrown::DefaultHashBuilder as BuildHasher>::Hasher;
 
-/// owned drawing inputs and their replay callbacks
+/// owned drawing inputs for a frame
 #[derive(Default)]
 pub struct DisplayList {
     commands: Vec<Command>,
@@ -57,25 +56,15 @@ impl DisplayList {
         self.store.as_mut()
     }
 
-    /// records a value and a callback with the backend's replay signature
+    /// records a drawing input
     ///
     /// use distinct input types for commands with different rendering behavior
     #[inline]
-    pub fn push<T: Compare, F: Copy + 'static>(
-        &mut self,
-        area: LogicalRect,
-        bounds: PhysicalRect,
-        clip: u32,
-        value: T,
-        replay: F,
-    ) {
+    pub fn push<T: Compare>(&mut self, area: LogicalRect, bounds: PhysicalRect, clip: u32, value: T) {
         assert!(clip as usize <= self.clips.len(), "invalid paint clip");
         let ops = const {
             &Ops {
                 kind: TypeId::of::<T>(),
-                replay: TypeId::of::<F>(),
-                input_offset: offset_of!((T, F), 0) as u32,
-                replay_offset: offset_of!((T, F), 1) as u32,
                 equal: |left, a, right, b| {
                     // safety: equivalent checks both input types
                     let a = unsafe { left.store.get::<T>(a) };
@@ -93,7 +82,7 @@ impl DisplayList {
             area,
             bounds,
             clip,
-            offset: self.store.push((value, replay)),
+            offset: self.store.push(value),
             ops,
         });
     }
@@ -103,18 +92,8 @@ impl DisplayList {
     pub fn input<T: 'static>(&self, index: usize) -> (&T, u32) {
         let command = &self.commands[index];
         assert_eq!(command.ops.kind, TypeId::of::<T>(), "wrong command input type");
-        let offset = command.offset + command.ops.input_offset;
         // safety: push stores the value of the checked type at this offset
-        (unsafe { self.store.get::<T>(offset) }, offset)
-    }
-
-    /// returns the callback without erasing any of its arguments
-    #[inline]
-    pub fn replay<F: Copy + 'static>(&self, index: usize) -> F {
-        let command = &self.commands[index];
-        assert_eq!(command.ops.replay, TypeId::of::<F>(), "wrong command replay signature");
-        // safety: push stores the callback of the checked type at this offset
-        *unsafe { self.store.get::<F>(command.offset + command.ops.replay_offset) }
+        (unsafe { self.store.get::<T>(command.offset) }, command.offset)
     }
 
     pub fn push_clip(&mut self, clip: Clip) -> u32 {
@@ -134,7 +113,7 @@ impl DisplayList {
             .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
             .hash(state);
         // safety: insertion pairs the operations with their recorded data
-        unsafe { (operations.hash)(self, command.offset + operations.input_offset, state) };
+        unsafe { (operations.hash)(self, command.offset, state) };
     }
 
     pub fn equivalent(&self, index: usize, other: &Self, other_index: usize) -> bool {
@@ -160,15 +139,8 @@ impl DisplayList {
             clip = left.parent;
             other_clip = right.parent;
         }
-        // safety: the matching input types identify the representation at each input offset
-        unsafe {
-            (operations.equal)(
-                self,
-                left.offset + operations.input_offset,
-                other,
-                right.offset + right.ops.input_offset,
-            )
-        }
+        // safety: the matching input types identify the representation at each offset
+        unsafe { (operations.equal)(self, left.offset, other, right.offset) }
     }
 
     pub fn clear(&mut self) {
@@ -190,9 +162,6 @@ pub struct Command {
 
 struct Ops {
     kind: TypeId,
-    replay: TypeId,
-    input_offset: u32,
-    replay_offset: u32,
     equal: unsafe fn(&DisplayList, u32, &DisplayList, u32) -> bool,
     hash: unsafe fn(&DisplayList, u32, &mut DisplayHasher),
 }

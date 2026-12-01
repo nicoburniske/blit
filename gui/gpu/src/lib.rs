@@ -74,6 +74,7 @@ pub struct Renderer {
     upload: Vec<u8>,
     text: Box<dyn TextSystem>,
     list: DisplayList,
+    replays: Vec<Replay>,
     scale: f32,
     paint_clip: u32,
     paint_clips: Vec<u32>,
@@ -366,6 +367,7 @@ impl Renderer {
             upload: Vec::new(),
             text,
             list: DisplayList::default(),
+            replays: Vec::new(),
             scale: 1.0,
             paint_clip: 0,
             paint_clips: Vec::new(),
@@ -521,6 +523,7 @@ impl Renderer {
             let width = target.width();
             let height = target.height();
             let display_list = std::mem::take(&mut self.list);
+            let replays = std::mem::take(&mut self.replays);
             self.instances.clear();
             self.glyph_instances.clear();
             self.draws.clear();
@@ -567,7 +570,7 @@ impl Renderer {
                         list: &display_list,
                         renderer: self,
                     };
-                    display_list.replay::<Replay>(index)(index, &mut draw);
+                    replays[index](index, &mut draw);
                 }
             }
             for renderer in &self.renderers {
@@ -785,6 +788,7 @@ impl Renderer {
             }
             self.glyphs.end_frame();
             self.list = display_list;
+            self.replays = replays;
         }));
         for renderer in &self.renderers {
             (renderer.finish)(renderer.value);
@@ -803,6 +807,7 @@ impl Renderer {
     /// clears pending inputs before a new frame
     pub fn reset_frame(&mut self) {
         self.list.clear();
+        self.replays.clear();
         self.calls.clear();
         self.paint_clip = 0;
         self.paint_clips.clear();
@@ -845,13 +850,10 @@ impl RecordContext<'_> {
             (recorded.draw)(&recorded.value, cx);
         }
 
-        self.renderer.list.push(
-            self.area,
-            self.bounds,
-            self.clip,
-            Recorded { value, draw },
-            replay::<T, F> as Replay,
-        );
+        self.renderer
+            .list
+            .push(self.area, self.bounds, self.clip, Recorded { value, draw });
+        self.renderer.replays.push(replay::<T, F>);
     }
 }
 

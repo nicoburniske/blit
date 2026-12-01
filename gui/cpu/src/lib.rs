@@ -64,6 +64,7 @@ impl<B: PixelBuffer> Renderer<B> {
                 images: Arena::new(),
                 text: TextRenderer::new(&config, text),
                 list: DisplayList::default(),
+                replays: Vec::new(),
                 reads_framebuffer: false,
                 raster: RasterCommands::default(),
                 clips: ClipStack::default(),
@@ -125,6 +126,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
             renderers: &mut self.renderers,
             marker: PhantomData,
             list: &mut context.list,
+            replays: &mut context.replays,
             reads_framebuffer: &mut context.reads_framebuffer,
         }
     }
@@ -191,7 +193,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
                         list: &context.list,
                         commands: &mut context.raster,
                     };
-                    context.list.replay::<Replay<B::Pixel>>(index)(index, &mut draw);
+                    context.replays[index](index, &mut draw);
                 }
             }
         }
@@ -365,6 +367,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
     pub fn reset_frame(&mut self) {
         let context = &mut self.context;
         context.list.clear();
+        context.replays.clear();
         context.reads_framebuffer = false;
         context.clips.clear();
         context.text.finish_frame();
@@ -449,6 +452,7 @@ pub struct RecordContext<'a, P: Pixel> {
     renderers: &'a mut Vec<crate::ErasedRenderer>,
     marker: PhantomData<fn(P) -> P>,
     list: &'a mut DisplayList,
+    replays: &'a mut Vec<Replay<P>>,
     reads_framebuffer: &'a mut bool,
 }
 
@@ -473,13 +477,9 @@ impl<P: Pixel> RecordContext<'_, P> {
             (recorded.draw)(&recorded.value, cx);
         }
 
-        self.list.push(
-            self.area,
-            self.bounds,
-            self.clip,
-            Recorded { value, draw },
-            replay::<P, T, F> as Replay<P>,
-        );
+        self.list
+            .push(self.area, self.bounds, self.clip, Recorded { value, draw });
+        self.replays.push(replay::<P, T, F>);
     }
 
     pub fn store(&self) -> &blit::FrameStore {
@@ -598,6 +598,7 @@ pub struct RenderState<B: PixelBuffer> {
     images: Arena<StoredImage>,
     text: TextRenderer,
     list: DisplayList,
+    replays: Vec<Replay<B::Pixel>>,
     reads_framebuffer: bool,
     raster: RasterCommands<B::Pixel>,
     clips: ClipStack,
