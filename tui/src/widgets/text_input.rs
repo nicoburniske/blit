@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, Paint, Sides, Ui, Widget};
+use blit::{FmtStr, KeyboardEvent, Paint, Sides, Ui, Widget};
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -20,7 +20,8 @@ blit::builder! {
         new(state: &'a mut TextInputState),
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
-        placeholder: &'a str = "",
+        #[into]
+        placeholder: FmtStr<'a> = FmtStr::default(),
         padding: Sides<i32> = Sides::all(0),
         color: Color = Color::Reset,
         placeholder_color: Color = Color::DARK_GRAY,
@@ -70,8 +71,13 @@ where
                 cx.as_mut().renderer.caret_rect(area, &request, cursor, upstream)
             },
         );
-        let display = if state.value().is_empty() && !placeholder.is_empty() {
-            ui.context_mut().as_mut().renderer.text_run(placeholder)
+        let display = if state.value().is_empty() {
+            let placeholder = ui.scratch().text(placeholder);
+            if placeholder.is_empty() {
+                text
+            } else {
+                ui.context_mut().as_mut().renderer.text_run(&placeholder)
+            }
         } else {
             text
         };

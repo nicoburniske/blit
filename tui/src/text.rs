@@ -1,9 +1,6 @@
-use std::{
-    fmt,
-    ops::{BitOr, BitOrAssign, Range},
-};
+use std::ops::{BitOr, BitOrAssign, Range};
 
-use blit::{Paint, PhysicalPoint, Widget, state};
+use blit::{FmtStr, Paint, PhysicalPoint, Widget, state};
 
 use crate::{Context, color::Color};
 
@@ -15,7 +12,7 @@ blit::builder! {
     /// text from borrowed strings or formatting arguments
     #[derive(Clone, Copy, Debug)]
     pub struct Text<'a> {
-        new(#[into] text: TextSource<'a>),
+        new(#[into] text: FmtStr<'a>),
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
         offset: PhysicalPoint = PhysicalPoint::new(0, 0),
@@ -30,13 +27,8 @@ where
     type Response = ();
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
-        let run = match self.text {
-            TextSource::Borrowed(text) => ui.context_mut().as_mut().renderer.text_run(text),
-            TextSource::Formatted(arguments) => {
-                let text = ui.scratch().fmt(arguments);
-                ui.context_mut().as_mut().renderer.text_run(&text)
-            }
-        };
+        let text = ui.scratch().text(self.text);
+        let run = ui.context_mut().as_mut().renderer.text_run(&text);
         ui.insert(
             FrameText::new(run)
                 .color(self.color)
@@ -124,40 +116,6 @@ impl FrameText {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextRun(pub u64);
-
-/// text from borrowed strings or formatting arguments
-#[derive(Clone, Copy, Debug)]
-pub enum TextSource<'a> {
-    Borrowed(&'a str),
-    Formatted(fmt::Arguments<'a>),
-}
-
-impl<'a, T> From<&'a T> for TextSource<'a>
-where
-    T: AsRef<str> + ?Sized,
-{
-    fn from(text: &'a T) -> Self {
-        Self::Borrowed(T::as_ref(text))
-    }
-}
-
-impl<'a, T> From<&'a mut T> for TextSource<'a>
-where
-    T: AsRef<str> + ?Sized,
-{
-    fn from(text: &'a mut T) -> Self {
-        Self::Borrowed(T::as_ref(text))
-    }
-}
-
-impl<'a> From<fmt::Arguments<'a>> for TextSource<'a> {
-    fn from(arguments: fmt::Arguments<'a>) -> Self {
-        match arguments.as_str() {
-            Some(text) => Self::Borrowed(text),
-            None => Self::Formatted(arguments),
-        }
-    }
-}
 
 blit::builder! {
     /// placed text for text queries such as cursor and hit testing

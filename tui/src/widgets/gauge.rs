@@ -1,4 +1,4 @@
-use blit::{Paint, PhysicalRect, Size, Ui, Widget, state};
+use blit::{FmtStr, Paint, PhysicalRect, Size, Ui, Widget, state};
 
 use crate::{
     Context,
@@ -12,7 +12,7 @@ blit::builder! {
     pub struct Gauge<'a> {
         new(ratio: f64),
         #[into]
-        label: Option<&'a str> = None,
+        label: FmtStr<'a> = FmtStr::default(),
         filled: Color = Color::GREEN,
         unfilled: Color = Color::Reset,
         label_color: Color = Color::Reset,
@@ -27,9 +27,10 @@ where
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         let ratio = self.ratio.clamp(0.0, 1.0);
-        let label = self
-            .label
-            .map(|label| ui.context_mut().as_mut().renderer.text_run(label));
+        let label = {
+            let text = ui.scratch().text(self.label);
+            (!text.is_empty()).then(|| ui.context_mut().as_mut().renderer.text_run(&text))
+        };
         let filled_color = self.filled;
         let unfilled_color = self.unfilled;
         let label_color = self.label_color;

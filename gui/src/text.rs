@@ -1,12 +1,12 @@
 use alloc::borrow::Cow;
 use core::{
-    fmt,
     hash::{Hash, Hasher},
     ops::Range,
 };
 
 use blit::{
-    FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, Widget, state,
+    FmtStr, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, Widget,
+    state,
 };
 
 use crate::{
@@ -131,7 +131,7 @@ pub struct GlyphMetrics {
 blit::builder! {
     #[derive(Clone, Copy, Debug)]
     pub struct Text<'a> {
-        new(#[into] text: TextSource<'a>),
+        new(#[into] text: FmtStr<'a>),
         style: TextStyle<'a> = TextStyle::new(),
         offset: LogicalPoint = LogicalPoint::new(0.0, 0.0),
         options: TextOptions = TextOptions::new(),
@@ -145,13 +145,8 @@ where
     type Response = ();
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
-        let run = match self.text {
-            TextSource::Borrowed(text) => ui.context_mut().text().text_run(text, self.style),
-            TextSource::Formatted(arguments) => {
-                let text = ui.scratch().fmt(arguments);
-                ui.context_mut().text().text_run(&text, self.style)
-            }
-        };
+        let text = ui.scratch().text(self.text);
+        let run = ui.context_mut().text().text_run(&text, self.style);
         let colors = ui.store_mut().slice_from(&[self.style.color]);
         ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
     }
@@ -262,34 +257,6 @@ impl Compare for FrameText {
 /// cached text geometry
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextRun(pub u64);
-
-/// text from borrowed strings or formatting arguments
-#[derive(Clone, Copy, Debug)]
-pub enum TextSource<'a> {
-    Borrowed(&'a str),
-    Formatted(fmt::Arguments<'a>),
-}
-
-impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for TextSource<'a> {
-    fn from(text: &'a T) -> Self {
-        Self::Borrowed(T::as_ref(text))
-    }
-}
-
-impl<'a, T: AsRef<str> + ?Sized> From<&'a mut T> for TextSource<'a> {
-    fn from(text: &'a mut T) -> Self {
-        Self::Borrowed(T::as_ref(text))
-    }
-}
-
-impl<'a> From<fmt::Arguments<'a>> for TextSource<'a> {
-    fn from(arguments: fmt::Arguments<'a>) -> Self {
-        match arguments.as_str() {
-            Some(text) => Self::Borrowed(text),
-            None => Self::Formatted(arguments),
-        }
-    }
-}
 
 blit::builder! {
     /// placed text for text system queries such as cursor and hit testing

@@ -58,6 +58,10 @@ impl ScratchBuffer {
 
     /// formats arguments into temporary scratch storage
     pub fn fmt(&self, arguments: fmt::Arguments<'_>) -> ScratchStr<'_> {
+        if let Some(text) = arguments.as_str() {
+            return ScratchStr(ScratchStrInner::Borrowed(text));
+        }
+
         struct Writer<'a, 'b>(&'b mut Scratch<'a, u8>);
 
         impl fmt::Write for Writer<'_, '_> {
@@ -81,7 +85,15 @@ impl ScratchBuffer {
             scratch.end = scratch.start + scratch.len;
             self.used.set(scratch.end);
         }
-        ScratchStr(scratch)
+        ScratchStr(ScratchStrInner::Scratch(scratch))
+    }
+
+    /// returns borrowed or formatted text as a temporary string slice
+    pub fn text<'a>(&'a self, source: FmtStr<'a>) -> ScratchStr<'a> {
+        match source {
+            FmtStr::Borrowed(text) => ScratchStr(ScratchStrInner::Borrowed(text)),
+            FmtStr::Formatted(arguments) => self.fmt(arguments),
+        }
     }
 
     /// retains enough storage for the previous peak once no guards are borrowed
@@ -89,17 +101,6 @@ impl ScratchBuffer {
         self.bump.reserve(self.peak.get());
         self.used.set(self.bump.used());
         self.live.set(0);
-    }
-}
-
-impl ScratchBuffer {
-    /// start of `len` elements at `offset`, dangling when no storage is touched
-    fn slots<T>(&self, offset: usize, len: usize) -> *mut MaybeUninit<T> {
-        if len == 0 || size_of::<T>() == 0 {
-            core::ptr::NonNull::dangling().as_ptr()
-        } else {
-            self.bump.as_ptr().wrapping_add(offset).cast()
-        }
     }
 }
 
@@ -139,6 +140,122 @@ impl<T: Copy> Scratch<'_, T> {
 
     pub fn clear(&mut self) {
         self.len = 0;
+    }
+}
+
+impl<T: Copy> Deref for Scratch<'_, T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        // safety: len only includes initialized elements
+        unsafe { self.inner.as_slice()[..self.len].assume_init_ref() }
+    }
+}
+
+impl<T: Copy> Extend<T> for Scratch<'_, T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        for value in iter {
+            self.push(value);
+        }
+    }
+}
+
+impl<T: Copy> DerefMut for Scratch<'_, T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        // safety: len only includes initialized elements and this borrow is exclusive
+        unsafe { self.inner.as_mut_slice()[..self.len].assume_init_mut() }
+    }
+}
+
+impl<T: Copy> Drop for Scratch<'_, T> {
+    fn drop(&mut self) {
+        let live = self.buffer.live.get() - 1;
+        self.buffer.live.set(live);
+        // gaps from guards dropped out of order remain until the last guard drops
+        if live == 0 {
+            self.buffer.used.set(self.buffer.bump.used());
+        } else if matches!(self.inner, ScratchInner::Ref(_)) && self.buffer.used.get() == self.end {
+            self.buffer.used.set(self.start);
+        }
+    }
+}
+
+/// temporary text borrowed directly or formatted into a [`ScratchBuffer`]
+pub struct ScratchStr<'a>(ScratchStrInner<'a>);
+
+impl Deref for ScratchStr<'_> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        match &self.0 {
+            ScratchStrInner::Borrowed(text) => text,
+            // safety: fmt only writes valid utf-8 slices into the backing scratch buffer
+            ScratchStrInner::Scratch(scratch) => unsafe { core::str::from_utf8_unchecked(scratch) },
+        }
+    }
+}
+
+impl AsRef<str> for ScratchStr<'_> {
+    fn as_ref(&self) -> &str {
+        self
+    }
+}
+
+/// text from borrowed strings or formatting arguments
+#[derive(Clone, Copy, Debug)]
+pub enum FmtStr<'a> {
+    Borrowed(&'a str),
+    Formatted(fmt::Arguments<'a>),
+}
+
+impl Default for FmtStr<'_> {
+    fn default() -> Self {
+        Self::Borrowed("")
+    }
+}
+
+impl fmt::Display for FmtStr<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Borrowed(text) => f.write_str(text),
+            Self::Formatted(arguments) => f.write_fmt(*arguments),
+        }
+    }
+}
+
+impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for FmtStr<'a> {
+    fn from(text: &'a T) -> Self {
+        Self::Borrowed(T::as_ref(text))
+    }
+}
+
+impl<'a, T: AsRef<str> + ?Sized> From<&'a mut T> for FmtStr<'a> {
+    fn from(text: &'a mut T) -> Self {
+        Self::Borrowed(T::as_ref(text))
+    }
+}
+
+impl<'a> From<fmt::Arguments<'a>> for FmtStr<'a> {
+    fn from(arguments: fmt::Arguments<'a>) -> Self {
+        match arguments.as_str() {
+            Some(text) => Self::Borrowed(text),
+            None => Self::Formatted(arguments),
+        }
+    }
+}
+
+//
+// internals
+//
+
+impl ScratchBuffer {
+    /// start of `len` elements at `offset`, dangling when no storage is touched
+    fn slots<T>(&self, offset: usize, len: usize) -> *mut MaybeUninit<T> {
+        if len == 0 || size_of::<T>() == 0 {
+            core::ptr::NonNull::dangling().as_ptr()
+        } else {
+            self.bump.as_ptr().wrapping_add(offset).cast()
+        }
     }
 }
 
@@ -190,61 +307,6 @@ impl<T: Copy> Scratch<'_, T> {
     }
 }
 
-impl<T: Copy> Deref for Scratch<'_, T> {
-    type Target = [T];
-
-    fn deref(&self) -> &[T] {
-        // safety: len only includes initialized elements
-        unsafe { self.inner.as_slice()[..self.len].assume_init_ref() }
-    }
-}
-
-impl<T: Copy> Extend<T> for Scratch<'_, T> {
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        for value in iter {
-            self.push(value);
-        }
-    }
-}
-
-impl<T: Copy> DerefMut for Scratch<'_, T> {
-    fn deref_mut(&mut self) -> &mut [T] {
-        // safety: len only includes initialized elements and this borrow is exclusive
-        unsafe { self.inner.as_mut_slice()[..self.len].assume_init_mut() }
-    }
-}
-
-impl<T: Copy> Drop for Scratch<'_, T> {
-    fn drop(&mut self) {
-        let live = self.buffer.live.get() - 1;
-        self.buffer.live.set(live);
-        // gaps from guards dropped out of order remain until the last guard drops
-        if live == 0 {
-            self.buffer.used.set(self.buffer.bump.used());
-        } else if matches!(self.inner, ScratchInner::Ref(_)) && self.buffer.used.get() == self.end {
-            self.buffer.used.set(self.start);
-        }
-    }
-}
-
-/// temporary formatted text backed by a [`ScratchBuffer`]
-pub struct ScratchStr<'a>(Scratch<'a, u8>);
-
-impl Deref for ScratchStr<'_> {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        // safety: fmt only writes valid utf-8 slices into the backing scratch buffer
-        unsafe { core::str::from_utf8_unchecked(&self.0) }
-    }
-}
-
-impl AsRef<str> for ScratchStr<'_> {
-    fn as_ref(&self) -> &str {
-        self
-    }
-}
-
 enum ScratchInner<'a, T> {
     Ref(&'a mut [MaybeUninit<T>]),
     Owned(Vec<MaybeUninit<T>>),
@@ -264,4 +326,9 @@ impl<T> ScratchInner<'_, T> {
             Self::Owned(values) => values,
         }
     }
+}
+
+enum ScratchStrInner<'a> {
+    Borrowed(&'a str),
+    Scratch(Scratch<'a, u8>),
 }

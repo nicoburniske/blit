@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, LogicalRect, Paint, Sides, Widget};
+use blit::{FmtStr, KeyboardEvent, LogicalRect, Paint, Sides, Widget};
 use blit_gui::{
     Context,
     color::Color,
@@ -21,7 +21,8 @@ blit::builder! {
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         style: TextStyle<'a> = TextStyle::new(),
         padding: Sides<f32> = Sides::all(0.0),
-        placeholder: &'a str = "",
+        #[into]
+        placeholder: FmtStr<'a> = FmtStr::default(),
         placeholder_color: Color = Color::GRAY,
         selection_background: Color = Color::rgba(64, 128, 255, 128),
         cursor_background: Color = Color::BLACK,
@@ -68,8 +69,13 @@ where
                 cx.text().caret_rect(area, &request, cursor, upstream)
             },
         );
-        let (display, color) = if state.value().is_empty() && !placeholder.is_empty() {
-            (ui.context_mut().text().text_run(placeholder, style), placeholder_color)
+        let (display, color) = if state.value().is_empty() {
+            let placeholder = ui.scratch().text(placeholder);
+            if placeholder.is_empty() {
+                (text, style.color)
+            } else {
+                (ui.context_mut().text().text_run(&placeholder, style), placeholder_color)
+            }
         } else {
             (text, style.color)
         };

@@ -1,10 +1,10 @@
-use blit::{Paint, PhysicalRect, Size, Ui, Widget, state};
+use blit::{FmtStr, Paint, PhysicalRect, Size, Ui, Widget, state};
 
 use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, HorizontalAlign, TextOptions, TextRun, TextSource},
+    text::{FrameText, HorizontalAlign, TextOptions, TextRun},
 };
 
 blit::builder! {
@@ -33,7 +33,7 @@ where
     C: Context + Paint<FrameText>,
     I: IntoIterator<Item = (L, u64)>,
     I::IntoIter: ExactSizeIterator,
-    L: Into<TextSource<'a>>,
+    L: Into<FmtStr<'a>>,
 {
     type Response = ();
 
@@ -46,13 +46,8 @@ where
         let mut stored = context.store.as_mut().slice::<FrameBar>(len);
         let mut max_value = 0u64;
         for (label, value) in bars {
-            let label = match label.into() {
-                TextSource::Borrowed(text) => context.renderer.text_run(text),
-                TextSource::Formatted(arguments) => {
-                    let text = scratch.fmt(arguments);
-                    context.renderer.text_run(&text)
-                }
-            };
+            let text = scratch.text(label.into());
+            let label = context.renderer.text_run(&text);
             max_value = max_value.max(value);
             stored.push(FrameBar { value, label });
         }
