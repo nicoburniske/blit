@@ -205,62 +205,67 @@ impl PreparedFill {
 
     #[inline]
     pub fn sample(&self, gradients: &Gradients, x: i32, y: i32) -> PremultipliedRgbaColor {
+        #[cold]
+        #[inline(never)]
+        fn sample_gradient(gradients: &Gradients, index: u32, conic: bool, x: i32, y: i32) -> PremultipliedRgbaColor {
+            let gradient = &gradients.entries[index as usize];
+            if !gradient.ramps.is_empty() {
+                let ramp = match &gradient.ramp {
+                    Some(ramp) => ramp,
+                    None => {
+                        let stops = &gradients.stops[gradient.stops.start as usize..gradient.stops.end as usize];
+                        let last = stops.len() - 1;
+                        let position =
+                            gradient.offset as f64 + gradient.y as f64 * y as f64 + gradient.x as f64 * x as f64;
+                        if position <= stops[0].position as f64 {
+                            return stops[0].color;
+                        }
+                        if position >= stops[last].position as f64 {
+                            return stops[last].color;
+                        }
+                        let span = stops[1..last].partition_point(|stop| stop.position as f64 <= position);
+                        &gradients.ramps[gradient.ramps.start as usize + span]
+                    }
+                };
+                let rounding = BAYER[((y & 3) * 4 + (x & 3)) as usize] as i32 * 65536 + 32768;
+                let raw = |i: usize| {
+                    ramp[0][i]
+                        .wrapping_add(ramp[1][i].wrapping_mul(x))
+                        .wrapping_add(ramp[2][i].wrapping_mul(y))
+                };
+                let alpha = if gradient.opaque {
+                    255
+                } else {
+                    ((raw(3).clamp(0, 255 << 20) + (1 << 19)) >> 20) as u8
+                };
+                let max_rgb = i32::from(alpha) << 20;
+                let channel = |i: usize| ((raw(i).clamp(0, max_rgb) + rounding) >> 20) as u8;
+                return PremultipliedRgbaColor {
+                    red: channel(0),
+                    green: channel(1),
+                    blue: channel(2),
+                    alpha,
+                };
+            }
+            let position = if conic {
+                conic_position(gradient, x, y)
+            } else {
+                gradient.offset + gradient.y * y as f32 + gradient.x * x as f32
+            };
+            let stops = &gradients.stops[gradient.stops.start as usize..gradient.stops.end as usize];
+            let index = stops
+                .partition_point(|stop| stop.position <= position)
+                .saturating_sub(1)
+                .min(stops.len() - 2);
+            let inverse = 1.0 / (stops[index + 1].position - stops[index].position);
+            let amount = ((position - stops[index].position) * inverse).clamp(0.0, 1.0);
+            interpolate_gradient(amount, stops[index].color, stops[index + 1].color, x, y)
+        }
+
         match *self {
             Self::Solid(color) => color,
-            Self::Gradient(index) | Self::ConicGradient(index) => {
-                let gradient = &gradients.entries[index as usize];
-                if !gradient.ramps.is_empty() {
-                    let ramp = match &gradient.ramp {
-                        Some(ramp) => ramp,
-                        None => {
-                            let stops = &gradients.stops[gradient.stops.start as usize..gradient.stops.end as usize];
-                            let last = stops.len() - 1;
-                            let position =
-                                gradient.offset as f64 + gradient.y as f64 * y as f64 + gradient.x as f64 * x as f64;
-                            if position <= stops[0].position as f64 {
-                                return stops[0].color;
-                            }
-                            if position >= stops[last].position as f64 {
-                                return stops[last].color;
-                            }
-                            let span = stops[1..last].partition_point(|stop| stop.position as f64 <= position);
-                            &gradients.ramps[gradient.ramps.start as usize + span]
-                        }
-                    };
-                    let rounding = BAYER[((y & 3) * 4 + (x & 3)) as usize] as i32 * 65536 + 32768;
-                    let raw = |i: usize| {
-                        ramp[0][i]
-                            .wrapping_add(ramp[1][i].wrapping_mul(x))
-                            .wrapping_add(ramp[2][i].wrapping_mul(y))
-                    };
-                    let alpha = if gradient.opaque {
-                        255
-                    } else {
-                        ((raw(3).clamp(0, 255 << 20) + (1 << 19)) >> 20) as u8
-                    };
-                    let max_rgb = i32::from(alpha) << 20;
-                    let channel = |i: usize| ((raw(i).clamp(0, max_rgb) + rounding) >> 20) as u8;
-                    return PremultipliedRgbaColor {
-                        red: channel(0),
-                        green: channel(1),
-                        blue: channel(2),
-                        alpha,
-                    };
-                }
-                let position = if matches!(*self, Self::ConicGradient(_)) {
-                    conic_position(gradient, x, y)
-                } else {
-                    gradient.offset + gradient.y * y as f32 + gradient.x * x as f32
-                };
-                let stops = &gradients.stops[gradient.stops.start as usize..gradient.stops.end as usize];
-                let index = stops
-                    .partition_point(|stop| stop.position <= position)
-                    .saturating_sub(1)
-                    .min(stops.len() - 2);
-                let inverse = 1.0 / (stops[index + 1].position - stops[index].position);
-                let amount = ((position - stops[index].position) * inverse).clamp(0.0, 1.0);
-                interpolate_gradient(amount, stops[index].color, stops[index + 1].color, x, y)
-            }
+            Self::Gradient(index) => sample_gradient(gradients, index, false, x, y),
+            Self::ConicGradient(index) => sample_gradient(gradients, index, true, x, y),
         }
     }
 

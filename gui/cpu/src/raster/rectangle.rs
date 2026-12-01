@@ -130,12 +130,12 @@ impl Prepared {
         }
         let radii = Radii::new(rectangle.radius, scale, geometry.width, geometry.height);
         let outer_corners = corners.resolve(radii);
-        let inner_radii = if border_width > 0 && !radii.is_zero() {
-            radii.inset(border_width)
+        let (inner_radii, inner_corners) = if border_width > 0 && !radii.is_zero() {
+            let radii = radii.inset(border_width);
+            (radii, corners.resolve(radii))
         } else {
-            Radii::default()
+            (Radii::default(), CornerIndices::default())
         };
-        let inner_corners = corners.resolve(inner_radii);
         let border_composite =
             border_width > 0 && !matches!(background, PreparedFill::Solid(_)) && !border.is_opaque(gradients);
         Some(Self {
@@ -255,7 +255,9 @@ impl Prepared {
                 let effective = if coverage == 255 {
                     alpha
                 } else {
-                    alpha * coverage as u32 / 255
+                    // exact division by 255 without an integer divide instruction
+                    let v = alpha * coverage as u32 + 128;
+                    (v + (v >> 8)) >> 8
                 };
                 row.pixels[(x - row.x) as usize].blend(self.background.sample(gradients, x, line).coverage(effective));
             }
@@ -274,6 +276,11 @@ impl Prepared {
             }
             let full_start = full_start.clamp(left, right);
             let full_end = full_end.clamp(full_start, right);
+            // exact division by 255 for blending border and background coverage
+            let channel = |a: u8, b: u8, border_coverage: u32, inside: u32| {
+                let v = a as u32 * border_coverage + b as u32 * inside + 128;
+                ((v + (v >> 8)) >> 8) as u8
+            };
             for x in (left..full_start).chain(full_end..right) {
                 let background = self.background.sample(gradients, x, line);
                 let mut border = self.border.sample(gradients, x, line);
@@ -283,17 +290,24 @@ impl Prepared {
                 let outside = outer.coverage(x) as u32;
                 let inside = inner.as_ref().map_or(0, |inner| inner.coverage(x)) as u32;
                 let border_coverage = outside.saturating_sub(inside);
-                let channel = |a: u8, b: u8| ((a as u32 * border_coverage + b as u32 * inside + 127) / 255) as u8;
                 let color = PremultipliedRgbaColor {
-                    red: channel(border.red, background.red),
-                    green: channel(border.green, background.green),
-                    blue: channel(border.blue, background.blue),
-                    alpha: channel(border.alpha, background.alpha),
+                    red: channel(border.red, background.red, border_coverage, inside),
+                    green: channel(border.green, background.green, border_coverage, inside),
+                    blue: channel(border.blue, background.blue, border_coverage, inside),
+                    alpha: channel(border.alpha, background.alpha, border_coverage, inside),
                 };
-                row.pixels[(x - row.x) as usize].blend(color.coverage(coverage as u32));
+                // skip multiplying by clip coverage when fully inside the clip
+                let color = if coverage == 255 {
+                    color
+                } else {
+                    color.coverage(coverage as u32)
+                };
+                row.pixels[(x - row.x) as usize].blend(color);
             }
-            let pixels = &mut row.pixels[(full_start - row.x) as usize..(full_end - row.x) as usize];
-            draw_border(full_start, pixels);
+            if full_start < full_end {
+                let pixels = &mut row.pixels[(full_start - row.x) as usize..(full_end - row.x) as usize];
+                draw_border(full_start, pixels);
+            }
         };
         if let Some(inner) = inner {
             let split = inner.full_start().min(inner.full_end());

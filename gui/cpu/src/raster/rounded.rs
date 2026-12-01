@@ -80,15 +80,25 @@ impl Default for CornerCache {
 
 impl CornerCache {
     pub fn resolve(&mut self, radii: Radii) -> CornerIndices {
-        CornerIndices(
-            [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left].map(|radius| {
-                if radius == 0 || radius > MAX_CACHED_RADIUS {
-                    return UNCACHED;
-                }
-                let (_, index) = self.masks.get_or_insert(radius, |r| (r, CornerMask::new(r)));
-                u8::try_from(index).ok().filter(|&i| i != UNCACHED).unwrap_or(UNCACHED)
-            }),
-        )
+        let mut lookup = |radius: u16| {
+            if radius == 0 || radius > MAX_CACHED_RADIUS {
+                return UNCACHED;
+            }
+            let (_, index) = self.masks.get_or_insert(radius, |r| (r, CornerMask::new(r)));
+            u8::try_from(index).ok().filter(|&i| i != UNCACHED).unwrap_or(UNCACHED)
+        };
+        if radii.top_left == radii.top_right
+            && radii.top_left == radii.bottom_right
+            && radii.top_left == radii.bottom_left
+        {
+            return CornerIndices([lookup(radii.top_left); 4]);
+        }
+        CornerIndices([
+            lookup(radii.top_left),
+            lookup(radii.top_right),
+            lookup(radii.bottom_right),
+            lookup(radii.bottom_left),
+        ])
     }
 
     pub fn finish_frame(&mut self) {
@@ -160,6 +170,18 @@ impl<'a> RoundedLine<'a> {
         cached: Option<(CornerIndices, &'a CornerCache)>,
         line: i32,
     ) -> Option<Self> {
+        #[cold]
+        #[inline(never)]
+        fn analytic(radius: i32, y: i32) -> CornerSpan<'static> {
+            let (first, second) = corner_bounds(radius as f32, y as f32);
+            CornerSpan::Analytic {
+                radius: radius as u16,
+                y,
+                visible: math::floorf(first).max(0.0) as u16,
+                full: math::ceilf(second).max(0.0) as u16,
+            }
+        }
+
         let top = line - area.y;
         if area.width <= 0 || area.height <= 0 || top < 0 || top >= area.height {
             return None;
@@ -178,13 +200,7 @@ impl<'a> RoundedLine<'a> {
             {
                 return corners.row(indices.0[slot], row as usize);
             }
-            let (first, second) = corner_bounds(radius as f32, y as f32);
-            CornerSpan::Analytic {
-                radius: radius as u16,
-                y,
-                visible: math::floorf(first).max(0.0) as u16,
-                full: math::ceilf(second).max(0.0) as u16,
-            }
+            analytic(radius, y)
         };
         let left = side(i32::from(radii.top_left), i32::from(radii.bottom_left), 0, 3);
         let right = if radii.top_right == radii.top_left && radii.bottom_right == radii.bottom_left {
@@ -222,6 +238,22 @@ impl<'a> RoundedLine<'a> {
 
     #[inline]
     pub fn coverage(&self, x: i32) -> u8 {
+        #[cold]
+        #[inline(never)]
+        fn overlap_analytic(lr: u16, ly: i32, rr: u16, ry: i32, x: i32, right_x: i32) -> u8 {
+            let left = Corner::new(i32::from(lr), ly);
+            let right = Corner::new(i32::from(rr), ry);
+            let left_x = (x + 1) as f32;
+            let right_x = (right_x + 1) as f32;
+            let coverage: f32 = left
+                .edges
+                .iter()
+                .zip(&right.edges)
+                .map(|(l, r)| ((left_x - l).clamp(0.0, 1.0) + (right_x - r).clamp(0.0, 1.0) - 1.0).max(0.0))
+                .sum();
+            (coverage * (255.0 / 8.0) + 0.5) as u8
+        }
+
         let x = x - self.x;
         if x < 0 || x >= self.width {
             return 0;
@@ -236,17 +268,7 @@ impl<'a> RoundedLine<'a> {
             (false, true) => self.right.coverage(right_x),
             (true, true) => match (self.left, self.right) {
                 (CornerSpan::Analytic { radius: lr, y: ly, .. }, CornerSpan::Analytic { radius: rr, y: ry, .. }) => {
-                    let left = Corner::new(i32::from(lr), ly);
-                    let right = Corner::new(i32::from(rr), ry);
-                    let left_x = (x + 1) as f32;
-                    let right_x = (right_x + 1) as f32;
-                    let coverage: f32 = left
-                        .edges
-                        .iter()
-                        .zip(&right.edges)
-                        .map(|(l, r)| ((left_x - l).clamp(0.0, 1.0) + (right_x - r).clamp(0.0, 1.0) - 1.0).max(0.0))
-                        .sum();
-                    (coverage * (255.0 / 8.0) + 0.5) as u8
+                    overlap_analytic(lr, ly, rr, ry, x, right_x)
                 }
                 _ => (u16::from(self.left.coverage(x)) + u16::from(self.right.coverage(right_x))).saturating_sub(255)
                     as u8,
@@ -290,6 +312,12 @@ impl CornerSpan<'_> {
 
     #[inline]
     fn coverage(&self, x: i32) -> u8 {
+        #[cold]
+        #[inline(never)]
+        fn analytic(radius: u16, y: i32, x: i32) -> u8 {
+            (Corner::new(i32::from(radius), y).coverage(x) * (255.0 / 8.0) + 0.5) as u8
+        }
+
         match *self {
             Self::Flat => 255,
             Self::Cached { visible, full, alphas } => {
@@ -303,9 +331,7 @@ impl CornerSpan<'_> {
                     255
                 }
             }
-            Self::Analytic { radius, y, .. } => {
-                (Corner::new(i32::from(radius), y).coverage(x) * (255.0 / 8.0) + 0.5) as u8
-            }
+            Self::Analytic { radius, y, .. } => analytic(radius, y, x),
         }
     }
 }
