@@ -367,9 +367,7 @@ impl Prepared {
                     P::blend_texture_slice_rgb(destination, source);
                 }
                 ImageFormat::Luma8 => {
-                    for (destination, luma) in destination.iter_mut().zip(&pixels[source_offset..][..len]) {
-                        *destination = P::from_rgb(*luma, *luma, *luma);
-                    }
+                    P::blend_texture_slice_luma(destination, &pixels[source_offset..][..len]);
                 }
                 ImageFormat::Rgba8Premultiplied => {
                     let bytes = &pixels[source_offset..source_offset + len * 4];

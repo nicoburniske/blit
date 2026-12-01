@@ -226,6 +226,12 @@ pub trait Pixel: Copy + 'static {
         }
     }
 
+    fn blend_texture_slice_luma(pixels: &mut [Self], source: &[u8]) {
+        for (pixel, &luma) in pixels.iter_mut().zip(source) {
+            *pixel = Self::from_rgb(luma, luma, luma);
+        }
+    }
+
     fn blend_texture_slice_rgba(pixels: &mut [Self], source: &[PremultipliedRgbaColor], opacity: u8) {
         for (pixel, source) in pixels.iter_mut().zip(source) {
             pixel.blend(if opacity == 255 {
