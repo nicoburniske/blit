@@ -442,14 +442,15 @@ impl Prepared {
             }
             destination_x += len as i32;
             source += (len as u64) << FIXED_SHIFT;
-            if self.flags & flag::WRAP_X != 0 && source >= (self.source.width as u64) << FIXED_SHIFT {
-                source %= (self.source.width as u64) << FIXED_SHIFT;
+            let source_span = (self.source.width as u64) << FIXED_SHIFT;
+            if self.flags & flag::WRAP_X != 0 && source >= source_span {
+                source -= source_span;
             }
         }
         true
     }
 
-    #[inline(always)]
+    #[inline]
     fn for_each_nearest_x<P: Pixel>(
         &self,
         row: &mut [P],
@@ -461,12 +462,17 @@ impl Prepared {
         let pixels = &mut row[start..start + clipped.width as usize];
         let mut source = self.source_fixed_x(clipped.x);
         let source_span = (self.source.width as u64) << FIXED_SHIFT;
+        let (step_x, wrap_limit) = if self.flags & flag::WRAP_X != 0 {
+            (self.step_x % source_span, source_span)
+        } else {
+            (self.step_x, u64::MAX)
+        };
         for pixel in pixels {
             let source_x = self.source.x as usize + (source >> FIXED_SHIFT) as usize;
             process(pixel, source_x);
-            source += self.step_x;
-            if self.flags & flag::WRAP_X != 0 && source >= source_span {
-                source %= source_span;
+            source += step_x;
+            if source >= wrap_limit {
+                source -= source_span;
             }
         }
     }
@@ -480,8 +486,16 @@ impl Prepared {
         screen_x: i32,
         y: i32,
     ) {
-        let source_y = self.source_float_y(y);
-        let top = math::floorf(source_y) as usize;
+        let height = self.source.height as f32;
+        let raw_y = ((y - self.display.y) as f32 + 0.5) * self.scale_y - 0.5;
+        let source_y = if self.flags & flag::WRAP_Y != 0 {
+            let wrapped = raw_y % height;
+            let wrapped = if wrapped < 0.0 { wrapped + height } else { wrapped };
+            if wrapped >= height { 0.0 } else { wrapped }
+        } else {
+            raw_y.clamp(0.0, height - 1.0)
+        };
+        let top = source_y as usize;
         let bottom = if top + 1 < self.source.height as usize {
             top + 1
         } else if self.flags & flag::WRAP_Y != 0 {
@@ -489,53 +503,64 @@ impl Prepared {
         } else {
             top
         };
-        let vertical = source_y - top as f32;
-        for x in clipped.x..clipped.x + clipped.width {
-            let source_x = self.source_float_x(x);
-            let left = math::floorf(source_x) as usize;
+        let wy = ((source_y - top as f32) * 256.0 + 0.5) as u32;
+        let inv_wy = 256 - wy;
+        let top_y = self.source.y as usize + top;
+        let bottom_y = self.source.y as usize + bottom;
+
+        let width = self.source.width as f32;
+        let max_x = width - 1.0;
+        let wrap_x = self.flags & flag::WRAP_X != 0;
+        let mut cursor_x = ((clipped.x - self.display.x) as f32 + 0.5) * self.scale_x - 0.5;
+        let step_x = if wrap_x {
+            cursor_x %= width;
+            if cursor_x < 0.0 {
+                cursor_x += width;
+            }
+            if cursor_x >= width {
+                cursor_x = 0.0;
+            }
+            self.scale_x % width
+        } else {
+            self.scale_x
+        };
+
+        let start = (clipped.x - screen_x) as usize;
+        for pixel in &mut row[start..start + clipped.width as usize] {
+            let source_x = if wrap_x { cursor_x } else { cursor_x.clamp(0.0, max_x) };
+            let left = source_x as usize;
             let right = if left + 1 < self.source.width as usize {
                 left + 1
-            } else if self.flags & flag::WRAP_X != 0 {
+            } else if wrap_x {
                 0
             } else {
                 left
             };
-            let horizontal = source_x - left as f32;
-            let top_left = self.source_pixel(
-                texture,
-                pixels,
-                self.source.x as usize + left,
-                self.source.y as usize + top,
-            );
-            let top_right = self.source_pixel(
-                texture,
-                pixels,
-                self.source.x as usize + right,
-                self.source.y as usize + top,
-            );
-            let bottom_left = self.source_pixel(
-                texture,
-                pixels,
-                self.source.x as usize + left,
-                self.source.y as usize + bottom,
-            );
-            let bottom_right = self.source_pixel(
-                texture,
-                pixels,
-                self.source.x as usize + right,
-                self.source.y as usize + bottom,
-            );
-            let interpolate = |top_left: u8, top_right: u8, bottom_left: u8, bottom_right: u8| {
-                let top = top_left as f32 + (top_right as f32 - top_left as f32) * horizontal;
-                let bottom = bottom_left as f32 + (bottom_right as f32 - bottom_left as f32) * horizontal;
-                math::roundf(top + (bottom - top) * vertical) as u8
+            let wx = ((source_x - left as f32) * 256.0 + 0.5) as u32;
+            let inv_wx = 256 - wx;
+            let left_x = self.source.x as usize + left;
+            let right_x = self.source.x as usize + right;
+            let top_left = self.source_pixel(texture, pixels, left_x, top_y);
+            let top_right = self.source_pixel(texture, pixels, right_x, top_y);
+            let bottom_left = self.source_pixel(texture, pixels, left_x, bottom_y);
+            let bottom_right = self.source_pixel(texture, pixels, right_x, bottom_y);
+            let w00 = inv_wx * inv_wy;
+            let w10 = wx * inv_wy;
+            let w01 = inv_wx * wy;
+            let w11 = wx * wy;
+            let interpolate = |a: u8, b: u8, c: u8, d: u8| {
+                ((a as u32 * w00 + b as u32 * w10 + c as u32 * w01 + d as u32 * w11 + 32768) >> 16) as u8
             };
-            row[(x - screen_x) as usize].blend(PremultipliedRgbaColor {
+            pixel.blend(PremultipliedRgbaColor {
                 red: interpolate(top_left.red, top_right.red, bottom_left.red, bottom_right.red),
                 green: interpolate(top_left.green, top_right.green, bottom_left.green, bottom_right.green),
                 blue: interpolate(top_left.blue, top_right.blue, bottom_left.blue, bottom_right.blue),
                 alpha: interpolate(top_left.alpha, top_right.alpha, bottom_left.alpha, bottom_right.alpha),
             });
+            cursor_x += step_x;
+            if wrap_x && cursor_x >= width {
+                cursor_x -= width;
+            }
         }
     }
 
@@ -556,34 +581,6 @@ impl Prepared {
             self.source.width,
             self.flags & flag::WRAP_X != 0,
         )
-    }
-
-    fn source_float_x(&self, x: i32) -> f32 {
-        let source = ((x - self.display.x) as f32 + 0.5) * self.scale_x - 0.5;
-        if self.flags & flag::WRAP_X != 0 {
-            let wrapped = source % self.source.width as f32;
-            if wrapped < 0.0 {
-                wrapped + self.source.width as f32
-            } else {
-                wrapped
-            }
-        } else {
-            source.clamp(0.0, self.source.width as f32 - 1.0)
-        }
-    }
-
-    fn source_float_y(&self, y: i32) -> f32 {
-        let source = ((y - self.display.y) as f32 + 0.5) * self.scale_y - 0.5;
-        if self.flags & flag::WRAP_Y != 0 {
-            let wrapped = source % self.source.height as f32;
-            if wrapped < 0.0 {
-                wrapped + self.source.height as f32
-            } else {
-                wrapped
-            }
-        } else {
-            source.clamp(0.0, self.source.height as f32 - 1.0)
-        }
     }
 
     fn alpha_color(&self, color: Color) -> (Color, u8) {
