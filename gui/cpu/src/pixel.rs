@@ -407,16 +407,12 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
 
     fn blend_translucent(&mut self, color: PremultipliedRgbaColor) {
         let inverse = 255 - color.alpha as u32;
-        let red = math::div_255(((self.0 >> RED) & 0xff) * inverse) as u32 + color.red as u32;
-        let green = math::div_255(((self.0 >> GREEN) & 0xff) * inverse) as u32 + color.green as u32;
-        let blue = math::div_255(((self.0 >> BLUE) & 0xff) * inverse) as u32 + color.blue as u32;
-        let alpha = if ALPHA == 0 {
-            0
-        } else {
-            let shift = ALPHA.trailing_zeros();
-            ((math::div_255(((self.0 & ALPHA) >> shift) * inverse) as u32 + color.alpha as u32) << shift) & ALPHA
-        };
-        self.0 = red << RED | green << GREEN | blue << BLUE | alpha;
+        let dst = self.0 & Self::USED.0;
+        let lo = (dst & 0x00ff_00ff) * inverse + 0x0001_0001;
+        let lo = ((lo + ((lo >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+        let hi = ((dst >> 8) & 0x00ff_00ff) * inverse + 0x0001_0001;
+        let hi = (hi + ((hi >> 8) & 0x00ff_00ff)) & 0xff00_ff00;
+        self.0 = (lo | hi) + Self::from_rgba(color).0;
     }
 
     fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
@@ -458,7 +454,6 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
         Self::write_ramp(pixels, color.map(fixed), step.map(fixed), [1 << 19; 4]);
     }
 
-    #[inline(always)]
     fn blend_rgba_ramp(pixels: &mut [Self], color: [f32; 4], step: [f32; 4], coverage: u8) {
         if coverage == 0 {
             return;
@@ -530,7 +525,6 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
         write_ramp_scalar(tail, color, step, rounding);
     }
 
-    #[inline(always)]
     fn blend_ramp(pixels: &mut [Self], color: [i32; 4], step: [i32; 4], rounding: [i32; 4], coverage: u8) {
         if pixels.len() < 8 {
             blend_ramp_scalar(pixels, color, step, rounding, coverage);
@@ -573,7 +567,6 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
         blend_ramp_scalar(tail, color, step, rounding, coverage);
     }
 
-    #[inline(always)]
     fn blend_slice(pixels: &mut [Self], color: PremultipliedRgbaColor) {
         match color.alpha {
             0 => return,
