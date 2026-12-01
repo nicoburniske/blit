@@ -4,7 +4,10 @@ use core::ops::Range;
 use blit::{LogicalRect, PhysicalRect, Scale2};
 use blit_gui::style::BorderRadius;
 
-use crate::raster::rounded::{CornerCache, CornerIndices, Radii, RoundedLine};
+use crate::{
+    math,
+    raster::rounded::{CornerCache, CornerIndices, Radii, RoundedLine},
+};
 
 pub type ClipId = u32;
 
@@ -145,7 +148,7 @@ impl ClipLine {
         }
         // overlapping rounded edges resolve through every ancestor
         let mut id = self.id;
-        let mut coverage = 255u32;
+        let mut coverage = 255u8;
         while id != 0 {
             let node = &stack.nodes[id as usize - 1];
             let indices = if id == self.id {
@@ -154,9 +157,9 @@ impl ClipLine {
                 corners.resolve(node.radii)
             };
             let rounded = RoundedLine::new_cached(node.area, node.radii, indices, corners, self.y);
-            coverage = (coverage * rounded.map_or(0, |rounded| rounded.coverage(x)) as u32 + 127) / 255;
+            coverage = math::mul_255_round(coverage, rounded.map_or(0, |rounded| rounded.coverage(x)));
             id = node.parent;
         }
-        coverage as u8
+        coverage
     }
 }

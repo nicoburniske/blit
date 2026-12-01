@@ -64,9 +64,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                 } else {
                     for (pixel, &[red, green, blue, alpha]) in span.pixels.iter_mut().zip(colors) {
                         let original = pixel.to_rgba();
-                        let coverage = span.coverage as u16;
-                        let mix =
-                            |a: u8, b: u8| ((a as u16 * coverage + b as u16 * (255 - coverage) + 127) / 255) as u8;
+                        let coverage = span.coverage as u32;
+                        let mix = |a: u8, b: u8| math::div_255_round(a as u32 * coverage + b as u32 * (255 - coverage));
                         *pixel = P::from_rgba(PremultipliedRgbaColor {
                             red: mix(red, original.red),
                             green: mix(green, original.green),

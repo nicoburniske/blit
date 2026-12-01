@@ -251,15 +251,14 @@ impl Prepared {
             let full_start = outer.full_start().clamp(left, right);
             let full_end = outer.full_end().clamp(full_start, right);
             for x in (left..full_start).chain(full_end..right) {
-                let alpha = outer.coverage(x) as u32;
+                let alpha = outer.coverage(x);
                 let effective = if coverage == 255 {
                     alpha
                 } else {
-                    // exact division by 255 without an integer divide instruction
-                    let v = alpha * coverage as u32 + 128;
-                    (v + (v >> 8)) >> 8
+                    math::mul_255_round(alpha, coverage)
                 };
-                row.pixels[(x - row.x) as usize].blend(self.background.sample(gradients, x, line).coverage(effective));
+                row.pixels[(x - row.x) as usize]
+                    .blend(self.background.sample(gradients, x, line).coverage(effective as u32));
             }
             if full_start < full_end {
                 let pixels = &mut row.pixels[(full_start - row.x) as usize..(full_end - row.x) as usize];
@@ -276,10 +275,8 @@ impl Prepared {
             }
             let full_start = full_start.clamp(left, right);
             let full_end = full_end.clamp(full_start, right);
-            // exact division by 255 for blending border and background coverage
             let channel = |a: u8, b: u8, border_coverage: u32, inside: u32| {
-                let v = a as u32 * border_coverage + b as u32 * inside + 128;
-                ((v + (v >> 8)) >> 8) as u8
+                math::div_255_round(a as u32 * border_coverage + b as u32 * inside)
             };
             for x in (left..full_start).chain(full_end..right) {
                 let background = self.background.sample(gradients, x, line);

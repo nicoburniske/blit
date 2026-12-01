@@ -7,7 +7,8 @@ use super::{
     command::{CommandId, Payload, RasterCommands},
 };
 use crate::{
-    Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer, raster::rounded::CornerCache, render::RenderTarget,
+    Pixel, PixelSpan, RenderContext, StoredImage, TextRenderer, math, raster::rounded::CornerCache,
+    render::RenderTarget,
 };
 
 pub fn draw_line<P: Pixel>(
@@ -79,7 +80,7 @@ pub fn draw_line<P: Pixel>(
                 } else {
                     covered = {
                         let mut request = *request;
-                        request.opacity = (request.opacity as u16 * coverage as u16 / 255) as u8;
+                        request.opacity = math::mul_255(request.opacity, coverage);
                         request
                     };
                     &covered

@@ -19,7 +19,7 @@ pub struct PremultipliedRgbaColor {
 impl PremultipliedRgbaColor {
     pub fn over(self, background: Self) -> Self {
         let inverse = 255 - self.alpha as u16;
-        let channel = |front: u8, back: u8| front + (back as u16 * inverse / 255) as u8;
+        let channel = |front: u8, back: u8| front + math::div_255(back as u32 * inverse as u32);
         Self {
             red: channel(self.red, background.red),
             green: channel(self.green, background.green),
@@ -29,12 +29,12 @@ impl PremultipliedRgbaColor {
     }
 
     pub fn new(color: Color, coverage: u8) -> Self {
-        let alpha = color.alpha as u16 * coverage as u16 / 255;
+        let alpha = math::mul_255(color.alpha, coverage);
         Self {
-            alpha: alpha as u8,
-            red: (color.red as u16 * alpha / 255) as u8,
-            green: (color.green as u16 * alpha / 255) as u8,
-            blue: (color.blue as u16 * alpha / 255) as u8,
+            alpha,
+            red: math::mul_255(color.red, alpha),
+            green: math::mul_255(color.green, alpha),
+            blue: math::mul_255(color.blue, alpha),
         }
     }
 
@@ -47,10 +47,10 @@ impl PremultipliedRgbaColor {
             return self;
         }
         Self {
-            alpha: (self.alpha as u32 * coverage / 255) as u8,
-            red: (self.red as u32 * coverage / 255) as u8,
-            green: (self.green as u32 * coverage / 255) as u8,
-            blue: (self.blue as u32 * coverage / 255) as u8,
+            alpha: math::div_255(self.alpha as u32 * coverage),
+            red: math::div_255(self.red as u32 * coverage),
+            green: math::div_255(self.green as u32 * coverage),
+            blue: math::div_255(self.blue as u32 * coverage),
         }
     }
 }
@@ -407,14 +407,14 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
 
     fn blend_translucent(&mut self, color: PremultipliedRgbaColor) {
         let inverse = 255 - color.alpha as u32;
-        let red = ((self.0 >> RED) & 0xff) * inverse / 255 + color.red as u32;
-        let green = ((self.0 >> GREEN) & 0xff) * inverse / 255 + color.green as u32;
-        let blue = ((self.0 >> BLUE) & 0xff) * inverse / 255 + color.blue as u32;
+        let red = math::div_255(((self.0 >> RED) & 0xff) * inverse) as u32 + color.red as u32;
+        let green = math::div_255(((self.0 >> GREEN) & 0xff) * inverse) as u32 + color.green as u32;
+        let blue = math::div_255(((self.0 >> BLUE) & 0xff) * inverse) as u32 + color.blue as u32;
         let alpha = if ALPHA == 0 {
             0
         } else {
             let shift = ALPHA.trailing_zeros();
-            ((((self.0 & ALPHA) >> shift) * inverse / 255 + color.alpha as u32) << shift) & ALPHA
+            ((math::div_255(((self.0 & ALPHA) >> shift) * inverse) as u32 + color.alpha as u32) << shift) & ALPHA
         };
         self.0 = red << RED | green << GREEN | blue << BLUE | alpha;
     }
@@ -767,7 +767,7 @@ impl<const RED: u8, const GREEN: u8, const BLUE: u8, const ALPHA: u32> Pixel for
 #[inline(never)]
 fn blend_colorized_rgba_scalar<P: Pixel>(pixels: &mut [P], color: Color, source: &[u8], opacity: u8) {
     for (pixel, source) in pixels.iter_mut().zip(source.chunks_exact(4)) {
-        let alpha = (u16::from(source[3]) * u16::from(opacity) / 255) as u8;
+        let alpha = math::mul_255(source[3], opacity);
         pixel.blend(PremultipliedRgbaColor::new(color, alpha));
     }
 }
@@ -869,7 +869,7 @@ fn blend_rgba_ramp_scalar<P: Pixel>(pixels: &mut [P], mut color: [f32; 4], step:
     }
     if step[3] == 0.0 {
         let alpha = (color[3] + 0.5) as u8;
-        let covered_alpha = u32::from(alpha) * u32::from(coverage) / 255;
+        let covered_alpha = math::mul_255(alpha, coverage) as u32;
         if covered_alpha == 0 {
             return;
         }
@@ -1152,7 +1152,7 @@ mod test {
                             P::blend_colorized_rgba_slice(&mut actual[..len], color, &source[..source_len], opacity);
                             for (pixel, source) in expected[..len].iter_mut().zip(source[..source_len].chunks_exact(4))
                             {
-                                let alpha = (u16::from(source[3]) * u16::from(opacity) / 255) as u8;
+                                let alpha = math::mul_255(source[3], opacity);
                                 pixel.blend(PremultipliedRgbaColor::new(color, alpha));
                             }
                             assert_eq!(actual, expected);

@@ -1,5 +1,30 @@
 //! float math from std when linked, otherwise libm
 
+/// exact truncating division by 255 for values in 0..=65025
+#[inline]
+pub const fn div_255(value: u32) -> u8 {
+    ((value + 1 + (value >> 8)) >> 8) as u8
+}
+
+/// exact rounded division by 255 for values in 0..=65025
+#[inline]
+pub const fn div_255_round(value: u32) -> u8 {
+    let value = value + 128;
+    ((value + (value >> 8)) >> 8) as u8
+}
+
+/// exact truncating `(a * b) / 255`
+#[inline]
+pub const fn mul_255(a: u8, b: u8) -> u8 {
+    div_255(a as u32 * b as u32)
+}
+
+/// exact rounded `(a * b + 127) / 255`
+#[inline]
+pub const fn mul_255_round(a: u8, b: u8) -> u8 {
+    div_255_round(a as u32 * b as u32)
+}
+
 #[cfg(not(feature = "std"))]
 pub use libm::{ceil, ceilf, floor, floorf, round, roundf, sincosf, sqrtf};
 

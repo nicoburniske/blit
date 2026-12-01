@@ -355,14 +355,14 @@ fn mask_rounded(alpha: &mut [u8], stride: usize, area: PhysicalRect, radii: Radi
         row[..start].fill(0);
         if full_start <= full_end {
             for (x, value) in row[start..full_start].iter_mut().enumerate() {
-                *value = (*value as u16 * line.coverage((start + x) as i32) as u16 / 255) as u8;
+                *value = math::mul_255(*value, line.coverage((start + x) as i32));
             }
             for (x, value) in row[full_end..end].iter_mut().enumerate() {
-                *value = (*value as u16 * line.coverage((full_end + x) as i32) as u16 / 255) as u8;
+                *value = math::mul_255(*value, line.coverage((full_end + x) as i32));
             }
         } else {
             for (x, value) in row[start..end].iter_mut().enumerate() {
-                *value = (*value as u16 * line.coverage((start + x) as i32) as u16 / 255) as u8;
+                *value = math::mul_255(*value, line.coverage((start + x) as i32));
             }
         }
         row[end..].fill(0);

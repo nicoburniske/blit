@@ -206,7 +206,7 @@ impl Prepared {
             }
             let source = source_row + source_x - texture_x;
             let (color, opacity) = self.alpha_color(color);
-            let alpha = (pixels[source] as u16 * opacity as u16 / 255) as u8;
+            let alpha = math::mul_255(pixels[source], opacity);
             let start = (clipped.x - screen_x) as usize;
             P::blend_slice(
                 &mut row[start..start + clipped.width as usize],
@@ -273,11 +273,11 @@ impl Prepared {
                     if source_x >= texture_x && source_x < texture_right {
                         let source = source_row + (source_x - texture_x) * 4;
                         let source = unsafe { pixels.get_unchecked(source..source + 4) };
-                        let alpha = (source[3] as u16 * self.opacity as u16 / 255) as u8;
+                        let alpha = math::mul_255(source[3], self.opacity);
                         destination.blend(PremultipliedRgbaColor {
-                            red: (source[0] as u16 * alpha as u16 / 255) as u8,
-                            green: (source[1] as u16 * alpha as u16 / 255) as u8,
-                            blue: (source[2] as u16 * alpha as u16 / 255) as u8,
+                            red: math::mul_255(source[0], alpha),
+                            green: math::mul_255(source[1], alpha),
+                            blue: math::mul_255(source[2], alpha),
                             alpha,
                         });
                     }
@@ -303,10 +303,10 @@ impl Prepared {
                         let source = source_row + (source_x - texture_x) * 4;
                         let source = unsafe { pixels.get_unchecked(source..source + 4) };
                         destination.blend(PremultipliedRgbaColor {
-                            red: (source[0] as u16 * self.opacity as u16 / 255) as u8,
-                            green: (source[1] as u16 * self.opacity as u16 / 255) as u8,
-                            blue: (source[2] as u16 * self.opacity as u16 / 255) as u8,
-                            alpha: (source[3] as u16 * self.opacity as u16 / 255) as u8,
+                            red: math::mul_255(source[0], self.opacity),
+                            green: math::mul_255(source[1], self.opacity),
+                            blue: math::mul_255(source[2], self.opacity),
+                            alpha: math::mul_255(source[3], self.opacity),
                         });
                     }
                 });
@@ -318,7 +318,7 @@ impl Prepared {
                         let source = source_row + source_x - texture_x;
                         destination.blend(PremultipliedRgbaColor::new(
                             color,
-                            (pixels[source] as u16 * opacity as u16 / 255) as u8,
+                            math::mul_255(pixels[source], opacity),
                         ));
                     }
                 });
@@ -421,12 +421,7 @@ impl Prepared {
                 ImageFormat::Alpha8(color) => {
                     let alpha = &pixels[source_offset..source_offset + len];
                     let (color, opacity) = self.alpha_color(color);
-                    let color = Color::rgba(
-                        color.red,
-                        color.green,
-                        color.blue,
-                        (color.alpha as u16 * opacity as u16 / 255) as u8,
-                    );
+                    let color = Color::rgba(color.red, color.green, color.blue, math::mul_255(color.alpha, opacity));
                     let (visible_start, visible_end) = alpha_row.map_or((0, len), |row| {
                         (
                             (texture_x + row.visible_start as usize)
@@ -593,7 +588,7 @@ impl Prepared {
 
     fn alpha_color(&self, color: Color) -> (Color, u8) {
         self.colorize.map_or((color, self.opacity), |replacement| {
-            (replacement, (self.opacity as u16 * color.alpha as u16 / 255) as u8)
+            (replacement, math::mul_255(self.opacity, color.alpha))
         })
     }
 
@@ -616,10 +611,10 @@ impl Prepared {
                 alpha: pixels[offset + 3],
             },
             ImageFormat::Rgba8Premultiplied => PremultipliedRgbaColor {
-                red: (pixels[offset] as u16 * self.opacity as u16 / 255) as u8,
-                green: (pixels[offset + 1] as u16 * self.opacity as u16 / 255) as u8,
-                blue: (pixels[offset + 2] as u16 * self.opacity as u16 / 255) as u8,
-                alpha: (pixels[offset + 3] as u16 * self.opacity as u16 / 255) as u8,
+                red: math::mul_255(pixels[offset], self.opacity),
+                green: math::mul_255(pixels[offset + 1], self.opacity),
+                blue: math::mul_255(pixels[offset + 2], self.opacity),
+                alpha: math::mul_255(pixels[offset + 3], self.opacity),
             },
             ImageFormat::Rgb8 => PremultipliedRgbaColor::new(
                 Color::rgb(pixels[offset], pixels[offset + 1], pixels[offset + 2]),
@@ -644,7 +639,7 @@ impl Prepared {
                 self.opacity,
             ),
             ImageFormat::Alpha8(color) => {
-                PremultipliedRgbaColor::new(color, (pixels[offset] as u16 * self.opacity as u16 / 255) as u8)
+                PremultipliedRgbaColor::new(color, math::mul_255(pixels[offset], self.opacity))
             }
         };
         self.colorize

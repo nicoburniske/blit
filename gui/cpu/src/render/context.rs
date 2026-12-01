@@ -10,6 +10,7 @@ use blit_util::arena::Arena;
 use crate::{
     Pixel, PixelBuffer, StoredImage,
     damage::region::Region,
+    math,
     raster::{self, image, image_patch},
     strategy::clip::{ClipId, ClipStack},
 };
@@ -224,7 +225,7 @@ impl Image {
             } else {
                 covered = {
                     let mut image = *image;
-                    image.opacity = (image.opacity as u16 * span.coverage as u16 / 255) as u8;
+                    image.opacity = math::mul_255(image.opacity, span.coverage);
                     image
                 };
                 &covered

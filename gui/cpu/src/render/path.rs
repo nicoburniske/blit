@@ -388,7 +388,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                 let from = (run.start as i32).max(left);
                 let to = (run.end as i32).min(right);
                 if from < to {
-                    let coverage = ((u32::from(run.alpha) * u32::from(span.coverage) + 127) / 255) as u8;
+                    let coverage = math::mul_255_round(run.alpha, span.coverage);
                     prepared.fill.draw_span(
                         span.gradients,
                         prepared.bounds.x + from,

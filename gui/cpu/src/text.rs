@@ -11,7 +11,7 @@ use blit_gui::{
 use blit_util::cache::{DeferredCache, Scale};
 
 use crate::{
-    Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, RendererConfig, render::DrawContext,
+    Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, RendererConfig, math, render::DrawContext,
     strategy::command::Kind,
 };
 
@@ -185,7 +185,7 @@ impl TextRenderer {
         let row_end = row.x.saturating_add(row.pixels.len() as i32);
         let clip_end = clip.x.saturating_add(clip.width);
         let mut draw = |glyphs: Range<u32>, mut color: Color| {
-            color.alpha = (color.alpha as u16 * clip_coverage as u16 / 255) as u8;
+            color.alpha = math::mul_255(color.alpha, clip_coverage);
             if color.alpha == 0 {
                 return;
             }
@@ -243,7 +243,7 @@ impl TextRenderer {
                 let overlap = touched_end.saturating_sub(destination_start).min(len);
                 let destination = &mut self.coverage[destination_start..destination_end];
                 for (destination, source) in destination[..overlap].iter_mut().zip(alpha) {
-                    *destination = (*source as u16 + *destination as u16 * (255 - *source as u16) / 255) as u8;
+                    *destination = *source + math::mul_255(*destination, 255 - *source);
                 }
                 destination[overlap..].copy_from_slice(&alpha[overlap..]);
                 touched_start = touched_start.min(destination_start);
