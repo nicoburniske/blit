@@ -6,12 +6,12 @@ use crate::{
     Context,
     cell::{Cell, CellStyle},
     color::Color,
-    text::{FrameText, TextAttributes, TextOptions, TextRun},
+    text::{FrameText, TextAttributes, TextOptions, TextRun, TextSource},
     widgets::shadow::Shadow,
 };
 
 blit::builder! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug)]
     pub struct Block<'a> {
         new(),
         #[into]
@@ -41,7 +41,13 @@ where
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
-                let text = ui.context_mut().as_mut().renderer.text_run(title.text);
+                let text = match title.text {
+                    TextSource::Borrowed(text) => ui.context_mut().as_mut().renderer.text_run(text),
+                    TextSource::Formatted(arguments) => {
+                        let text = ui.scratch().fmt(arguments);
+                        ui.context_mut().as_mut().renderer.text_run(&text)
+                    }
+                };
                 TitleRun {
                     text,
                     color: title.color.unwrap_or(color),
@@ -130,9 +136,9 @@ where
 }
 
 blit::builder! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug)]
     pub struct Title<'a> {
-        new(text: &'a str),
+        new(#[into] text: TextSource<'a>),
         #[into]
         color: Option<Color> = None,
         attributes: TextAttributes = TextAttributes::NONE,
@@ -349,7 +355,8 @@ mod tests {
                             crate::widgets::block::Title::new("title").position(TitlePosition::TopCenter),
                         )
                         .title(
-                            crate::widgets::block::Title::new("status").position(TitlePosition::BottomRight),
+                            crate::widgets::block::Title::new(format_args!("{}", "status"))
+                                .position(TitlePosition::BottomRight),
                         ),
                 );
             },
