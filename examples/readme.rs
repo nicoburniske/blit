@@ -36,7 +36,7 @@ fn main() -> std::io::Result<()> {
             _ => None,
         }));
         if quit || quit_key.is_some() {
-            root.context_mut().should_quit = true;
+            root.context_mut().quit = true;
         }
     })
 }

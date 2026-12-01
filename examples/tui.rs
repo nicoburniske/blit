@@ -77,7 +77,7 @@ impl Demo {
             _ => None,
         }));
         if !self.modal.open && quit.is_some() {
-            ui.context_mut().should_quit = true;
+            ui.context_mut().quit = true;
             return;
         }
         let mut root = ui.layout(flex::column().gap(1)).pad(1);
@@ -139,7 +139,7 @@ impl Demo {
                         *self = Self::default();
                     }
                     if popup.child().build(Button::new(" quit ", false)) {
-                        popup.context_mut().should_quit = true;
+                        popup.context_mut().quit = true;
                     }
                 });
         }

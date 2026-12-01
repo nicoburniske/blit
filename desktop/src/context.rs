@@ -14,6 +14,7 @@ use crate::{GraphicsBackend, GraphicsError, clipboard::Clipboard};
 pub struct DesktopContext<G> {
     pub profiler: FrameProfiler,
     pub graphics: G,
+    pub quit: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) paste_requested: bool,
     pub(crate) pending_paste: Option<String>,
@@ -25,6 +26,7 @@ impl<G: GraphicsBackend> DesktopContext<G> {
         Self {
             profiler: FrameProfiler::default(),
             graphics,
+            quit: false,
             clipboard: None,
             paste_requested: false,
             pending_paste: None,

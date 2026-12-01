@@ -161,7 +161,7 @@ where
             let input = std::mem::take(input);
             context.as_mut().store.clear();
             self.kernel.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
-                if !ui.context_mut().as_mut().should_quit {
+                if !ui.context_mut().as_mut().quit {
                     render(ui);
                 }
             });
@@ -170,7 +170,7 @@ where
             self.kernel.layout(context);
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
         }
-        if context.as_mut().should_quit {
+        if context.as_mut().quit {
             context.as_mut().store.clear();
             context.as_mut().profiler.cancel_frame();
             self.finish(context)?;

@@ -252,6 +252,11 @@ impl<A: Application> Runner<A> {
                 });
             active.context.pending_paste = None;
             active.context.profiler.mark(stages.build, || self.started_at.elapsed());
+            if active.context.quit {
+                active.context.profiler.cancel_frame();
+                event_loop.exit();
+                return;
+            }
             active.kernel.layout(&mut active.context);
             active
                 .context

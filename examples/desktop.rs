@@ -1,4 +1,4 @@
-use blit::{Animation, Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, Spring, Tween, Widget};
+use blit::{Animation, Axis, Constraints, Easing, FmtStr, LogicalRect, Motion, Sides, Size, Spring, Tween, Widget};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "gpu"))]
 use blit_desktop::cpu;
@@ -188,6 +188,9 @@ impl Application for App {
                     if popup.child().build(Button::new("Reset", false)) {
                         *self = Self::default();
                     }
+                    if popup.child().build(Button::new("Quit", false)) {
+                        popup.context_mut().quit = true;
+                    }
                 });
         }
         match self.page {
@@ -292,11 +295,15 @@ impl Application for App {
                             };
                             table.child().insert(Text::new(name).style(dim));
                             for value in [stats.average, stats.p99] {
-                                let text =
-                                    value.map(|d| table.scratch().fmt(format_args!("{:.2}", d.as_secs_f64() * 1000.0)));
-                                table
-                                    .child()
-                                    .insert(Text::new(text.as_deref().unwrap_or("--")).style(bright).options(right));
+                                if let Some(d) = value {
+                                    table.child().insert(
+                                        Text::new(format_args!("{:.2}", d.as_secs_f64() * 1000.0))
+                                            .style(bright)
+                                            .options(right),
+                                    );
+                                } else {
+                                    table.child().insert(Text::new("--").style(bright).options(right));
+                                }
                             }
                         }
                     }
@@ -1150,7 +1157,7 @@ impl Widget<DesktopContext> for Button<'_> {
     }
 }
 
-fn draw_button(ui: Ui<'_>, label: impl AsRef<str>, selected: bool, press: interact::press::Response) {
+fn draw_button<'a>(ui: Ui<'_>, label: impl Into<FmtStr<'a>>, selected: bool, press: interact::press::Response) {
     let stops = if selected {
         &colors::BUTTON_SELECTED
     } else if press.hovered {
@@ -1172,20 +1179,22 @@ fn draw_button(ui: Ui<'_>, label: impl AsRef<str>, selected: bool, press: intera
             .border(border)
             .radius(BorderRadius::all(4.0)),
     );
-    button.child().insert(Text::new(label.as_ref()).style(TextStyle {
-        size: sz::MD,
-        color: if selected { colors::BACKGROUND } else { colors::TEXT },
-        ..TextStyle::default()
-    }));
+    button
+        .child()
+        .insert(
+            Text::new(label).style(TextStyle::new().size(sz::MD).color(if selected {
+                colors::BACKGROUND
+            } else {
+                colors::TEXT
+            })),
+        );
 }
 
 fn choices<T: Copy + PartialEq>(ui: Ui<'_>, label: &str, selected: &mut T, options: &[(&str, T)]) {
     let mut group = ui.layout(flex::column().gap(sz::XXS));
-    group.child().insert(Text::new(label).style(TextStyle {
-        size: sz::MD,
-        color: colors::TEXT_MUTED,
-        ..TextStyle::default()
-    }));
+    group
+        .child()
+        .insert(Text::new(label).style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
     group.child().build(select(
         selected,
         options,
@@ -1311,11 +1320,8 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     if let Some(motion) = config.transition.motion() {
         item = item.motion(motion);
     }
-    item.child().insert(Text::new(spec.label).style(TextStyle {
-        size: sz::MD * config.zoom,
-        color: Color::WHITE,
-        ..TextStyle::default()
-    }));
+    item.child()
+        .insert(Text::new(spec.label).style(TextStyle::new().size(sz::MD * config.zoom).color(Color::WHITE)));
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
         let item_id = item.id();
@@ -1337,11 +1343,13 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
                 .border(Border::solid(sz::BORDER, Color::WHITE))
                 .radius(BorderRadius::all(sz::XXS)),
         );
-        badge.child().insert(Text::new("ABS").style(TextStyle {
-            size: (sz::XS * config.zoom).max(sz::XS),
-            color: Color::WHITE,
-            ..TextStyle::default()
-        }));
+        badge.child().insert(
+            Text::new("ABS").style(
+                TextStyle::new()
+                    .size((sz::XS * config.zoom).max(sz::XS))
+                    .color(Color::WHITE),
+            ),
+        );
     }
 }
 
