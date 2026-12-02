@@ -1,4 +1,4 @@
-use blit::{Animation, Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, Spring, StrSource, Tween, Widget};
+use blit::{Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, StrSource, Tween, Widget};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "gpu"))]
 use blit_desktop::cpu;
@@ -69,25 +69,21 @@ type Ui<'a> = blit::Ui<'a, DesktopContext>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
+    #[default]
     Layout,
     Text,
-    Input,
     Scroll,
-    Animation,
-    Drag,
-    #[default]
     Graphics,
+    Drag,
 }
 
 struct App {
     page: Page,
     layout: LayoutPage,
     text: TextPage,
-    input: InputPage,
     scroll: ScrollPage,
-    animation: AnimationPage,
-    drag: DragPage,
     graphics: graphics::View,
+    drag: DragPage,
     settings: PopoverState,
     performance: PopoverState,
     show_performance: bool,
@@ -99,11 +95,9 @@ impl Default for App {
             page: Page::default(),
             layout: LayoutPage::default(),
             text: TextPage::default(),
-            input: InputPage::default(),
             scroll: ScrollPage::default(),
-            animation: AnimationPage::default(),
-            drag: DragPage::default(),
             graphics: graphics::View::default(),
+            drag: DragPage::default(),
             settings: PopoverState::new(),
             performance: PopoverState::new(),
             show_performance: true,
@@ -152,12 +146,10 @@ impl Application for App {
                 &mut self.page,
                 &[
                     ("01 layout", Page::Layout),
-                    ("02 type", Page::Text),
-                    ("03 input", Page::Input),
-                    ("04 scroll", Page::Scroll),
-                    ("05 motion", Page::Animation),
-                    ("06 graphics", Page::Graphics),
-                    ("07 drag", Page::Drag),
+                    ("02 text", Page::Text),
+                    ("03 scroll", Page::Scroll),
+                    ("04 graphics", Page::Graphics),
+                    ("05 drag & drop", Page::Drag),
                 ],
                 flex::row().gap(sz::XS),
                 draw_button,
@@ -196,9 +188,7 @@ impl Application for App {
         match self.page {
             Page::Layout => root.child().item(flex::item().grow()).build(&mut self.layout),
             Page::Text => root.child().item(flex::item().grow()).build(&mut self.text),
-            Page::Input => root.child().item(flex::item().grow()).build(&mut self.input),
             Page::Scroll => root.child().item(flex::item().grow()).build(&mut self.scroll),
-            Page::Animation => root.child().item(flex::item().grow()).build(&mut self.animation),
             Page::Graphics => root.child().item(flex::item().grow()).build(&mut self.graphics),
             Page::Drag => root.child().item(flex::item().grow()).build(&mut self.drag),
         };
@@ -335,133 +325,6 @@ impl Application for App {
     }
 }
 
-struct AnimationPage {
-    spring: Spring,
-    right: bool,
-    scroll: ScrollState,
-    split: SplitState,
-}
-
-impl Default for AnimationPage {
-    fn default() -> Self {
-        Self {
-            spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
-            right: false,
-            scroll: ScrollState::default(),
-            split: SplitState::new().extent(sz::SIDEBAR),
-        }
-    }
-}
-
-impl Widget<DesktopContext> for &mut AnimationPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let AnimationPage {
-            spring,
-            right,
-            scroll: controls_scroll,
-            split: split_state,
-        } = self;
-        let mut body = ui.layout(flex::row());
-        split(split_state)
-            .begin(body.child().item(flex::item().grow()))
-            .first(|ui| {
-                let mut sidebar = ui.layout(flex::column().gap(sz::XS)).clip(0.0).pad(sz::LG);
-                sidebar.insert(panel(colors::SURFACE));
-                sidebar
-                    .child()
-                    .insert(Text::new("PARAMETERS").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
-                scroll_area(controls_scroll)
-                    .begin(sidebar.child().item(flex::item().grow()))
-                    .content(|ui| {
-                        let mut controls = ui.layout(flex::column().gap(sz::LG));
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "bounce",
-                                &mut spring.bounce,
-                                &[("0", 0.0), ("0.25", 0.25), ("0.5", 0.5)],
-                            );
-                        });
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "duration",
-                                &mut spring.duration,
-                                &[("350ms", 0.35), ("650ms", 0.65), ("1000ms", 1.0), ("2000ms", 2.0)],
-                            );
-                        });
-                    })
-                    .scrollbar(scroll_track, scroll_thumb);
-            })
-            .divider(split_divider)
-            .second(|ui| {
-                let spring = *spring;
-                let mut preview = ui.layout(flex::column().gap(sz::SM)).clip(0.0).pad(sz::LG);
-                preview.insert(panel(colors::SURFACE));
-                preview
-                    .child()
-                    .insert(Text::new("LIVE VIEW").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
-                if preview
-                    .child()
-                    .item(flex::item().width(Sizing::grow()))
-                    .layout(flex::row().justify(Justify::Center))
-                    .child()
-                    .build(Button::new(if *right { "move left" } else { "move right" }, false))
-                {
-                    *right = !*right;
-                }
-                let tween = Tween::new(spring.duration, Easing::EASE_IN_OUT);
-                for (label, animation, restart) in [
-                    ("tween / carry", Animation::Tween(tween), false),
-                    ("tween / restart", Animation::Tween(tween), true),
-                    ("spring / carry", Animation::Spring(spring), false),
-                    ("spring / restart", Animation::Spring(spring), true),
-                ]
-                .into_iter()
-                {
-                    let mut row = preview
-                        .child()
-                        .item(flex::item().grow())
-                        .layout(flex::column().gap(sz::XXS));
-                    row.child()
-                        .insert(Text::new(label).style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-                    let mut lane = row.child().item(flex::item().grow()).clip(0.0);
-                    lane.insert(panel(colors::CANVAS));
-                    let lane_id = lane.id();
-                    let mut track = lane.place(
-                        lane_id,
-                        absolute::place()
-                            .target_anchor(Anchor::Center)
-                            .child_anchor(Anchor::Center)
-                            .width(absolute::Sizing::percent(0.65))
-                            .height(absolute::Sizing::full()),
-                    );
-                    let marker = absolute::place()
-                        .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
-                        .child_anchor(Anchor::Center)
-                        .width(20.0)
-                        .height(20.0);
-                    let track_id = track.id();
-                    track.place(track_id, marker).insert(
-                        Rectangle::new()
-                            .border(Border::solid(sz::BORDER, colors::CANVAS_BORDER))
-                            .radius(BorderRadius::all(sz::XXS)),
-                    );
-                    track
-                        .place(track_id, marker)
-                        .motion(Motion::new(animation).x().restart(restart))
-                        .insert(
-                            Rectangle::new()
-                                .background(colors::ACCENT)
-                                .radius(BorderRadius::all(sz::XXS)),
-                        );
-                }
-            });
-    }
-}
-
 /// cards move between columns by drag and drop
 struct DragPage {
     columns: [(&'static str, Vec<u32>); 3],
@@ -518,6 +381,8 @@ impl Widget<DesktopContext> for &mut DragPage {
 }
 
 struct TextPage {
+    input: TextInputState,
+    area: TextInputState,
     text: String,
     spans: Vec<Span<'static>>,
     resize: ResizeState,
@@ -568,6 +433,8 @@ impl Default for TextPage {
         }
 
         Self {
+            input: TextInputState::default(),
+            area: TextInputState::default(),
             text,
             spans,
             resize: ResizeState::new().size(Size::new(560.0, 360.0)),
@@ -586,6 +453,8 @@ impl Widget<DesktopContext> for &mut TextPage {
 
     fn build(self, ui: Ui<'_>) {
         let TextPage {
+            input,
+            area,
             text,
             spans,
             resize,
@@ -667,11 +536,52 @@ impl Widget<DesktopContext> for &mut TextPage {
                     vertical_align: *vertical,
                     max_lines: *max_lines,
                 };
-                let mut preview = ui.layout(flex::column().gap(sz::SM)).pad(sz::LG);
+                let mut preview = ui
+                    .layout(flex::column().gap(sz::SM).align(Align::Stretch))
+                    .pad(sz::LG);
                 preview.insert(panel(colors::SURFACE));
                 preview
                     .child()
-                    .insert(Text::new("text").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
+                    .insert(Text::new("TEXT").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
+                for (state, multiline, height, placeholder) in [
+                    (input, false, 40.0, "Type here"),
+                    (area, true, 120.0, "Type a few lines"),
+                ] {
+                    preview
+                        .child()
+                        .item(flex::item().width(Sizing::grow()).height(height))
+                        .build(|mut field: Ui<'_>| {
+                            let focused = field.interact(interact::focus());
+                            let hovered = field.interact(interact::press()).hovered;
+                            let border = if focused {
+                                Border::solid(sz::BORDER, colors::ACCENT_DARK)
+                            } else if hovered {
+                                Border::solid(sz::BORDER, colors::CANVAS_BORDER)
+                            } else {
+                                Border::solid(sz::BORDER, colors::BORDER)
+                            };
+                            field.insert(
+                                Rectangle::new()
+                                    .background(LinearGradient::new(&colors::INPUT).angle(90.0))
+                                    .border(border)
+                                    .radius(BorderRadius::all(6.0)),
+                            );
+                            field.build(
+                                TextInput::new(state)
+                                    .multiline(multiline)
+                                    .style(TextStyle {
+                                        size: sz::MD,
+                                        color: colors::TEXT,
+                                        ..TextStyle::default()
+                                    })
+                                    .padding(Sides::xy(sz::SM, 10.0))
+                                    .placeholder(placeholder)
+                                    .placeholder_color(colors::TEXT_MUTED)
+                                    .selection_background(colors::ACCENT_DARK)
+                                    .cursor_background(colors::ACCENT),
+                            )
+                        });
+                }
                 preview.child().item(flex::item().grow()).build(|ui: Ui<'_>| {
                     let mut viewport = ui.layout(flex::column()).clip(0.0).pad(sz::SM);
                     viewport.insert(
@@ -703,60 +613,6 @@ impl Widget<DesktopContext> for &mut TextPage {
                         .grip(draw_grip);
                 });
             });
-    }
-}
-
-#[derive(Default)]
-struct InputPage {
-    state: TextInputState,
-    area: TextInputState,
-}
-
-impl Widget<DesktopContext> for &mut InputPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let mut body = ui.layout(flex::column().gap(sz::SM)).pad(sz::LG);
-        body.insert(panel(colors::SURFACE));
-        body.child()
-            .insert(Text::new("input").style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-        for (state, multiline, height, placeholder) in [
-            (&mut self.state, false, 40.0, "Type here"),
-            (&mut self.area, true, 160.0, "Type a few lines"),
-        ] {
-            body.child().build(|ui: Ui<'_>| {
-                let mut field = ui.constrain(Constraints::tight(Size::new(420.0, height)));
-                let focused = field.interact(interact::focus());
-                let hovered = field.interact(interact::press()).hovered;
-                let border = if focused {
-                    Border::solid(sz::BORDER, colors::ACCENT_DARK)
-                } else if hovered {
-                    Border::solid(sz::BORDER, colors::CANVAS_BORDER)
-                } else {
-                    Border::solid(sz::BORDER, colors::BORDER)
-                };
-                field.insert(
-                    Rectangle::new()
-                        .background(LinearGradient::new(&colors::INPUT).angle(90.0))
-                        .border(border)
-                        .radius(BorderRadius::all(6.0)),
-                );
-                field.build(
-                    TextInput::new(state)
-                        .multiline(multiline)
-                        .style(TextStyle {
-                            size: sz::MD,
-                            color: colors::TEXT,
-                            ..TextStyle::default()
-                        })
-                        .padding(Sides::xy(sz::SM, 10.0))
-                        .placeholder(placeholder)
-                        .placeholder_color(colors::TEXT_MUTED)
-                        .selection_background(colors::ACCENT_DARK)
-                        .cursor_background(colors::ACCENT),
-                )
-            });
-        }
     }
 }
 

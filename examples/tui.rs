@@ -1,7 +1,7 @@
 use std::io;
 
 use blit::{
-    Animation, Axis, Constraints, Easing, KeyboardEvent, Motion, Scalar, Scope, Sides, Size, Spring, Tween, Widget,
+    Axis, Constraints, Easing, KeyboardEvent, Scalar, Scope, Sides, Size, Tween, Widget,
     input::{Input, Key},
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
@@ -16,12 +16,11 @@ use blit_tui::{
     },
     widgets::{
         bar_chart::BarChart,
-        block::{Block, Border, BorderSides, BorderStyle, Title},
+        block::{Block, Border, BorderStyle, Title},
         gauge::Gauge,
         popover::{Popover, PopoverClose, PopoverState},
         resize::{Resize, ResizeEdge, ResizeGrip, ResizeState},
         scroll::{Scroll, ScrollList, ScrollListState, ScrollState},
-        shadow::Shadow,
         sparkline::Sparkline,
         split::{Split, SplitDivider, SplitState},
         text_input::{TextInput, TextInputState},
@@ -40,10 +39,8 @@ struct Demo {
     page: Page,
     layout: LayoutPage,
     text: TextPage,
-    blocks: BlocksPage,
     widgets: WidgetsPage,
     scroll: ScrollPage,
-    animation: AnimationPage,
     drag: DragPage,
     settings: PopoverState,
     modal: Modal,
@@ -57,10 +54,8 @@ impl Default for Demo {
             page: Page::default(),
             layout: LayoutPage::default(),
             text: TextPage::default(),
-            blocks: BlocksPage::default(),
             widgets: WidgetsPage::default(),
             scroll: ScrollPage::default(),
-            animation: AnimationPage::default(),
             drag: DragPage::default(),
             settings: PopoverState::new(),
             modal: Modal::default(),
@@ -80,7 +75,7 @@ impl Demo {
             ui.context_mut().quit = true;
             return;
         }
-        let mut root = ui.layout(flex::column().gap(1)).pad(1);
+        let mut root = ui.layout(flex::column().gap(1).align(Align::Stretch)).pad(1);
         root.insert(Block::new().background(colors::BACKGROUND));
         {
             let mut header = root
@@ -102,11 +97,9 @@ impl Demo {
                 &[
                     (" layout ", Page::Layout),
                     (" text ", Page::Text),
-                    (" blocks ", Page::Blocks),
                     (" widgets ", Page::Widgets),
                     (" scroll ", Page::Scroll),
-                    (" animation ", Page::Animation),
-                    (" drag ", Page::Drag),
+                    (" drag & drop ", Page::Drag),
                 ],
                 flex::row().gap(1),
                 draw_button,
@@ -146,10 +139,8 @@ impl Demo {
         match self.page {
             Page::Layout => root.child().item(flex::item().grow()).build(&mut self.layout),
             Page::Text => root.child().item(flex::item().grow()).build(&mut self.text),
-            Page::Blocks => root.child().item(flex::item().grow()).build(&mut self.blocks),
             Page::Widgets => root.child().item(flex::item().grow()).build(&mut self.widgets),
             Page::Scroll => root.child().item(flex::item().grow()).build(&mut self.scroll),
-            Page::Animation => root.child().item(flex::item().grow()).build(&mut self.animation),
             Page::Drag => root.child().item(flex::item().grow()).build(&mut self.drag),
         };
         root.context_mut().profiler.set_enabled(self.show_performance);
@@ -283,126 +274,6 @@ impl Demo {
                     }
                 });
         }
-    }
-}
-
-struct AnimationPage {
-    spring: Spring,
-    right: bool,
-    scroll: ScrollState,
-    split: SplitState,
-}
-
-impl Default for AnimationPage {
-    fn default() -> Self {
-        Self {
-            spring: Spring::new(0.650, 0.5).rest(0.01, 0.01),
-            right: false,
-            scroll: ScrollState::default(),
-            split: SplitState::new().extent(40),
-        }
-    }
-}
-
-impl Widget<TuiContext> for &mut AnimationPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let AnimationPage {
-            spring,
-            right,
-            scroll: controls_scroll,
-            split: split_state,
-        } = self;
-        let mut body = ui.layout(flex::row());
-        Split::new(split_state)
-            .begin(body.child().item(flex::item().grow()))
-            .first(|ui| {
-                let mut sidebar = ui.layout(flex::column()).clip(0).pad(1);
-                sidebar.insert(panel(colors::SURFACE, " config "));
-                Scroll::new(controls_scroll)
-                    .minimum_thumb_extent(4)
-                    .begin(sidebar.child().item(flex::item().grow()))
-                    .content(|ui| {
-                        let mut controls = ui.layout(flex::column().gap(1));
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "bounce",
-                                &mut spring.bounce,
-                                &[("0", 0.0), ("0.25", 0.25), ("0.5", 0.5)],
-                            );
-                        });
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "duration",
-                                &mut spring.duration,
-                                &[("350ms", 0.35), ("650ms", 0.65), ("1000ms", 1.0), ("2000ms", 2.0)],
-                            );
-                        });
-                    })
-                    .scrollbar(scroll_track, scroll_thumb);
-            })
-            .divider(split_divider)
-            .second(|ui| {
-                let spring = *spring;
-                let mut preview = ui.layout(flex::column().gap(1)).clip(0).pad(1);
-                preview.insert(panel(colors::SURFACE, " preview "));
-                if preview
-                    .child()
-                    .item(flex::item().width(Sizing::grow()))
-                    .layout(flex::row().justify(Justify::Center))
-                    .child()
-                    .build(Button::new(if *right { "move left" } else { "move right" }, false))
-                {
-                    *right = !*right;
-                }
-                let tween = Animation::Tween(Tween::new(spring.duration, Easing::EASE_IN_OUT));
-                let spring = Animation::Spring(spring);
-                for (label, animation, restart) in [
-                    ("tween / carry", tween, false),
-                    ("tween / restart", tween, true),
-                    ("spring / carry", spring, false),
-                    ("spring / restart", spring, true),
-                ]
-                .into_iter()
-                {
-                    let mut row = preview
-                        .child()
-                        .item(flex::item().width(Sizing::grow()))
-                        .layout(flex::row().align(Align::Center).gap(2));
-                    row.child()
-                        .item(flex::item().width(18))
-                        .insert(Text::new(label).color(colors::TEXT));
-                    let mut track = row.child().item(flex::item().width(Sizing::grow()).height(1)).clip(0);
-                    track.insert(Block::new().background(colors::SURFACE_HIGH));
-                    let track_id = track.id();
-                    let mut range = track.place(
-                        track_id,
-                        absolute::place()
-                            .target_anchor(Anchor::Center)
-                            .child_anchor(Anchor::Center)
-                            .width(absolute::Sizing::percent(0.65))
-                            .height(absolute::Sizing::full()),
-                    );
-                    let marker = absolute::place()
-                        .target_anchor(if *right { Anchor::Right } else { Anchor::Left })
-                        .child_anchor(Anchor::Center)
-                        .width(3)
-                        .height(1);
-                    let range_id = range.id();
-                    range.place(range_id, marker).insert(
-                        Text::new("│")
-                            .color(colors::TEXT)
-                            .options(TextOptions::new().horizontal_align(HorizontalAlign::Center)),
-                    );
-                    range
-                        .place(range_id, marker)
-                        .motion(Motion::new(animation).x().restart(restart))
-                        .insert(Block::new().background(if restart { colors::ACCENT_DARK } else { colors::ACCENT }));
-                }
-            });
     }
 }
 
@@ -967,107 +838,6 @@ impl Widget<TuiContext> for &mut TextPage {
     }
 }
 
-struct BlocksPage {
-    style: BorderStyle,
-    sides: BorderSides,
-    shadow: bool,
-    background: bool,
-    split: SplitState,
-}
-
-impl Default for BlocksPage {
-    fn default() -> Self {
-        Self {
-            style: BorderStyle::Rounded,
-            sides: BorderSides::ALL,
-            shadow: true,
-            background: true,
-            split: SplitState::new().extent(40),
-        }
-    }
-}
-
-impl Widget<TuiContext> for &mut BlocksPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let BlocksPage {
-            style: block_style,
-            sides: block_sides,
-            shadow: block_shadow,
-            background: block_background,
-            split: split_state,
-        } = self;
-        let mut body = ui.layout(flex::row());
-        Split::new(split_state)
-            .begin(body.child().item(flex::item().grow()))
-            .first(|ui| {
-                let mut controls = ui.layout(flex::column().gap(1)).pad(1);
-                controls.insert(panel(colors::SURFACE, " config "));
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "border",
-                        block_style,
-                        &[
-                            (" Single ", BorderStyle::Single),
-                            (" Rounded ", BorderStyle::Rounded),
-                            (" Double ", BorderStyle::Double),
-                            (" Heavy ", BorderStyle::Heavy),
-                        ],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "sides",
-                        block_sides,
-                        &[
-                            (" All ", BorderSides::ALL),
-                            (" Horizontal ", BorderSides::TOP | BorderSides::BOTTOM),
-                            (" Vertical ", BorderSides::LEFT | BorderSides::RIGHT),
-                            (" None ", BorderSides::NONE),
-                        ],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(ui, "shadow", block_shadow, &[(" On ", true), (" Off ", false)]);
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(ui, "background", block_background, &[(" On ", true), (" Off ", false)]);
-                });
-            })
-            .divider(split_divider)
-            .second(|ui| {
-                let mut preview = ui.layout(flex::column().gap(1)).pad(1);
-                preview.insert(panel(colors::SURFACE, " preview "));
-                preview.child().item(flex::item().grow()).build(|ui: Ui<'_>| {
-                    let mut block = Block::new()
-                        .border(
-                            Border::new(colors::CANVAS_BORDER)
-                                .style(*block_style)
-                                .sides(*block_sides),
-                        )
-                        .title(
-                            Title::new(" block ")
-                                .color(colors::ACCENT)
-                                .attributes(TextAttributes::BOLD),
-                        );
-                    if *block_background {
-                        block = block.background(colors::SURFACE_HIGH);
-                    }
-                    if *block_shadow {
-                        block = block.shadow(Shadow::new(colors::SHADOW));
-                    }
-                    let mut configured = ui
-                        .layout(flex::column().align(Align::Center).justify(Justify::Center))
-                        .pad(1);
-                    configured.insert(block);
-                });
-            });
-    }
-}
-
 struct WidgetsPage {
     sparkline: Vec<u64>,
     bars: Vec<(&'static str, u64)>,
@@ -1126,110 +896,137 @@ impl Widget<TuiContext> for &mut WidgetsPage {
     }
 }
 
-#[derive(Default)]
-struct ScrollPage(ScrollDemo<i32>);
+struct ScrollPage {
+    demo: ScrollDemo<i32>,
+    split: SplitState,
+}
+
+impl Default for ScrollPage {
+    fn default() -> Self {
+        Self {
+            demo: ScrollDemo::default(),
+            split: SplitState::new().extent(40),
+        }
+    }
+}
 
 impl Widget<TuiContext> for &mut ScrollPage {
     type Response = ();
 
     fn build(self, ui: Ui<'_>) {
-        let demo = &mut self.0;
-        let mut body = ui.layout(flex::column().gap(1)).pad(1);
-        body.insert(panel(colors::SURFACE, " scroll "));
-        {
-            let mut controls = body.child().layout(flex::row().gap(2));
-            if controls.child().build(select(
-                &mut demo.axis,
-                &[(" Vertical ", Axis::Vertical), (" Horizontal ", Axis::Horizontal)],
-                flex::row().gap(1),
-                draw_button,
-            )) {
-                demo.list = ScrollListState::default();
-            }
-            if controls.child().build(select(
-                &mut demo.count,
-                &[
-                    (" 100 ", Some(100)),
-                    (" 1k ", Some(1_000)),
-                    (" 100k ", Some(100_000)),
-                    (" Infinite ", None),
-                ],
-                flex::row().gap(1),
-                draw_button,
-            )) {
-                demo.list = ScrollListState::default();
-            }
-            controls.child().build(select(
-                &mut demo.transition,
-                &[
-                    (" Off ", Transition::Off),
-                    (" Spring ", Transition::Spring),
-                    (" Tween ", Transition::Tween),
-                ],
-                flex::row().gap(1),
-                draw_button,
-            ));
-        }
-        {
-            let mut actions = body.child().layout(flex::row().gap(1));
-            let current = demo.list.position().0;
-            let (far_target, far_label) = demo.far_target();
-            if actions.child().build(Button::new(" Top ", false)) {
-                demo.list.scroll_to(0, 0);
-            }
-            if actions.child().build(Button::new(" -5 ", false)) {
-                demo.list.scroll_to(current.saturating_sub(5), 0);
-            }
-            if actions.child().build(Button::new(" +5 ", false)) {
-                demo.list.scroll_to(current + 5, 0);
-            }
-            if actions.child().build(Button::new(far_label, false)) {
-                demo.list.scroll_to(far_target, 0);
-            }
-            if actions.child().build(Button::new(" Jump 0 ", false)) {
-                demo.list.jump_to(0, 0);
-            }
-        }
-        let horizontal = demo.axis == Axis::Horizontal;
-        let axis = demo.axis;
-        let mut limits = Constraints {
-            min: Size::ZERO,
-            max: Size::uniform(i32::UNBOUNDED),
-        };
-        let extent = if horizontal { 12 } else { 3 };
-        axis.set_extent(&mut limits.min, extent);
-        axis.set_extent(&mut limits.max, extent);
-        let (layout, padding) = if horizontal {
-            (flex::column().align(Align::Center).justify(Justify::Center), 0)
-        } else {
-            (flex::row().align(Align::Center), 1)
-        };
-        let animation = demo.animation();
-        let mut list = ScrollList::new(&mut demo.list)
-            .axis(axis)
-            .count(demo.count)
-            .animation(animation)
-            .minimum_thumb_extent(4)
-            .begin(body.child().item(flex::item().grow()));
-        while let Some((index, ui)) = list.next() {
-            let background = if index.is_multiple_of(2) {
-                colors::SURFACE_HIGH
-            } else {
-                colors::TRACK
-            };
-            let mut tile = ui.constrain(limits).layout(layout).pad(padding);
-            tile.insert(
-                Block::new()
-                    .background(background)
-                    .border(Border::new(colors::CANVAS_BORDER)),
-            );
-            tile.child().insert(
-                Text::new(format_args!("{index}"))
-                    .color(colors::TEXT)
-                    .attributes(TextAttributes::BOLD),
-            );
-        }
-        list.scrollbar(scroll_track, scroll_thumb);
+        Split::new(&mut self.split)
+            .begin(ui)
+            .first(|ui| {
+                let previous = (self.demo.axis, self.demo.count);
+                let (current, offset) = self.demo.list.position();
+                let (far_target, far_label) = self.demo.far_target();
+                let mut sidebar = ui.layout(flex::column().gap(1)).pad(1);
+                sidebar.insert(panel(colors::SURFACE, " scroll "));
+                sidebar.child().build(|ui: Ui<'_>| {
+                    choices(
+                        ui,
+                        "axis",
+                        &mut self.demo.axis,
+                        &[(" Vertical ", Axis::Vertical), (" Horizontal ", Axis::Horizontal)],
+                    );
+                });
+                sidebar.child().build(|ui: Ui<'_>| {
+                    choices(
+                        ui,
+                        "count",
+                        &mut self.demo.count,
+                        &[
+                            (" 100 ", Some(100)),
+                            (" 1k ", Some(1_000)),
+                            (" 100k ", Some(100_000)),
+                            (" Infinite ", None),
+                        ],
+                    );
+                });
+                sidebar.child().build(|ui: Ui<'_>| {
+                    choices(
+                        ui,
+                        "animation",
+                        &mut self.demo.transition,
+                        &[
+                            (" Off ", Transition::Off),
+                            (" Spring ", Transition::Spring),
+                            (" Tween ", Transition::Tween),
+                        ],
+                    );
+                });
+                if (self.demo.axis, self.demo.count) != previous {
+                    self.demo.list = ScrollListState::default();
+                }
+                {
+                    let mut group = sidebar.child().layout(flex::column());
+                    group.child().insert(Text::new("navigate").color(colors::TEXT_MUTED));
+                    let mut actions = group.child().layout(wrap::horizontal().item_gap(1).run_gap(1));
+                    if actions.child().build(Button::new(" Top ", false)) {
+                        self.demo.list.scroll_to(0, 0);
+                    }
+                    if actions.child().build(Button::new(" -5 ", false)) {
+                        self.demo.list.scroll_to(current.saturating_sub(5), 0);
+                    }
+                    if actions.child().build(Button::new(" +5 ", false)) {
+                        self.demo.list.scroll_to(current + 5, 0);
+                    }
+                    if actions.child().build(Button::new(far_label, false)) {
+                        self.demo.list.scroll_to(far_target, 0);
+                    }
+                    if actions.child().build(Button::new(" Jump 0 ", false)) {
+                        self.demo.list.jump_to(0, 0);
+                    }
+                }
+                sidebar
+                    .child()
+                    .insert(Text::new(format_args!("row {current} · {offset}")).color(colors::TEXT_DIM));
+            })
+            .divider(split_divider)
+            .second(|ui| {
+                let mut frame = ui.layout(flex::column()).pad(1);
+                frame.insert(panel(colors::SURFACE, " list "));
+                let horizontal = self.demo.axis == Axis::Horizontal;
+                let axis = self.demo.axis;
+                let mut limits = Constraints {
+                    min: Size::ZERO,
+                    max: Size::uniform(i32::UNBOUNDED),
+                };
+                let extent = if horizontal { 12 } else { 3 };
+                axis.set_extent(&mut limits.min, extent);
+                axis.set_extent(&mut limits.max, extent);
+                let (layout, padding) = if horizontal {
+                    (flex::column().align(Align::Center).justify(Justify::Center), 0)
+                } else {
+                    (flex::row().align(Align::Center), 1)
+                };
+                let animation = self.demo.animation();
+                let mut list = ScrollList::new(&mut self.demo.list)
+                    .axis(axis)
+                    .count(self.demo.count)
+                    .animation(animation)
+                    .minimum_thumb_extent(4)
+                    .begin(frame.child().item(flex::item().grow()));
+                while let Some((index, ui)) = list.next() {
+                    let background = if index.is_multiple_of(2) {
+                        colors::SURFACE_HIGH
+                    } else {
+                        colors::TRACK
+                    };
+                    let mut tile = ui.constrain(limits).layout(layout).pad(padding);
+                    tile.insert(
+                        Block::new()
+                            .background(background)
+                            .border(Border::new(colors::CANVAS_BORDER)),
+                    );
+                    tile.child().insert(
+                        Text::new(format_args!("{index}"))
+                            .color(colors::TEXT)
+                            .attributes(TextAttributes::BOLD),
+                    );
+                }
+                list.scrollbar(scroll_track, scroll_thumb);
+            });
     }
 }
 
@@ -1238,10 +1035,8 @@ enum Page {
     #[default]
     Layout,
     Text,
-    Blocks,
     Widgets,
     Scroll,
-    Animation,
     Drag,
 }
 
@@ -1475,7 +1270,6 @@ mod colors {
     pub const GRIP: Color = Color::CYAN;
     pub const GRIP_CORNER: Color = Color::LIGHT_CYAN;
     pub const BORDER: Color = Color::DARK_GRAY;
-    pub const SHADOW: Color = Color::DARK_GRAY;
     pub const TEXT: Color = Color::WHITE;
     pub const TEXT_MUTED: Color = Color::GRAY;
     pub const TEXT_DIM: Color = Color::DARK_GRAY;
