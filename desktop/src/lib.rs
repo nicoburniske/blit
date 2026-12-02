@@ -1,3 +1,16 @@
+//! runs blit in a native window
+//!
+//! supports wayland on linux and macos
+//!
+//! implement [`Application`] and pass it to [`run`]
+//!
+//! use [`Session::pump`] when the application owns its loop
+//!
+//! pick a renderer with a feature
+//!
+//! - `cpu` renders on the cpu with [`cpu::Backend`]
+//! - `gpu` renders with wgpu with [`gpu::Backend`]
+
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 compile_error!("blit-desktop currently supports Linux and macOS only");
 
@@ -91,8 +104,10 @@ pub trait Application: Sized + 'static {
         context: &mut DesktopContext<Self::Graphics>,
     ) -> Self;
 
+    /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);
 
+    /// builds the ui for a frame
     fn build(&mut self, ui: Ui<'_, Self::Graphics>);
 }
 
