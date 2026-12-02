@@ -129,7 +129,7 @@ struct Layout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = ();
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
         let mut children = cx.children();
         let (first, _, second) = (children.next(), children.next(), children.next());
         if axis == self.axis {
@@ -140,15 +140,15 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 .endpoint(divider)
                 .endpoint(self.minimum_second.max(T::ZERO));
             let natural = first
-                .map_or(T::ZERO, |c| cx.fit(c, axis))
+                .map_or(T::ZERO, |c| cx.fit(c, axis).natural)
                 .endpoint(divider)
-                .endpoint(second.map_or(T::ZERO, |c| cx.fit(c, axis)));
-            minimum.max(natural)
+                .endpoint(second.map_or(T::ZERO, |c| cx.fit(c, axis).natural));
+            blit::Fit::new(minimum, minimum.max(natural))
         } else {
             [first, second]
                 .into_iter()
                 .flatten()
-                .fold(T::ZERO, |cross, child| cross.max(cx.fit(child, axis)))
+                .fold(blit::Fit::ZERO, |cross, child| cross.max(cx.fit(child, axis)))
         }
     }
 

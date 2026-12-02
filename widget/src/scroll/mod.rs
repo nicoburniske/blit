@@ -140,16 +140,19 @@ enum ScrollItem {
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
     type Item = ScrollItem;
 
-    fn fit(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
+    fn fit(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
         let (Some(content), bars) = scroll_parts(ui) else {
-            return T::ZERO;
+            return blit::Fit::ZERO;
         };
         let mut extent = ui.fit(content, axis);
-        if axis != self.axis
-            && !self.scrollbar.floating
+        if axis == self.axis {
+            extent.min = T::ZERO;
+        } else if !self.scrollbar.floating
             && let Some((track, _)) = bars
         {
-            extent = extent.endpoint(ui.fit(track, axis));
+            let track_fit = ui.fit(track, axis);
+            extent.min = extent.min.endpoint(track_fit.min);
+            extent.natural = extent.natural.endpoint(track_fit.natural);
         }
         extent
     }
@@ -159,7 +162,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
             return;
         };
         if axis == self.axis {
-            let content_extent = ui.set_extent(content, ui.fit(content, axis));
+            let content_extent = ui.set_extent(content, ui.fit(content, axis).natural);
             let maximum = (content_extent - extent).max(T::ZERO);
             let offset = self.offset.clamp(T::ZERO, maximum);
             if extent != self.viewport_extent || offset != self.offset {
@@ -186,7 +189,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
                 }
             }
         } else {
-            let thickness = bars.map_or(T::ZERO, |(track, _)| ui.fit(track, axis).min(extent));
+            let thickness = bars.map_or(T::ZERO, |(track, _)| ui.fit(track, axis).natural.min(extent));
             let gutter = if self.scrollbar.floating { T::ZERO } else { thickness };
             ui.set_extent(content, (extent - gutter).max(T::ZERO));
             ui.set_offset(content, T::ZERO);

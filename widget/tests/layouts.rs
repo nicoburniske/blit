@@ -54,10 +54,15 @@ impl<C: Context> Widget<C, state::Insert> for ResponsiveContent {
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         ui.measure(|_, constraints| {
             let narrow = constraints.max.width < C::Scalar::from_f32(10.0);
-            constraints.constrain(Size::new(
+            let min = constraints.constrain(Size::new(
+                C::Scalar::from_f32(4.0),
+                C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
+            ));
+            let natural = constraints.constrain(Size::new(
                 C::Scalar::from_f32(if narrow { 4.0 } else { 10.0 }),
                 C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
-            ))
+            ));
+            blit::Fit::new(min, natural)
         });
     }
 }
@@ -210,8 +215,8 @@ fn explicit_items_and_grid_accept_custom_layouts() {
     impl blit::Layout<TestContext> for Plain {
         type Item = ();
 
-        fn fit(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis) -> f32 {
-            10.0
+        fn fit(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis) -> blit::Fit<f32> {
+            blit::Fit::exact(10.0)
         }
 
         fn distribute(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis, _: f32) {}
@@ -286,7 +291,7 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
     impl Layout<CountContext> for CountedFlex {
         type Item = flex::Item<f32>;
 
-        fn fit(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis) -> f32 {
+        fn fit(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis) -> blit::Fit<f32> {
             self.0.fit(cx, axis)
         }
 
@@ -384,16 +389,20 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
     impl Layout<TestContext> for UnboundedCross {
         type Item = ();
 
-        fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> f32 {
+        fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> blit::Fit<f32> {
             let child = cx.children().next().unwrap();
             let fit = cx.fit(child, axis);
-            if axis == self.0.other() { fit.max(self.1) } else { fit }
+            if axis == self.0.other() {
+                fit.max(blit::Fit::exact(self.1))
+            } else {
+                fit
+            }
         }
 
         fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
             let child = cx.children().next().unwrap();
             if axis == self.0.other() {
-                cx.set_extent(child, cx.fit(child, axis).max(self.1));
+                cx.set_extent(child, cx.fit(child, axis).natural.max(self.1));
             } else {
                 cx.set_extent(child, extent);
             }
@@ -869,4 +878,93 @@ fn deep_nesting_and_nested_grids_stay_linear() {
         |ui: Ui<'_, TestContext>| build_nested_grid(ui, 16),
     );
     assert_eq!(tree.area(blit::Id::ROOT), Some(Rect::new(0.0, 0.0, 200.0, 200.0)));
+}
+
+#[derive(Clone, Copy)]
+struct ShrinkContent<T>(Size<T>, Size<T>);
+
+impl<C: Context<Scalar = T>, T: Scalar> Widget<C, state::Insert> for ShrinkContent<T> {
+    type Response = ();
+
+    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+        ui.measure(move |_, _| blit::Fit::new(self.0, self.1));
+    }
+}
+
+#[test]
+fn flex_shrink_grow_and_clip_minimums() {
+    // fit overflow shrinks widest first down to min and reserves space for trailing fixed items
+    let mut tree = Tree::default();
+    layout_frame(
+        &mut tree,
+        &mut TestContext,
+        FrameInfo::new(Size::new(300.0, 40.0)),
+        |ui: Ui<'_, TestContext>| {
+            let mut row = ui.layout(flex::row());
+            row.child_in(Scope::ROOT, 1)
+                .insert(ShrinkContent(Size::new(40.0, 10.0), Size::new(200.0, 10.0)));
+            row.child_in(Scope::ROOT, 2)
+                .insert(ShrinkContent(Size::new(60.0, 10.0), Size::new(160.0, 10.0)));
+            row.child_in(Scope::ROOT, 3).insert(BoxContent(Size::new(40.0, 10.0)));
+            row.child_in(Scope::ROOT, 4).item(flex::item().width(60.0)).insert(());
+        },
+    );
+    assert_eq!(area(&tree, 1).unwrap().width, 100.0);
+    assert_eq!(area(&tree, 2).unwrap().width, 100.0);
+    assert_eq!(area(&tree, 3).unwrap().width, 40.0);
+    assert_eq!(area(&tree, 4).unwrap().width, 60.0);
+
+    // integer cells conserve the exact budget when shrinking
+    let mut cells = Tree::default();
+    layout_frame(
+        &mut cells,
+        &mut Cells,
+        FrameInfo::new(Size::new(11, 2)),
+        |ui: Ui<'_, Cells>| {
+            let mut row = ui.layout(flex::row());
+            row.child_in(Scope::ROOT, 1)
+                .insert(ShrinkContent(Size::new(0, 1), Size::new(10, 1)));
+            row.child_in(Scope::ROOT, 2)
+                .insert(ShrinkContent(Size::new(0, 1), Size::new(10, 1)));
+        },
+    );
+    assert_eq!(area(&cells, 1).unwrap().width + area(&cells, 2).unwrap().width, 11);
+
+    // grow splits by weight when spacious and floors at content min when tight
+    for (width, expected) in [(300.0, (150.0, 150.0)), (80.0, (30.0, 50.0))] {
+        layout_frame(
+            &mut tree,
+            &mut TestContext,
+            FrameInfo::new(Size::new(width, 40.0)),
+            |ui: Ui<'_, TestContext>| {
+                let mut row = ui.layout(flex::row());
+                row.child_in(Scope::ROOT, 1)
+                    .item(flex::item().width(Sizing::grow()))
+                    .insert(ShrinkContent(Size::new(20.0, 10.0), Size::new(20.0, 10.0)));
+                row.child_in(Scope::ROOT, 2)
+                    .item(flex::item().width(Sizing::grow()))
+                    .insert(ShrinkContent(Size::new(50.0, 10.0), Size::new(250.0, 10.0)));
+            },
+        );
+        assert_eq!((area(&tree, 1).unwrap().width, area(&tree, 2).unwrap().width), expected);
+    }
+
+    // clipped container drops content min to its padding so siblings stay onscreen
+    layout_frame(
+        &mut tree,
+        &mut TestContext,
+        FrameInfo::new(Size::new(200.0, 40.0)),
+        |ui: Ui<'_, TestContext>| {
+            let mut row = ui.layout(flex::row());
+            row.child_in(Scope::ROOT, 1)
+                .item(flex::item().width(Sizing::grow()))
+                .clip(0.0)
+                .layout(flex::row())
+                .child()
+                .insert(BoxContent(Size::new(180.0, 10.0)));
+            row.child_in(Scope::ROOT, 2).insert(BoxContent(Size::new(80.0, 10.0)));
+        },
+    );
+    assert_eq!(area(&tree, 1).unwrap().width, 120.0);
+    assert_eq!(area(&tree, 2).unwrap().width, 80.0);
 }

@@ -215,9 +215,10 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
     /// measurement may be skipped under tight constraints or when widened past natural width.
     /// painting must not depend on prior measurement.
     #[inline]
-    pub fn measure<F>(&mut self, measure: F)
+    pub fn measure<R, F>(&mut self, measure: F)
     where
-        F: Fn(&mut C, Constraints<C::Scalar>) -> Size<C::Scalar> + 'static,
+        R: Into<Fit<Size<C::Scalar>>>,
+        F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
     {
         paint::insert_measure(self.inner.tree, self.inner.node, measure);
     }
@@ -651,7 +652,7 @@ impl<'ui, C: Context> UiInner<'ui, C> {
     fn register_layout_kind(
         &mut self,
         type_id: TypeId,
-        fit: fn(&mut LayoutCx<'_, C>, BumpId, Axis) -> C::Scalar,
+        fit: fn(&mut LayoutCx<'_, C>, BumpId, Axis) -> Fit<C::Scalar>,
         distribute: fn(&mut LayoutCx<'_, C>, BumpId, Axis, C::Scalar),
     ) -> u16 {
         let tree = &mut *self.tree;

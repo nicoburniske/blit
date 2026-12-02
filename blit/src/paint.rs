@@ -24,27 +24,29 @@ impl<'a, C: Context> PaintCx<'a, C> {
 // internals
 //
 
-pub fn insert_measure<C: Context, F>(tree: &mut Tree<C>, node: NodeId, measure: F)
+pub fn insert_measure<C: Context, R, F>(tree: &mut Tree<C>, node: NodeId, measure: F)
 where
-    F: Fn(&mut C, Constraints<C::Scalar>) -> Size<C::Scalar> + 'static,
+    R: Into<Fit<Size<C::Scalar>>>,
+    F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
 {
-    fn run<C: Context, F>(
+    fn run<C: Context, R, F>(
         bump: &BumpArena,
         id: BumpId,
         context: &mut C,
         bounds: Constraints<C::Scalar>,
-    ) -> Size<C::Scalar>
+    ) -> Fit<Size<C::Scalar>>
     where
-        F: Fn(&mut C, Constraints<C::Scalar>) -> Size<C::Scalar> + 'static,
+        R: Into<Fit<Size<C::Scalar>>>,
+        F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
     {
-        (bump.load::<F>(id))(context, bounds)
+        (bump.load::<F>(id))(context, bounds).into()
     }
 
     let id = StoredMeasureId::new(tree.measures.len());
     let node = &mut tree.nodes[node.index()];
     // prepended because measurement combines sizes with max
     tree.measures.push(StoredMeasure {
-        run: run::<C, F>,
+        run: run::<C, R, F>,
         bump_id: tree.bump.store(measure),
         next: node.first_measure,
     });

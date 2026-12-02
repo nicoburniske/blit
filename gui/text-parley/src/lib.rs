@@ -4,7 +4,7 @@ use std::{
     ops::Range,
 };
 
-use blit::{LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
+use blit::{Fit, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
 use blit_gui::text::{
     FontId, FontSettings, FontStyle, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, HorizontalAlign, LineHeight,
     OpticalSize, PositionedGlyph, Span, TextOptions, TextOverflow, TextRequest, TextRun, TextStyle, TextSystem,
@@ -149,9 +149,9 @@ impl TextSystem for Backend {
         TextRun(self.sources.handle(source_index))
     }
 
-    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize {
+    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Fit<LogicalSize> {
         let constrained = options.wrap != TextWrap::None && max_width.is_some_and(f32::is_finite);
-        if !constrained
+        let (source_index, size) = if !constrained
             && let Some(index) = self.sources.index(text.0)
             && let Some((size, lines)) = self
                 .sources
@@ -162,12 +162,33 @@ impl TextSystem for Backend {
             && options.max_lines.is_none_or(|max| lines <= max)
         {
             self.sources.touch_index(index);
-            return size;
-        }
-        let Some(layout) = self.prepare_layout(text, options.wrap, max_width) else {
-            return LogicalSize::default();
+            (index, size)
+        } else {
+            let Some(index) = self.prepare_source(text, options.wrap, max_width) else {
+                return Fit::exact(LogicalSize::default());
+            };
+            let size = measure_lines(self.sources.get_index(index).layout(options.wrap), options.max_lines).0;
+            (index, size)
         };
-        measure_lines(layout, options.max_lines).0
+        let ellipsis_shrink = options.overflow == TextOverflow::Ellipsis
+            && (options.wrap == TextWrap::None || options.max_lines == Some(1));
+        let min_width = if ellipsis_shrink {
+            0.0
+        } else if options.wrap == TextWrap::None {
+            size.width
+        } else {
+            let shaped = self
+                .sources
+                .get_mut_index(source_index)
+                .slot_mut(options.wrap)
+                .as_mut()
+                .unwrap();
+            let min = *shaped
+                .min_width
+                .get_or_insert_with(|| shaped.layout.calculate_content_widths().min);
+            min.min(size.width)
+        };
+        Fit::new(LogicalSize::new(min_width, size.height), size)
     }
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize {
@@ -652,6 +673,7 @@ impl Backend {
                 layout,
                 broken_width: None,
                 content_width: 0.0,
+                min_width: None,
                 unwrapped: None,
                 resolved: None,
             });
@@ -791,6 +813,7 @@ struct ShapedLayout {
     layout: Layout<usize>,
     broken_width: Option<f32>,
     content_width: f32,
+    min_width: Option<f32>,
     unwrapped: Option<(LogicalSize, u16)>,
     resolved: Option<ResolvedLayout>,
 }
@@ -1076,7 +1099,7 @@ mod tests {
             let run = backend.text_run("text", TextStyle::new().size(size).line_height(line_height));
             let area = LogicalRect::new(0.0, 0.0, 200.0, 200.0);
             let request = TextRequest::new(run);
-            let measured = backend.measure(run, None, TextOptions::new());
+            let measured = backend.measure(run, None, TextOptions::new()).natural;
             let scratch = ScratchBuffer::default();
             let glyphs = backend.resolve(area, &request, 1.0, &scratch);
             let metrics = FontRef::from_index(FONT, 0).unwrap().metrics(&[]).scale(size);
@@ -1140,26 +1163,29 @@ mod tests {
     fn measurement_and_carets_follow_layout() {
         let mut backend = setup();
         let text = backend.text_run("hello world", TextStyle::default());
-        let unwrapped = backend.measure(text, None, TextOptions::new());
+        let unwrapped = backend.measure(text, None, TextOptions::new()).natural;
         let spans = [
             Span::new(0..6).style(SpanStyle::new().size(16.0)),
             Span::new(6..11).style(SpanStyle::new().size(32.0)),
         ];
         let mixed = backend.rich_text("hello world", &spans, TextStyle::default());
-        let mixed_size = backend.measure(mixed, None, TextOptions::new());
+        let mixed_size = backend.measure(mixed, None, TextOptions::new()).natural;
         assert!(mixed_size.height > unwrapped.height);
         let larger_base = backend.rich_text("hello world", &spans, TextStyle::new().size(48.0));
         assert_ne!(mixed, larger_base);
-        let larger_size = backend.measure(larger_base, None, TextOptions::new());
+        let larger_size = backend.measure(larger_base, None, TextOptions::new()).natural;
         assert!(larger_size.height > mixed_size.height);
 
         let wrapped_options = TextOptions::new().wrap(TextWrap::Word);
-        let wrapped = backend.measure(text, Some(unwrapped.width / 2.0), wrapped_options);
+        let wrapped = backend
+            .measure(text, Some(unwrapped.width / 2.0), wrapped_options)
+            .natural;
         assert!(wrapped.width < unwrapped.width);
         assert!(wrapped.height > unwrapped.height);
         assert_eq!(
             backend
                 .measure(text, Some(unwrapped.width / 2.0), wrapped_options.max_lines(1))
+                .natural
                 .height,
             unwrapped.height
         );
@@ -1218,7 +1244,7 @@ mod tests {
 
         // measure at constraint width then resolve at narrower measured width keeps resolved layout
         let wrapped_run = backend.text_run("hello world again", TextStyle::default());
-        let measured = backend.measure(wrapped_run, Some(80.0), wrapped_options);
+        let measured = backend.measure(wrapped_run, Some(80.0), wrapped_options).natural;
         assert!(measured.width < 80.0);
         let req = TextRequest::new(wrapped_run).options(wrapped_options);
         backend.resolve(

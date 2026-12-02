@@ -72,7 +72,7 @@ pub use self::{
         Rect, Scalar, Scale2, Sides, Size,
     },
     interact::{Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent},
-    layout::{Axis, Children, Layout, LayoutCx, Place, PlaceCx},
+    layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
     paint::PaintCx,
     scratch::{Scratch, ScratchBuffer, ScratchStr, StrSource},

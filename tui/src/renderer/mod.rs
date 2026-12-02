@@ -22,7 +22,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::{
     color::{Color, Palette, PaletteSlot},
     image::{ImageData, ImageHandle},
-    text::{Span, TextAttributes, TextOptions, TextRequest, TextRun, TextWrap},
+    text::{Span, TextAttributes, TextOptions, TextOverflow, TextRequest, TextRun, TextWrap},
 };
 
 const TEXT_RUN_CACHE_CAPACITY: usize = 2 * 1024 * 1024;
@@ -269,13 +269,21 @@ impl TuiRenderer {
         line.byte_end as usize
     }
 
-    pub fn measure(&mut self, text: TextRun, max_width: Option<i32>, options: TextOptions) -> PhysicalSize {
+    pub fn measure(&mut self, text: TextRun, max_width: Option<i32>, options: TextOptions) -> blit::Fit<PhysicalSize> {
         let layout = self.layout_text(text, max_width, options);
         let layout = self.text_layouts.get_index(layout);
-        PhysicalSize {
+        let natural = PhysicalSize {
             width: layout.width as i32,
             height: layout.lines.len() as i32,
-        }
+        };
+        let ellipsis_shrink =
+            options.overflow == TextOverflow::Ellipsis && (options.wrap == TextWrap::None || options.max_lines == Some(1));
+        let min_width = if ellipsis_shrink {
+            0
+        } else {
+            (layout.min_width as i32).min(natural.width)
+        };
+        blit::Fit::new(PhysicalSize::new(min_width, natural.height), natural)
     }
 
     /// returns the one cell caret at `offset`
@@ -565,6 +573,7 @@ struct TextLayout {
     lines: Box<[Line]>,
     graphemes: Box<[LayoutGrapheme]>,
     width: usize,
+    min_width: usize,
     truncated: bool,
 }
 
@@ -692,6 +701,7 @@ impl TuiRenderer {
             graphemes.clear();
             start_line(lines, 0, 0, max_lines);
             let mut truncated = false;
+            let mut min_width = 0usize;
             match options.wrap {
                 TextWrap::Word => {
                     let mut next_run_grapheme = 0;
@@ -711,6 +721,9 @@ impl TuiRenderer {
                                 grapheme_width(&text[run_graphemes[index] as usize..run_graphemes[index + 1] as usize])
                             })
                             .sum::<usize>();
+                        if !whitespace {
+                            min_width = min_width.max(token_width);
+                        }
                         if !whitespace
                             && lines.last().unwrap().width != 0
                             && max_columns.is_some_and(|maximum| lines.last().unwrap().width + token_width > maximum)
@@ -789,6 +802,9 @@ impl TuiRenderer {
                         let Some(width) = grapheme_width(grapheme) else {
                             continue;
                         };
+                        if options.wrap == TextWrap::Character {
+                            min_width = min_width.max(width);
+                        }
                         if options.wrap == TextWrap::Character
                             && max_columns.is_some_and(|maximum| lines.last().unwrap().width + width > maximum)
                             && lines.last().unwrap().width != 0
@@ -808,10 +824,13 @@ impl TuiRenderer {
                     }
                 }
             }
+            let width = lines.iter().map(|line| line.width).max().unwrap_or(0);
+            let min_width = if options.wrap == TextWrap::None { width } else { min_width };
             (
                 key,
                 TextLayout {
-                    width: lines.iter().map(|line| line.width).max().unwrap_or(0),
+                    width,
+                    min_width,
                     lines: lines.as_slice().into(),
                     graphemes: graphemes.as_slice().into(),
                     truncated,

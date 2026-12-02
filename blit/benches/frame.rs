@@ -278,8 +278,8 @@ struct Stack {
 impl Layout<()> for Stack {
     type Item = ();
 
-    fn fit(&self, _: &mut LayoutCx<'_, (), ()>, _: blit::Axis) -> f32 {
-        0.0
+    fn fit(&self, _: &mut LayoutCx<'_, (), ()>, _: blit::Axis) -> blit::Fit<f32> {
+        blit::Fit::ZERO
     }
 
     fn distribute(&self, cx: &mut LayoutCx<'_, (), ()>, axis: blit::Axis, _: f32) {

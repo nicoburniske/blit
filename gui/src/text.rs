@@ -5,7 +5,7 @@ use core::{
 };
 
 use blit::{
-    FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, StrSource,
+    Fit, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, StrSource,
     Widget, state,
 };
 
@@ -30,7 +30,7 @@ pub trait TextSystem: 'static {
     /// returned text runs remain valid until finish_frame
     fn rich_text(&mut self, text: &str, spans: &[Span<'_>], style: TextStyle) -> TextRun;
 
-    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> LogicalSize;
+    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Fit<LogicalSize>;
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize;
 
@@ -214,7 +214,7 @@ where
         ui.measure(move |cx, constraints| {
             let max_width =
                 (options.wrap != TextWrap::None && constraints.max.width.is_finite()).then_some(constraints.max.width);
-            constraints.constrain(cx.text().measure(text, max_width, options))
+            cx.text().measure(text, max_width, options)
         });
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }

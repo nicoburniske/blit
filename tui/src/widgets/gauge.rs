@@ -41,6 +41,7 @@ where
                     cx.as_mut()
                         .renderer
                         .measure(label, None, TextOptions::new().max_lines(1))
+                        .natural
                         .width
                 },
             );

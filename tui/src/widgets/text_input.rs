@@ -85,8 +85,12 @@ where
         ui.measure(move |cx, constraints| {
             let max_width = (multiline && constraints.max.width != i32::MAX)
                 .then_some((constraints.max.width - padding.size().width).max(0));
-            let size = cx.as_mut().renderer.measure(display, max_width, options);
-            constraints.constrain(size + padding.size())
+            let measured = cx.as_mut().renderer.measure(display, max_width, options);
+            let pad = padding.size();
+            blit::Fit::new(
+                blit::PhysicalSize::new(pad.width, measured.min.height + pad.height),
+                measured.natural + pad,
+            )
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();

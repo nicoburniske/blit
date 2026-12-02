@@ -81,7 +81,7 @@ pub struct ResolvedClip<T> {
 }
 
 pub struct StoredMeasure<C: Context> {
-    pub run: fn(&BumpArena, BumpId, &mut C, Constraints<C::Scalar>) -> Size<C::Scalar>,
+    pub run: fn(&BumpArena, BumpId, &mut C, Constraints<C::Scalar>) -> Fit<Size<C::Scalar>>,
     pub bump_id: BumpId,
     pub next: StoredMeasureId,
 }
@@ -145,7 +145,7 @@ pub type ResolvedClipId = Index<ResolvedClip<()>>;
 
 pub struct LayoutKind<C: Context> {
     pub type_id: TypeId,
-    pub fit: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis) -> C::Scalar,
+    pub fit: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis) -> Fit<C::Scalar>,
     pub distribute: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis, C::Scalar),
     pub default_item: BumpId,
 }

@@ -1,11 +1,12 @@
-use blit::{Axis, Context, LayoutCx, Scalar};
+use blit::{Axis, Context, Fit, LayoutCx, Scalar};
 
 use super::{Align, Justify, Sizing, justify_offset, percent_share};
 
 blit::builder! {
     /// lays out children in a row or column
     ///
-    /// fixed and fit children are sized first, then grow children share what is left
+    /// fixed, percent and fit children are sized first, then grow children share what is left
+    /// when fit children overflow, the widest shrink first down to their minimum extent
     /// unbounded main axis grow uses natural content sizes
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Layout<T: Scalar> {
@@ -13,7 +14,6 @@ blit::builder! {
         gap: T = T::ZERO,
         align: Align = Align::Start,
         justify: Justify = Justify::Start,
-        overflow: bool = false,
     }
 }
 
@@ -39,6 +39,7 @@ impl<T: Scalar> Item<T> {
         self.height = Sizing::grow();
         self
     }
+
     pub fn sizing(&self, axis: Axis) -> Sizing<T> {
         match axis {
             Axis::Horizontal => self.width,
@@ -66,16 +67,19 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> T {
-        let mut extent = T::ZERO;
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Fit<T> {
+        let mut extent = Fit::ZERO;
         let mut count = 0usize;
         for child in cx.children() {
             let item = cx.item(child);
             let sizing = self.resolve(cx, child, item, axis);
             let child_fit = match sizing {
-                Sizing::Fixed(v) => v.max(T::ZERO),
-                Sizing::Percent(_) => T::ZERO,
-                Sizing::Fit { .. } | Sizing::Grow { .. } => sizing.clamp(cx.fit(child, axis)),
+                Sizing::Fixed(v) => Fit::exact(v.max(T::ZERO)),
+                Sizing::Percent(_) => Fit::ZERO,
+                Sizing::Fit { .. } | Sizing::Grow { .. } => {
+                    let fit = cx.fit(child, axis);
+                    Fit::new(sizing.clamp(fit.min), sizing.clamp(fit.natural))
+                }
             };
             if axis == self.axis {
                 extent += child_fit;
@@ -85,7 +89,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             count += 1;
         }
         if axis == self.axis && count > 1 {
-            extent += self.gap.max(T::ZERO).repeat(count - 1);
+            extent += Fit::exact(self.gap.max(T::ZERO).repeat(count - 1));
         }
         extent
     }
@@ -95,12 +99,16 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             for child in cx.children() {
                 let item = cx.item(child);
                 let sizing = self.resolve(cx, child, item, axis);
-                let assigned = match sizing {
-                    Sizing::Fixed(v) => v.max(T::ZERO),
-                    Sizing::Percent(p) => percent_share(extent, p, &mut 0.0),
-                    Sizing::Grow { .. } => sizing.clamp(extent),
-                    Sizing::Fit { .. } if self.align == Align::Stretch => sizing.clamp(extent),
-                    Sizing::Fit { .. } => sizing.clamp(cx.fit(child, axis).min(extent)),
+                let assigned = match (sizing, self.align) {
+                    (Sizing::Fixed(v), _) => v.max(T::ZERO),
+                    (Sizing::Percent(p), _) => percent_share(extent, p, &mut 0.0),
+                    (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch) => {
+                        sizing.clamp(extent).max(sizing.clamp(cx.fit(child, axis).min))
+                    }
+                    (Sizing::Fit { .. }, _) => {
+                        let fit = cx.fit(child, axis);
+                        sizing.clamp(fit.natural).min(extent).max(sizing.clamp(fit.min))
+                    }
                 };
                 let child_cross = cx.set_extent(child, assigned);
                 let offset = match self.align {
@@ -116,120 +124,180 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
         let gap = self.gap.max(T::ZERO);
         let mut count = 0usize;
         let mut grows = 0usize;
-        let mut minimums = T::ZERO;
-        let mut weights = 0.0;
-        let mut caps = cx.scratch().alloc(0);
-        // when gap is zero and no grow child has a minimum, non-grow children can be sized in one pass
-        let mut fast = gap == T::ZERO && extent.is_finite();
-        let mut remaining = extent;
-        let mut percentages = 0.0;
-        let mut cursor = T::ZERO;
-        let mut positioned = fast && self.justify == Justify::Start;
+        let mut fixed_used = T::ZERO;
+        let mut percent_sum = 0.0f32;
+        let mut fit_min = T::ZERO;
+        let mut fit_natural = T::ZERO;
+        let mut grow_min = T::ZERO;
+        let mut weights = 0.0f32;
+        let mut max_min_ratio = 0.0f32;
+        let mut min_max_ratio = f32::INFINITY;
+        let mut any_grow_locked = false;
         for child in cx.children() {
             count += 1;
             let item = cx.item(child);
             let sizing = self.resolve(cx, child, item, self.axis);
             match sizing {
+                Sizing::Fixed(v) => fixed_used += v.max(T::ZERO),
+                Sizing::Percent(p) => {
+                    assert!((0.0..=1.0).contains(&p));
+                    percent_sum += p;
+                }
+                Sizing::Fit { .. } => {
+                    let fit = cx.fit(child, self.axis);
+                    fit_min += sizing.clamp(fit.min);
+                    fit_natural += sizing.clamp(fit.natural);
+                }
                 Sizing::Grow { min, max } => {
                     assert!(
                         item.weight.is_finite() && item.weight > 0.0,
                         "flex weight must be finite and positive"
                     );
-                    let min = min.max(T::ZERO);
-                    assert!(min.is_finite(), "flex minimum must be finite");
+                    let item_min = min.max(T::ZERO);
+                    assert!(item_min.is_finite(), "flex minimum must be finite");
+                    let min = sizing.clamp(cx.fit(child, self.axis).min);
+                    let max = max.max(item_min);
                     grows += 1;
-                    minimums += min;
-                    positioned = false;
-                    if min > T::ZERO {
-                        fast = false;
-                    }
+                    grow_min += min;
                     if max > min {
                         weights += item.weight;
-                        if extent.is_finite() && max.is_finite() {
-                            let capacity = max - min;
-                            caps.push((capacity.to_f32() / item.weight, capacity, item.weight));
+                        max_min_ratio = max_min_ratio.max(min.to_f32() / item.weight);
+                        if max.is_finite() {
+                            min_max_ratio = min_max_ratio.min(max.to_f32() / item.weight);
                         }
+                    } else {
+                        any_grow_locked = true;
                     }
                 }
-                _ if fast => {
-                    let assigned = match sizing {
-                        Sizing::Fixed(v) => v.max(T::ZERO),
-                        Sizing::Percent(p) => percent_share(extent, p, &mut percentages),
-                        Sizing::Fit { .. } => {
-                            let budget = if self.overflow { T::UNBOUNDED } else { remaining };
-                            sizing.clamp(cx.fit(child, self.axis).min(budget))
-                        }
-                        Sizing::Grow { .. } => unreachable!(),
-                    };
-                    let actual = cx.set_extent(child, assigned);
-                    if positioned {
-                        cx.set_offset(child, cursor);
-                        cursor += actual;
-                    }
-                    remaining = (remaining - actual).max(T::ZERO);
-                }
-                _ => {}
             }
         }
         if count == 0 {
             return;
         }
 
-        if !fast {
-            let gaps = gap.repeat(count.saturating_sub(1));
-            let pool = if extent.is_finite() {
-                (extent - gaps).max(T::ZERO)
-            } else {
-                T::UNBOUNDED
-            };
-            remaining = if pool.is_finite() {
-                (pool - minimums).max(T::ZERO)
-            } else {
-                T::UNBOUNDED
-            };
-            if grows < count || !extent.is_finite() {
-                let mut percentages = 0.0;
-                for child in cx.children() {
-                    let item = cx.item(child);
-                    let sizing = self.resolve(cx, child, item, self.axis);
-                    let assigned = match sizing {
-                        Sizing::Grow { .. } if extent.is_finite() => continue,
-                        Sizing::Grow { .. } => {
-                            cx.set_extent(child, sizing.clamp(cx.fit(child, self.axis)));
-                            continue;
-                        }
-                        Sizing::Fixed(v) => v.max(T::ZERO),
-                        Sizing::Percent(p) => percent_share(pool, p, &mut percentages),
-                        Sizing::Fit { .. } => {
-                            let budget = if self.overflow { T::UNBOUNDED } else { remaining };
-                            sizing.clamp(cx.fit(child, self.axis).min(budget))
-                        }
-                    };
-                    let actual = cx.set_extent(child, assigned);
-                    if remaining.is_finite() {
-                        remaining = (remaining - actual).max(T::ZERO);
+        let gaps = gap.repeat(count - 1);
+        let pool = if extent.is_finite() {
+            (extent - gaps).max(T::ZERO)
+        } else {
+            T::UNBOUNDED
+        };
+        let percent_used = if pool.is_finite() && percent_sum > 0.0 {
+            T::from_f32(pool.to_f32() * percent_sum)
+        } else {
+            T::ZERO
+        };
+        let fit_budget = if pool.is_finite() {
+            (pool - fixed_used - percent_used - grow_min).max(T::ZERO)
+        } else {
+            T::UNBOUNDED
+        };
+
+        // shrink cap for overflowing fit children, largest first down to each child's minimum
+        let shrink_cap = if fit_natural <= fit_budget {
+            None
+        } else if fit_budget <= fit_min {
+            Some(0.0f32)
+        } else {
+            let mut events = cx.scratch().alloc(count * 2);
+            for child in cx.children() {
+                let sizing = self.resolve(cx, child, cx.item(child), self.axis);
+                if let Sizing::Fit { .. } = sizing {
+                    let fit = cx.fit(child, self.axis);
+                    let (min, natural) = (sizing.clamp(fit.min), sizing.clamp(fit.natural));
+                    if natural > min {
+                        events.push((-natural.to_f32(), 1.0));
+                        events.push((-min.to_f32(), -1.0));
                     }
                 }
+            }
+            Some(-water_level(&mut events, (fit_natural - fit_budget).to_f32()))
+        };
+
+        let mut non_grow_used = T::ZERO;
+        let place_non_grow = (grows == 0 || !extent.is_finite()) && self.justify == Justify::Start;
+        if grows < count || !extent.is_finite() {
+            let mut percentages = 0.0;
+            let mut shrink_rem = 0.0;
+            let mut cursor = T::ZERO;
+            for child in cx.children() {
+                let item = cx.item(child);
+                let sizing = self.resolve(cx, child, item, self.axis);
+                let assigned = match sizing {
+                    Sizing::Grow { .. } if extent.is_finite() => continue,
+                    Sizing::Grow { .. } => sizing.clamp(cx.fit(child, self.axis).natural),
+                    Sizing::Fixed(v) => v.max(T::ZERO),
+                    Sizing::Percent(p) => percent_share(pool, p, &mut percentages),
+                    Sizing::Fit { .. } => {
+                        let fit = cx.fit(child, self.axis);
+                        let min = sizing.clamp(fit.min);
+                        let natural = sizing.clamp(fit.natural);
+                        match shrink_cap {
+                            None => natural,
+                            Some(cap) if natural.to_f32() <= cap => natural,
+                            Some(cap) if min.to_f32() >= cap => min,
+                            Some(cap) => T::allocate(&mut shrink_rem, cap).clamp(min, natural),
+                        }
+                    }
+                };
+                let actual = cx.set_extent(child, assigned);
+                non_grow_used += actual;
+                if place_non_grow {
+                    cx.set_offset(child, cursor);
+                    cursor += actual + gap;
+                }
+            }
+            if place_non_grow {
+                return;
             }
         }
 
         if grows != 0 && extent.is_finite() {
-            let unit = Self::grow_unit(&mut caps, remaining, weights);
+            let grow_budget = (pool - non_grow_used).max(T::ZERO);
+            let unit = if grow_budget <= grow_min || weights <= 0.0 {
+                0.0
+            } else {
+                let unconstrained = grow_budget.to_f32() / weights;
+                if !any_grow_locked && max_min_ratio <= unconstrained && unconstrained <= min_max_ratio {
+                    unconstrained
+                } else {
+                    let mut events = cx.scratch().alloc(grows * 2);
+                    for child in cx.children() {
+                        let item = cx.item(child);
+                        let sizing = self.resolve(cx, child, item, self.axis);
+                        if let Sizing::Grow { max, .. } = sizing {
+                            let min = sizing.clamp(cx.fit(child, self.axis).min);
+                            let max = max.max(min);
+                            if max > min {
+                                events.push((min.to_f32() / item.weight, item.weight));
+                                if max.is_finite() {
+                                    events.push((max.to_f32() / item.weight, -item.weight));
+                                }
+                            }
+                        }
+                    }
+                    water_level(&mut events, (grow_budget - grow_min).to_f32())
+                }
+            };
+
             let mut allocation = 0.0;
             let place_inline = grows == count && self.justify == Justify::Start;
             let mut cursor = T::ZERO;
             for child in cx.children() {
                 let item = cx.item(child);
-                let Sizing::Grow { min, max } = self.resolve(cx, child, item, self.axis) else {
+                let sizing = self.resolve(cx, child, item, self.axis);
+                let Sizing::Grow { max, .. } = sizing else {
                     continue;
                 };
-                let min = min.max(T::ZERO);
-                let capacity = if max == T::UNBOUNDED {
-                    f32::INFINITY
+                let min = sizing.clamp(cx.fit(child, self.axis).min);
+                let max = max.max(min);
+                let target = unit * item.weight;
+                let main = if min >= max || target <= min.to_f32() {
+                    min
+                } else if max.is_finite() && target >= max.to_f32() {
+                    max
                 } else {
-                    (max.max(min) - min).to_f32()
+                    T::allocate(&mut allocation, target).clamp(min, max)
                 };
-                let main = min + T::allocate(&mut allocation, (unit * item.weight).min(capacity));
                 let actual = cx.set_extent(child, main);
                 if place_inline {
                     cx.set_offset(child, cursor);
@@ -241,10 +309,6 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             }
         }
 
-        if positioned {
-            return;
-        }
-
         let (offset, mut spacing, extra_gap) = if self.justify == Justify::Start {
             (T::ZERO, 0.0, 0.0)
         } else {
@@ -252,7 +316,6 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             for child in cx.children() {
                 used += self.axis.extent(cx.size(child));
             }
-            let gaps = gap.repeat(count.saturating_sub(1));
             justify_offset(self.justify, (extent - used - gaps).max(T::ZERO), count)
         };
         let mut cursor = offset;
@@ -265,28 +328,6 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
 }
 
 impl<T: Scalar> Layout<T> {
-    fn grow_unit(caps: &mut [(f32, T, f32)], mut remaining: T, mut weights: f32) -> f32 {
-        caps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let mut unit = if weights > 0.0 {
-            remaining.to_f32() / weights
-        } else {
-            0.0
-        };
-        for &(limit, capacity, weight) in caps.iter() {
-            if limit >= unit {
-                break;
-            }
-            remaining = (remaining - capacity).max(T::ZERO);
-            weights = (weights - weight).max(0.0);
-            unit = if weights > 0.0 {
-                remaining.to_f32() / weights
-            } else {
-                f32::INFINITY
-            };
-        }
-        unit
-    }
-
     #[inline(always)]
     fn resolve<C: Context<Scalar = T>>(
         &self,
@@ -297,4 +338,23 @@ impl<T: Scalar> Layout<T> {
     ) -> Sizing<T> {
         cx.fixed_extent(child, axis).map_or(item.sizing(axis), Sizing::Fixed)
     }
+}
+
+fn water_level(events: &mut [(f32, f32)], mut budget: f32) -> f32 {
+    events.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut active = 0.0f32;
+    let mut prev = events[0].0;
+    for &(coord, slope) in events.iter() {
+        let span = coord - prev;
+        if active > 0.0 && span > 0.0 {
+            let area = span * active;
+            if area >= budget {
+                return prev + budget / active;
+            }
+            budget -= area;
+        }
+        prev = coord;
+        active = (active + slope).max(0.0);
+    }
+    if active > 0.0 { prev + budget / active } else { prev }
 }

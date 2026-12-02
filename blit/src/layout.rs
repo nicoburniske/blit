@@ -5,8 +5,8 @@ pub trait Layout<C: Context>: 'static {
     /// children without explicit items share this type's default value
     type Item: Default + 'static;
 
-    /// natural content extent along an axis from the children's natural extents
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> C::Scalar;
+    /// smallest and natural content extents along an axis
+    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Fit<C::Scalar>;
 
     /// splits this node's final content extent and positions children along an axis
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: C::Scalar);
@@ -16,8 +16,8 @@ pub trait Layout<C: Context>: 'static {
 impl<C: Context> Layout<C> for () {
     type Item = ();
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, ()>, axis: Axis) -> C::Scalar {
-        let mut extent = C::Scalar::ZERO;
+    fn fit(&self, cx: &mut LayoutCx<'_, C, ()>, axis: Axis) -> Fit<C::Scalar> {
+        let mut extent = Fit::ZERO;
         for child in cx.children() {
             extent = extent.max(cx.fit(child, axis));
         }
@@ -43,6 +43,91 @@ impl<C: Context> Place<C> for () {
     fn place(&self, cx: &mut PlaceCx<'_, C>, target: Rect<C::Scalar>) -> Point<C::Scalar> {
         cx.resolve(Constraints::loose(Size::uniform(C::Scalar::UNBOUNDED)));
         Point::new(target.x, target.y)
+    }
+}
+
+/// smallest and natural content extents
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fit<T> {
+    /// smallest extent before content overflows
+    pub min: T,
+    /// extent the content wants
+    pub natural: T,
+}
+
+impl<T> Fit<T> {
+    #[inline]
+    pub const fn new(min: T, natural: T) -> Self {
+        Self { min, natural }
+    }
+
+    #[inline]
+    pub const fn exact(extent: T) -> Self
+    where
+        T: Copy,
+    {
+        Self {
+            min: extent,
+            natural: extent,
+        }
+    }
+}
+
+impl<T: Copy> From<T> for Fit<T> {
+    #[inline]
+    fn from(extent: T) -> Self {
+        Self::exact(extent)
+    }
+}
+
+impl<T: Scalar> core::ops::Add for Fit<T> {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            min: self.min + rhs.min,
+            natural: self.natural + rhs.natural,
+        }
+    }
+}
+
+impl<T: Scalar> core::ops::AddAssign for Fit<T> {
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.min += rhs.min;
+        self.natural += rhs.natural;
+    }
+}
+
+impl<T: Scalar> Fit<T> {
+    pub const ZERO: Self = Self {
+        min: T::ZERO,
+        natural: T::ZERO,
+    };
+
+    #[inline]
+    pub fn max(self, other: Self) -> Self {
+        Self {
+            min: self.min.max(other.min),
+            natural: self.natural.max(other.natural),
+        }
+    }
+
+    #[inline]
+    pub fn clamp(self, min: T, max: T) -> Self {
+        Self {
+            min: self.min.clamp(min, max),
+            natural: self.natural.clamp(min, max),
+        }
+    }
+
+    #[inline]
+    pub fn endpoint(self, offset: T) -> Self {
+        Self {
+            min: self.min.endpoint(offset),
+            natural: self.natural.endpoint(offset),
+        }
     }
 }
 
@@ -95,7 +180,7 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     }
 
     #[inline]
-    pub fn fit(&self, child: NodeId, axis: Axis) -> C::Scalar {
+    pub fn fit(&self, child: NodeId, axis: Axis) -> Fit<C::Scalar> {
         axis.extent(self.inner.fits[child.index() - self.inner.root.index()])
     }
 
@@ -258,7 +343,7 @@ struct LayoutCxInner<'a, C: Context> {
     placements: &'a mut [Rect<C::Scalar>],
     z_indices: &'a mut Vec<i16>,
     has_custom_order: &'a mut bool,
-    fits: &'a mut [Size<C::Scalar>],
+    fits: &'a mut [Size<Fit<C::Scalar>>],
     context: &'a mut C,
     frame_requested: &'a mut bool,
     // size channels a motion animates, by node index
@@ -313,7 +398,7 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         match self.axis {
             Axis::Horizontal => {
                 area.width = clamped;
-                if clamped < self.fits[child.index() - self.root.index()].width {
+                if clamped < self.fits[child.index() - self.root.index()].width.natural {
                     self.squeezed = true;
                 }
             }
@@ -347,11 +432,12 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
     fn distribute_axis(&mut self, axis: Axis, containers: &[u32], start: usize, bounds: Constraints<C::Scalar>) {
         let root_fit = axis
             .extent(self.fits[0])
+            .natural
             .clamp(axis.extent(bounds.min), axis.extent(bounds.max));
         match axis {
             Axis::Horizontal => {
                 self.placements[start].width = root_fit;
-                if root_fit < self.fits[0].width {
+                if root_fit < self.fits[0].width.natural {
                     self.squeezed = true;
                 }
             }
@@ -378,29 +464,40 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
     }
 
     #[inline]
-    fn run_fit(&mut self, node: NodeId, axis: Axis, across: C::Scalar) -> C::Scalar {
+    fn run_fit(&mut self, node: NodeId, axis: Axis, across: C::Scalar) -> Fit<C::Scalar> {
         let stored = &self.tree.nodes[node.index()];
         let kind = &self.tree.layout_kinds[stored.layout_kind as usize];
         self.node = node;
         self.axis = axis;
         self.across = across;
         self.default_item = kind.default_item;
-        (kind.fit)(self.as_cx(), stored.layout, axis)
+        let fit = (kind.fit)(self.as_cx(), stored.layout, axis);
+        Fit {
+            min: fit.min.min(fit.natural),
+            natural: fit.natural,
+        }
     }
 
     #[inline]
-    fn measure(&mut self, node: NodeId, constraints: Constraints<C::Scalar>) -> Size<C::Scalar> {
+    fn measure(&mut self, node: NodeId, constraints: Constraints<C::Scalar>) -> Size<Fit<C::Scalar>> {
         if constraints.min == constraints.max {
-            return constraints.min;
+            return Size::new(Fit::exact(constraints.min.width), Fit::exact(constraints.min.height));
         }
         let mut measure = self.tree.nodes[node.index()].first_measure;
-        let mut size = Size::ZERO;
+        let mut fit = Fit::exact(Size::ZERO);
         while let Some(index) = measure.index() {
             let stored = self.tree.measures[index];
-            size = size.max((stored.run)(self.bump, stored.bump_id, self.context, constraints));
+            let next = (stored.run)(self.bump, stored.bump_id, self.context, constraints);
+            fit.min = fit.min.max(next.min);
+            fit.natural = fit.natural.max(next.natural);
             measure = stored.next;
         }
-        constraints.constrain(size)
+        let natural = constraints.constrain(fit.natural);
+        let min = constraints.constrain(fit.min);
+        Size::new(
+            Fit::new(min.width.min(natural.width), natural.width),
+            Fit::new(min.height.min(natural.height), natural.height),
+        )
     }
 
     #[inline]
@@ -596,7 +693,7 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
     }
 }
 
-pub fn fit<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis) -> C::Scalar {
+pub fn fit<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis) -> Fit<C::Scalar> {
     let layout = cx.inner.bump.load::<L>(id);
     layout.fit(cx.inner.as_cx(), axis)
 }
@@ -706,7 +803,7 @@ fn solve_subtree<C: Context>(
     let root_scope = tree.nodes[start].place_scope;
 
     let mut fits = bump.storage.alloc(len);
-    fits.resize(len, Size::ZERO);
+    fits.resize(len, Size::new(Fit::ZERO, Fit::ZERO));
     let mut containers = bump.storage.alloc(0);
     let mut cx = LayoutCxInner {
         tree,
@@ -745,6 +842,19 @@ fn solve_subtree<C: Context>(
         bounds.max.height = height;
     }
 
+    let clamp_fit = |fit: Fit<C::Scalar>, aux: Option<&Aux<C::Scalar>>, axis: Axis| {
+        let Some(aux) = aux else {
+            return fit;
+        };
+        let fit = if aux.clip.is_some() {
+            let pad = axis.extent(aux.padding.size());
+            Fit::new(pad.min(fit.min), fit.natural)
+        } else {
+            fit
+        };
+        fit.clamp(axis.extent(aux.limits.min), axis.extent(aux.limits.max))
+    };
+
     loop {
         cx.squeezed = false;
         // 1. fit x (reverse)
@@ -760,8 +870,8 @@ fn solve_subtree<C: Context>(
                 containers.push(index as u32);
             }
             let aux = stored.aux.index().map(|index| &tree.aux[index]);
-            let mut fit_x = C::Scalar::ZERO;
-            let mut leaf_h = C::Scalar::ZERO;
+            let mut fit_x = Fit::ZERO;
+            let mut leaf_h = Fit::ZERO;
             if stored.first_measure.index().is_some() {
                 let mut limits = aux.map_or(Constraints::loose(Size::uniform(C::Scalar::UNBOUNDED)), |aux| {
                     aux.limits
@@ -783,25 +893,23 @@ fn solve_subtree<C: Context>(
                     let limits = aux?.limits;
                     (limits.min.width == limits.max.width).then_some(limits.min.width)
                 });
-                if let Some(fixed) = fixed {
-                    cx.fits[local].width = fixed;
+                cx.fits[local].width = if let Some(fixed) = fixed {
+                    Fit::exact(fixed)
                 } else {
                     let content_x = cx.run_fit(node, Axis::Horizontal, C::Scalar::ZERO);
                     let pad_w = aux.map_or(C::Scalar::ZERO, |aux| aux.padding.size().width);
-                    fit_x = fit_x.max(content_x.endpoint(pad_w));
-                    cx.fits[local].width =
-                        aux.map_or(fit_x, |aux| fit_x.clamp(aux.limits.min.width, aux.limits.max.width));
-                }
+                    clamp_fit(fit_x.max(content_x.endpoint(pad_w)), aux, Axis::Horizontal)
+                };
                 if cx.round == 0 {
                     cx.fits[local].height = leaf_h;
                 }
             } else {
-                cx.fits[local].width = cx.size_override(node, Axis::Horizontal).unwrap_or_else(|| {
-                    aux.map_or(fit_x, |aux| fit_x.clamp(aux.limits.min.width, aux.limits.max.width))
-                });
-                cx.fits[local].height = cx.size_override(node, Axis::Vertical).unwrap_or_else(|| {
-                    aux.map_or(leaf_h, |aux| leaf_h.clamp(aux.limits.min.height, aux.limits.max.height))
-                });
+                cx.fits[local].width = cx
+                    .size_override(node, Axis::Horizontal)
+                    .map_or_else(|| clamp_fit(fit_x, aux, Axis::Horizontal), Fit::exact);
+                cx.fits[local].height = cx
+                    .size_override(node, Axis::Vertical)
+                    .map_or_else(|| clamp_fit(leaf_h, aux, Axis::Vertical), Fit::exact);
             }
         }
 
@@ -819,9 +927,11 @@ fn solve_subtree<C: Context>(
                 let local = index - start;
                 let aux = stored.aux.index().map(|index| &tree.aux[index]);
                 let assigned_w = cx.placements[index].width;
-                let mut fit_y = C::Scalar::ZERO;
+                let mut fit_y = Fit::ZERO;
                 if stored.first_measure.index().is_some() {
-                    fit_y = if assigned_w < cx.fits[local].width || (cx.round > 0 && stored.layout.offset().is_some()) {
+                    fit_y = if assigned_w < cx.fits[local].width.natural
+                        || (cx.round > 0 && stored.layout.offset().is_some())
+                    {
                         let mut limits = aux.map_or(Constraints::loose(Size::uniform(C::Scalar::UNBOUNDED)), |aux| {
                             aux.limits
                         });
@@ -842,7 +952,7 @@ fn solve_subtree<C: Context>(
                         (limits.min.height == limits.max.height).then_some(limits.min.height)
                     });
                     if let Some(fixed) = fixed {
-                        cx.fits[local].height = fixed;
+                        cx.fits[local].height = Fit::exact(fixed);
                         continue;
                     }
                     let pad = aux.map_or(Size::ZERO, |aux| aux.padding.size());
@@ -850,9 +960,9 @@ fn solve_subtree<C: Context>(
                     let content_y = cx.run_fit(node, Axis::Vertical, inner_w);
                     fit_y = fit_y.max(content_y.endpoint(pad.height));
                 }
-                cx.fits[local].height = cx.size_override(node, Axis::Vertical).unwrap_or_else(|| {
-                    aux.map_or(fit_y, |aux| fit_y.clamp(aux.limits.min.height, aux.limits.max.height))
-                });
+                cx.fits[local].height = cx
+                    .size_override(node, Axis::Vertical)
+                    .map_or_else(|| clamp_fit(fit_y, aux, Axis::Vertical), Fit::exact);
             }
         } else {
             for &index in containers.iter() {
@@ -866,7 +976,7 @@ fn solve_subtree<C: Context>(
                     (limits.min.height == limits.max.height).then_some(limits.min.height)
                 });
                 if let Some(fixed) = fixed {
-                    cx.fits[local].height = fixed;
+                    cx.fits[local].height = Fit::exact(fixed);
                     continue;
                 }
                 let pad = aux.map_or(Size::ZERO, |aux| aux.padding.size());
@@ -892,8 +1002,7 @@ fn solve_subtree<C: Context>(
                     };
                     fit_y = fit_y.max(leaf_h);
                 }
-                cx.fits[local].height =
-                    aux.map_or(fit_y, |aux| fit_y.clamp(aux.limits.min.height, aux.limits.max.height));
+                cx.fits[local].height = clamp_fit(fit_y, aux, Axis::Vertical);
             }
         }
 

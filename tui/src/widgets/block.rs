@@ -231,6 +231,7 @@ fn paint_title_row(
             .as_mut()
             .renderer
             .measure(title.text, None, TextOptions::new().max_lines(1))
+            .natural
             .width as usize
     };
     let left_width = titles[0].map_or(0, &mut measure);
