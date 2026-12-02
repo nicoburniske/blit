@@ -9,10 +9,10 @@ description = "built-in widgets for blit"
 [dependencies]
 blit.workspace = true
 libm.workspace = true
-unicode-segmentation = { version = "1", default-features = false }
+unicode-segmentation = { version = "1.12", default-features = false }
 
 [dev-dependencies]
-divan = "0.1"
+divan = "0.1.21"
 
 [[bench]]
 name = "layout"

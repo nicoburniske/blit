@@ -17,7 +17,7 @@ unicode-segmentation = "1.12"
 unicode-width = "0.2"
 
 [dev-dependencies]
-divan = "0.1"
+divan = "0.1.21"
 
 [[bench]]
 name = "tui"
