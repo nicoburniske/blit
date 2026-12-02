@@ -6,11 +6,28 @@
 //!
 //! 1. [`Tree::build`] runs your [`Widget`]s. they add and describe nodes, but nothing is sized
 //!    or drawn yet. a node gets a [`Layout`] for its children from [`Ui::layout`], and defers its
-//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]. an [`Interact`] turns input
-//!    into a response for a widget
-//! 2. [`Tree::layout`] sizes and positions every node, running each [`Layout`] and measure
-//!    closure. a [`Place`] positions a node outside its parent's flow
+//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]
+//! 2. [`Tree::layout`] sizes and positions every node, running each layout and measure closure
 //! 3. [`Tree::paint`] runs each paint closure with its node's solved area
+//!
+//! # layout
+//!
+//! a node arranges its children with the [`Layout`] from [`Ui::layout`]. each child can pass
+//! the layout a [`Layout::Item`] through [`Ui::item`]
+//!
+//! a layout works one axis at a time
+//!
+//! - [`Layout::fit`] reports the smallest and natural extents of the content
+//! - [`Layout::distribute`] splits the final extent and positions the children
+//!
+//! [`Ui::place`] positions a node outside its parent's flow, relative to a target node, with a
+//! [`Place`]. popovers use this
+//!
+//! # interaction
+//!
+//! [`Ui::interact`] adds an [`Interact`] to a node and returns its latest response.
+//! interactions run before each build using the last build's layout, so a widget sees this
+//! frame's input while it builds
 //!
 //! # identity
 //!
