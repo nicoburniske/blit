@@ -5,8 +5,8 @@ use core::{
 };
 
 use blit::{
-    FmtStr, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, Widget,
-    state,
+    FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, StrSource,
+    Widget, state,
 };
 
 use crate::{
@@ -131,7 +131,7 @@ pub struct GlyphMetrics {
 blit::builder! {
     #[derive(Clone, Copy, Debug)]
     pub struct Text<'a> {
-        new(#[into] text: FmtStr<'a>),
+        new(#[into] text: StrSource<'a>),
         style: TextStyle<'a> = TextStyle::new(),
         offset: LogicalPoint = LogicalPoint::new(0.0, 0.0),
         options: TextOptions = TextOptions::new(),
@@ -145,7 +145,7 @@ where
     type Response = ();
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
-        let text = ui.scratch().text(self.text);
+        let text = ui.scratch().str(self.text);
         let run = ui.context_mut().text().text_run(&text, self.style);
         let colors = ui.store_mut().slice_from(&[self.style.color]);
         ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));

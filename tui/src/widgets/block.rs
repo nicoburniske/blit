@@ -1,6 +1,6 @@
 use std::ops::{BitOr, BitOrAssign};
 
-use blit::{FmtStr, Paint, PhysicalRect, Widget, state};
+use blit::{Paint, PhysicalRect, StrSource, Widget, state};
 
 use crate::{
     Context,
@@ -41,7 +41,7 @@ where
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
-                let text = ui.scratch().text(title.text);
+                let text = ui.scratch().str(title.text);
                 let text = ui.context_mut().as_mut().renderer.text_run(&text);
                 TitleRun {
                     text,
@@ -133,7 +133,7 @@ where
 blit::builder! {
     #[derive(Clone, Copy, Debug)]
     pub struct Title<'a> {
-        new(#[into] text: FmtStr<'a>),
+        new(#[into] text: StrSource<'a>),
         #[into]
         color: Option<Color> = None,
         attributes: TextAttributes = TextAttributes::NONE,

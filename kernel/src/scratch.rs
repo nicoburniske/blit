@@ -88,11 +88,11 @@ impl ScratchBuffer {
         ScratchStr(ScratchStrInner::Scratch(scratch))
     }
 
-    /// returns borrowed or formatted text as a temporary string slice
-    pub fn text<'a>(&'a self, source: FmtStr<'a>) -> ScratchStr<'a> {
+    /// borrows text or formats arguments into temporary scratch storage
+    pub fn str<'a>(&'a self, source: StrSource<'a>) -> ScratchStr<'a> {
         match source {
-            FmtStr::Borrowed(text) => ScratchStr(ScratchStrInner::Borrowed(text)),
-            FmtStr::Formatted(arguments) => self.fmt(arguments),
+            StrSource::Borrowed(text) => ScratchStr(ScratchStrInner::Borrowed(text)),
+            StrSource::Formatted(arguments) => self.fmt(arguments),
         }
     }
 
@@ -203,18 +203,18 @@ impl AsRef<str> for ScratchStr<'_> {
 
 /// text from borrowed strings or formatting arguments
 #[derive(Clone, Copy, Debug)]
-pub enum FmtStr<'a> {
+pub enum StrSource<'a> {
     Borrowed(&'a str),
     Formatted(fmt::Arguments<'a>),
 }
 
-impl Default for FmtStr<'_> {
+impl Default for StrSource<'_> {
     fn default() -> Self {
         Self::Borrowed("")
     }
 }
 
-impl fmt::Display for FmtStr<'_> {
+impl fmt::Display for StrSource<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Borrowed(text) => f.write_str(text),
@@ -223,19 +223,19 @@ impl fmt::Display for FmtStr<'_> {
     }
 }
 
-impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for FmtStr<'a> {
+impl<'a, T: AsRef<str> + ?Sized> From<&'a T> for StrSource<'a> {
     fn from(text: &'a T) -> Self {
         Self::Borrowed(T::as_ref(text))
     }
 }
 
-impl<'a, T: AsRef<str> + ?Sized> From<&'a mut T> for FmtStr<'a> {
+impl<'a, T: AsRef<str> + ?Sized> From<&'a mut T> for StrSource<'a> {
     fn from(text: &'a mut T) -> Self {
         Self::Borrowed(T::as_ref(text))
     }
 }
 
-impl<'a> From<fmt::Arguments<'a>> for FmtStr<'a> {
+impl<'a> From<fmt::Arguments<'a>> for StrSource<'a> {
     fn from(arguments: fmt::Arguments<'a>) -> Self {
         match arguments.as_str() {
             Some(text) => Self::Borrowed(text),

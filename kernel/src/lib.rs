@@ -77,7 +77,7 @@ pub use self::{
     interact::{Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent},
     layout::{Axis, Children, Layout, LayoutCx, Place, PlaceCx},
     paint::PaintCx,
-    scratch::{FmtStr, Scratch, ScratchBuffer, ScratchStr},
+    scratch::{Scratch, ScratchBuffer, ScratchStr, StrSource},
     timer::Timer,
     ui::{Ui, state},
 };

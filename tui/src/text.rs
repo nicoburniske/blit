@@ -1,6 +1,6 @@
 use std::ops::{BitOr, BitOrAssign, Range};
 
-use blit::{FmtStr, Paint, PhysicalPoint, Widget, state};
+use blit::{Paint, PhysicalPoint, StrSource, Widget, state};
 
 use crate::{Context, color::Color};
 
@@ -12,7 +12,7 @@ blit::builder! {
     /// text from borrowed strings or formatting arguments
     #[derive(Clone, Copy, Debug)]
     pub struct Text<'a> {
-        new(#[into] text: FmtStr<'a>),
+        new(#[into] text: StrSource<'a>),
         color: Color = Color::Reset,
         attributes: TextAttributes = TextAttributes::NONE,
         offset: PhysicalPoint = PhysicalPoint::new(0, 0),
@@ -27,7 +27,7 @@ where
     type Response = ();
 
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
-        let text = ui.scratch().text(self.text);
+        let text = ui.scratch().str(self.text);
         let run = ui.context_mut().as_mut().renderer.text_run(&text);
         ui.insert(
             FrameText::new(run)

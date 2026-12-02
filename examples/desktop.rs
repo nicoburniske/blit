@@ -1,4 +1,4 @@
-use blit::{Animation, Axis, Constraints, Easing, FmtStr, LogicalRect, Motion, Sides, Size, Spring, Tween, Widget};
+use blit::{Animation, Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, Spring, StrSource, Tween, Widget};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "gpu"))]
 use blit_desktop::cpu;
@@ -1157,7 +1157,7 @@ impl Widget<DesktopContext> for Button<'_> {
     }
 }
 
-fn draw_button<'a>(ui: Ui<'_>, label: impl Into<FmtStr<'a>>, selected: bool, press: interact::press::Response) {
+fn draw_button<'a>(ui: Ui<'_>, label: impl Into<StrSource<'a>>, selected: bool, press: interact::press::Response) {
     let stops = if selected {
         &colors::BUTTON_SELECTED
     } else if press.hovered {

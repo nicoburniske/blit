@@ -1,4 +1,4 @@
-use blit::{FmtStr, KeyboardEvent, LogicalRect, Paint, Sides, Widget};
+use blit::{KeyboardEvent, LogicalRect, Paint, Sides, StrSource, Widget};
 use blit_gui::{
     Context,
     color::Color,
@@ -22,7 +22,7 @@ blit::builder! {
         style: TextStyle<'a> = TextStyle::new(),
         padding: Sides<f32> = Sides::all(0.0),
         #[into]
-        placeholder: FmtStr<'a> = FmtStr::default(),
+        placeholder: StrSource<'a> = StrSource::default(),
         placeholder_color: Color = Color::GRAY,
         selection_background: Color = Color::rgba(64, 128, 255, 128),
         cursor_background: Color = Color::BLACK,
@@ -70,7 +70,7 @@ where
             },
         );
         let (display, color) = if state.value().is_empty() {
-            let placeholder = ui.scratch().text(placeholder);
+            let placeholder = ui.scratch().str(placeholder);
             if placeholder.is_empty() {
                 (text, style.color)
             } else {
