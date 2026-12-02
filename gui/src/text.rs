@@ -147,7 +147,7 @@ where
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
         let text = ui.scratch().str(self.text);
         let run = ui.context_mut().text().text_run(&text, self.style);
-        let colors = ui.store_mut().slice_from(&[self.style.color]);
+        let colors = ui.context_mut().store_mut().slice_from(&[self.style.color]);
         ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
     }
 }
@@ -172,7 +172,7 @@ where
     fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
         let run = ui.context_mut().text().rich_text(self.text, self.spans, self.style);
         // empty spans lay out as one span in the base color
-        let mut colors = ui.store_mut().slice(self.spans.len().max(1));
+        let mut colors = ui.context_mut().store_mut().slice(self.spans.len().max(1));
         if self.spans.is_empty() {
             colors.push(self.style.color);
         } else {

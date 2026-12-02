@@ -239,20 +239,6 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
     pub fn scratch(&self) -> &'ui ScratchBuffer {
         self.inner.scratch
     }
-
-    pub fn store(&self) -> &FrameStore
-    where
-        C: HasFrameStore,
-    {
-        self.inner.context.store()
-    }
-
-    pub fn store_mut(&mut self) -> crate::FrameStoreMut<'_>
-    where
-        C: HasFrameStore,
-    {
-        self.inner.context.store_mut()
-    }
 }
 
 impl<'ui, C: Context, S: state::Owned> Ui<'ui, C, S> {

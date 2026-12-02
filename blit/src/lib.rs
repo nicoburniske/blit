@@ -5,8 +5,8 @@
 //! every frame builds the [`Tree`] from scratch, then lays it out and paints it
 //!
 //! 1. [`Tree::build`] runs your [`Widget`]s. they add and describe nodes, but nothing is sized
-//!    or drawn yet. a node gets a [`Layout`] for its children from [`Ui::layout`], and defers its
-//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]
+//!    or drawn yet. a node defers its own content to closures from [`Ui::measure`] and
+//!    [`Ui::paint`]
 //! 2. [`Tree::layout`] sizes and positions every node, running each layout and measure closure
 //! 3. [`Tree::paint`] runs each paint closure with its node's solved area
 //!
@@ -59,18 +59,18 @@
 //!
 //! - [`Context::push_clip`] clips drawing for nodes built with [`Ui::clip`]
 //! - [`Paint<T>`](Paint) draws command `T`. paint callbacks send commands through it
-//! - [`HasFrameStore`] stores drawing inputs in a [`FrameStore`] until the context renders
+//! - [`HasFrameStore`] provides a [`FrameStore`] for data that lasts the whole frame
 //!
 //! # storage
 //!
-//! temporary data goes in one of two places, depending on how long it lives:
+//! blit provides two ways to store temporary data without allocating:
 //!
-//! - [`Scratch`] is a temporary slice for the current scope, reclaimed when it ends
+//! - [`Scratch`] lasts until the current scope ends
 //!   - [`Ui::scratch`]
 //!   - [`LayoutCx::scratch`]
 //!   - [`PaintCx::scratch`]
-//! - [`FrameSlice`] is a slice of drawing inputs the context owns until the frame ends
-//!   - [`Ui::store_mut`]
+//! - [`FrameSlice`] lasts the whole frame. use it for data a draw command reads later
+//!   - [`HasFrameStore`]
 
 #![no_std]
 

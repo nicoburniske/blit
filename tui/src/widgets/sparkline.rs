@@ -26,7 +26,7 @@ where
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         let len = self.data.len() as i32;
-        let data = ui.store_mut().slice_from(self.data);
+        let data = ui.context_mut().store_mut().slice_from(self.data);
         let maximum = self.maximum;
         let color = self.color;
         let background = self.background;
