@@ -2,7 +2,7 @@
 
 blit is an experimental immediate-mode ui toolkit for rust.
 
-the `blit` crate is ~5k lines of `no_std`, zero-dependency rust that provides a fast, composable api for layout, interaction and animation. it can drive terminal cells or a pixel framebuffer.
+the core is ~5k lines of `no_std`, zero-dependency rust with a fast, composable api for layout, interaction and animation.
 
 https://github.com/user-attachments/assets/0350260c-592f-4337-b541-9762faf7a96d
 
@@ -98,8 +98,8 @@ fn main() -> std::io::Result<()> {
 
 blit is a set of focused building blocks:
 
-- `blit` provides the core ui model
-- `blit-widget` provides layouts, shared widgets and interactions like press and drag
+- `blit-ui` provides the core ui model
+- `blit-widget` provides layouts, widgets and interactions
 - `blit-gui` and `blit-tui` are graphical and terminal ui toolkits
 - `blit-desktop` runs graphical applications in native windows (macos + wayland)
 
