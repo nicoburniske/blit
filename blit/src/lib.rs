@@ -1,13 +1,15 @@
 //! a small immediate-mode library for building user interfaces
 //!
-//! # frame
+//! # frame lifecycle
 //!
 //! every frame builds the [`Tree`] from scratch, then lays it out and paints it
 //!
-//! 1. [`Tree::build`] runs your widgets. they add and describe nodes, but nothing is sized or
-//!    drawn yet. a node gets a [`Layout`] for its children from [`Ui::layout`], and defers its
-//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]
-//! 2. [`Tree::layout`] sizes and positions every node, running each layout and measure closure
+//! 1. [`Tree::build`] runs your [`Widget`]s. they add and describe nodes, but nothing is sized
+//!    or drawn yet. a node gets a [`Layout`] for its children from [`Ui::layout`], and defers its
+//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]. an [`Interact`] turns input
+//!    into a response for a widget
+//! 2. [`Tree::layout`] sizes and positions every node, running each [`Layout`] and measure
+//!    closure. a [`Place`] positions a node outside its parent's flow
 //! 3. [`Tree::paint`] runs each paint closure with its node's solved area
 //!
 //! # identity
@@ -34,15 +36,6 @@
 //! }
 //! ```
 //!
-//! # traits
-//!
-//! | trait        | stage         | does                                           |
-//! |--------------|---------------|------------------------------------------------|
-//! | [`Widget`]   | build         | describes nodes, layouts, content and children |
-//! | [`Layout`]   | layout        | sizes and positions a node's children          |
-//! | [`Place`]    | layout        | positions a node outside its parent's flow     |
-//! | [`Interact`] | build         | turns input into a response for a widget       |
-//!
 //! # context
 //!
 //! everything is generic over a [`Context`], usually your renderer. it opts into capabilities
@@ -53,11 +46,13 @@
 //!
 //! # storage
 //!
+//! temporary data goes in one of two places, depending on how long it lives:
+//!
 //! - [`Scratch`] is a temporary slice for the current scope, reclaimed when it ends
 //!   - [`Ui::scratch`]
 //!   - [`LayoutCx::scratch`]
 //!   - [`PaintCx::scratch`]
-//! - [`FrameSlice`] is a slice of drawing inputs the context owns until it renders
+//! - [`FrameSlice`] is a slice of drawing inputs the context owns until the frame ends
 //!   - [`Ui::store_mut`]
 
 #![no_std]
