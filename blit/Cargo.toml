@@ -1,10 +1,17 @@
 [package]
-name = "blit"
-version = "0.1.0"
-edition = "2024"
+name = "blit-ui"
+version.workspace = true
+edition.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+description = "an experimental immediate-mode ui library"
+readme = "../README.md"
+keywords = ["ui", "gui", "tui", "immediate-mode", "no-std"]
+categories = ["gui", "command-line-interface", "no-std"]
 autotests = false
+
+[lib]
+name = "blit"
 
 [dev-dependencies]
 divan = "0.1"

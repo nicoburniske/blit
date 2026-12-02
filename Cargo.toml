@@ -17,7 +17,10 @@ members = [
 ]
 
 [workspace.package]
+version = "0.1.0"
+edition = "2024"
 license = "MIT"
+repository = "https://github.com/nicoburniske/blit"
 
 [workspace.lints.clippy]
 type_complexity = "allow"
@@ -25,15 +28,15 @@ too_many_arguments = "allow"
 chunks_exact_to_as_chunks = "allow"
 
 [workspace.dependencies]
-blit = { path = "blit" }
-blit-executor = { path = "executor" }
-blit-gui = { path = "gui" }
-blit-gui-widget = { path = "gui/widget" }
-blit-gpu = { path = "gui/gpu" }
-blit-profile = { path = "profile" }
-blit-widget = { path = "widget" }
-blit-text-parley = { path = "gui/text-parley" }
-blit-util = { path = "util" }
+blit = { package = "blit-ui", path = "blit", version = "0.1.0" }
+blit-executor = { path = "executor", version = "0.1.0" }
+blit-gui = { path = "gui", version = "0.1.0" }
+blit-gui-widget = { path = "gui/widget", version = "0.1.0" }
+blit-gpu = { path = "gui/gpu", version = "0.1.0" }
+blit-profile = { path = "profile", version = "0.1.0" }
+blit-widget = { path = "widget", version = "0.1.0" }
+blit-text-parley = { path = "gui/text-parley", version = "0.1.0" }
+blit-util = { path = "util", version = "0.1.0" }
 hashbrown = "0.17.1"
 libm = "0.2.16"
 pollster = "1.0.0"

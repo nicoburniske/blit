@@ -94,14 +94,19 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-## design
+## crates
 
-blit is a set of focused building blocks:
+- `blit-ui`: the core
+- `blit-widget`: layouts, widgets and interactions
+- `blit-tui`: runs blit in a terminal
+- `blit-desktop`: runs blit in a native window (macos + wayland)
 
-- `blit-ui` provides the core ui model
-- `blit-widget` provides layouts, widgets and interactions
-- `blit-gui` and `blit-tui` are graphical and terminal ui toolkits
-- `blit-desktop` runs graphical applications in native windows (macos + wayland)
+for custom backends:
+
+- `blit-gui`: 2d drawing commands
+- `blit-cpu` and `blit-gpu`: renderers for `blit-gui`
+- `blit-text-parley`: text layout with parley
+- `blit-gui-widget`: widgets that need `blit-gui`, like text input
 
 ## acknowledgments
 
