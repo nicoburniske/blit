@@ -79,66 +79,51 @@ impl Axis {
     }
 }
 
-#[repr(C)]
+#[repr(transparent)]
 pub struct LayoutCx<'a, C: Context, I = ()> {
-    kernel: &'a Kernel<C>,
-    bump: &'a BumpArena,
-    placements: &'a mut [Rect<C::Scalar>],
-    z_indices: &'a mut Vec<i16>,
-    has_custom_order: &'a mut bool,
-    fits: &'a mut [Size<C::Scalar>],
-    context: &'a mut C,
-    frame_requested: &'a mut bool,
-    // size channels a motion animates, by node index
-    animated: &'a [MotionProps],
-    root: NodeId,
-    node: NodeId,
-    axis: Axis,
-    across: C::Scalar,
-    round: u8,
-    relayout: bool,
-    squeezed: bool,
-    content_origin: Point<C::Scalar>,
-    default_item: BumpId,
+    inner: LayoutCxInner<'a, C>,
     item: PhantomData<fn() -> I>,
 }
 
 impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     pub fn node(&self) -> NodeId {
-        self.node
+        self.inner.node
     }
 
     pub fn size(&self, child: NodeId) -> Size<C::Scalar> {
-        self.placements[child.index()].size()
+        self.inner.placements[child.index()].size()
     }
 
     #[inline]
     pub fn fit(&self, child: NodeId, axis: Axis) -> C::Scalar {
-        axis.extent(self.fits[child.index() - self.root.index()])
+        axis.extent(self.inner.fits[child.index() - self.inner.root.index()])
     }
 
     #[inline]
     pub fn children(&self) -> Children<'a> {
         Children {
-            nodes: &self.kernel.nodes[..=self.kernel.nodes[self.node.index()].subtree_end as usize],
-            next: NodeId::new(self.node.index() + 1),
+            nodes: &self.inner.kernel.nodes[..=self.inner.kernel.nodes[self.inner.node.index()].subtree_end as usize],
+            next: NodeId::new(self.inner.node.index() + 1),
         }
     }
 
     #[inline]
     pub fn item(&self, child: NodeId) -> &'a I {
-        let stored = &self.kernel.nodes[child.index()];
+        let stored = &self.inner.kernel.nodes[child.index()];
         // other nodes may store items of another type
-        assert_eq!(stored.parent, self.node, "layout items belong to direct children");
+        assert_eq!(stored.parent, self.inner.node, "layout items belong to direct children");
         let id = stored.item;
-        self.bump
-            .load(if id.offset().is_some() { id } else { self.default_item })
+        self.inner.bump.load(if id.offset().is_some() {
+            id
+        } else {
+            self.inner.default_item
+        })
     }
 
     /// the extent a child resolves to regardless of bounds from motion or exact limits
     #[inline(always)]
     pub fn fixed_extent(&self, child: NodeId, axis: Axis) -> Option<C::Scalar> {
-        self.as_unit().fixed_extent_inner(child, axis)
+        self.inner.fixed_extent(child, axis)
     }
 
     /// this node's inner extent on the other axis
@@ -147,38 +132,38 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     /// when bounded (else unbounded) on round 0 and triggers a relayout round with settled heights
     #[inline(always)]
     pub fn across(&mut self) -> C::Scalar {
-        self.cast::<()>().across_inner()
+        self.inner.across()
     }
 
     #[inline(always)]
     pub fn set_extent(&mut self, child: NodeId, extent: C::Scalar) -> C::Scalar {
-        self.cast::<()>().set_extent_inner(child, extent)
+        self.inner.set_extent(child, extent)
     }
 
     #[inline(always)]
     pub fn set_offset(&mut self, child: NodeId, offset: C::Scalar) {
-        self.cast::<()>().set_offset_inner(child, offset);
+        self.inner.set_offset(child, offset);
     }
 
     pub fn request_frame(&mut self) {
-        *self.frame_requested = true;
+        *self.inner.frame_requested = true;
     }
 
     pub fn context(&self) -> &C {
-        self.context
+        self.inner.context
     }
 
     pub fn context_mut(&mut self) -> &mut C {
-        self.context
+        self.inner.context
     }
 
     pub fn scratch(&self) -> &'a ScratchBuffer {
-        &self.bump.storage
+        &self.inner.bump.storage
     }
 
     #[inline(always)]
     pub fn set_child_z_index(&mut self, child: NodeId, z_index: i16) {
-        self.cast::<()>().set_child_z_index_inner(child, z_index);
+        self.inner.set_child_z_index(child, z_index);
     }
 }
 
@@ -267,8 +252,36 @@ impl Iterator for Children<'_> {
 // internals
 //
 
-impl<C: Context> LayoutCx<'_, C> {
-    fn fixed_extent_inner(&self, child: NodeId, axis: Axis) -> Option<C::Scalar> {
+struct LayoutCxInner<'a, C: Context> {
+    kernel: &'a Kernel<C>,
+    bump: &'a BumpArena,
+    placements: &'a mut [Rect<C::Scalar>],
+    z_indices: &'a mut Vec<i16>,
+    has_custom_order: &'a mut bool,
+    fits: &'a mut [Size<C::Scalar>],
+    context: &'a mut C,
+    frame_requested: &'a mut bool,
+    // size channels a motion animates, by node index
+    animated: &'a [MotionProps],
+    root: NodeId,
+    node: NodeId,
+    axis: Axis,
+    across: C::Scalar,
+    round: u8,
+    relayout: bool,
+    squeezed: bool,
+    content_origin: Point<C::Scalar>,
+    default_item: BumpId,
+}
+
+impl<'a, C: Context> LayoutCxInner<'a, C> {
+    #[inline(always)]
+    fn as_cx<J>(&mut self) -> &mut LayoutCx<'a, C, J> {
+        // safety: LayoutCx is repr(transparent) over LayoutCxInner
+        unsafe { &mut *core::ptr::from_mut(self).cast::<LayoutCx<'a, C, J>>() }
+    }
+
+    fn fixed_extent(&self, child: NodeId, axis: Axis) -> Option<C::Scalar> {
         let stored = &self.kernel.nodes[child.index()];
         self.size_override(child, axis).or_else(|| {
             let limits = self.kernel.aux[stored.aux.index()?].limits;
@@ -277,7 +290,7 @@ impl<C: Context> LayoutCx<'_, C> {
         })
     }
 
-    fn across_inner(&mut self) -> C::Scalar {
+    fn across(&mut self) -> C::Scalar {
         if self.axis == Axis::Vertical {
             return self.across;
         }
@@ -294,7 +307,7 @@ impl<C: Context> LayoutCx<'_, C> {
     }
 
     #[inline]
-    fn set_extent_inner(&mut self, child: NodeId, extent: C::Scalar) -> C::Scalar {
+    fn set_extent(&mut self, child: NodeId, extent: C::Scalar) -> C::Scalar {
         let clamped = self.constrain(child, self.axis, extent.max(C::Scalar::ZERO));
         let area = &mut self.placements[child.index()];
         match self.axis {
@@ -310,7 +323,7 @@ impl<C: Context> LayoutCx<'_, C> {
     }
 
     #[inline]
-    fn set_offset_inner(&mut self, child: NodeId, offset: C::Scalar) {
+    fn set_offset(&mut self, child: NodeId, offset: C::Scalar) {
         let area = &mut self.placements[child.index()];
         match self.axis {
             Axis::Horizontal => area.x = offset.endpoint(self.content_origin.x),
@@ -318,7 +331,7 @@ impl<C: Context> LayoutCx<'_, C> {
         }
     }
 
-    fn set_child_z_index_inner(&mut self, child: NodeId, z_index: i16) {
+    fn set_child_z_index(&mut self, child: NodeId, z_index: i16) {
         if z_index != 0 {
             *self.has_custom_order = true;
         } else if self.z_indices.is_empty() {
@@ -360,7 +373,7 @@ impl<C: Context> LayoutCx<'_, C> {
             self.across = inner_w;
             self.content_origin = Point::new(padding.left.min(size.width), padding.top.min(size.height));
             self.default_item = kind.default_item;
-            (kind.distribute)(self, stored.layout, axis, inner);
+            (kind.distribute)(self.as_cx(), stored.layout, axis, inner);
         }
     }
 
@@ -372,7 +385,7 @@ impl<C: Context> LayoutCx<'_, C> {
         self.axis = axis;
         self.across = across;
         self.default_item = kind.default_item;
-        (kind.fit)(self, stored.layout, axis)
+        (kind.fit)(self.as_cx(), stored.layout, axis)
     }
 
     #[inline]
@@ -433,19 +446,6 @@ impl<C: Context> LayoutCx<'_, C> {
     }
 }
 
-impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
-    #[inline(always)]
-    fn as_unit(&self) -> &LayoutCx<'a, C, ()> {
-        // safety: repr(C) changes only the item marker and preserves this borrow and lifetime
-        unsafe { &*core::ptr::from_ref(self).cast::<LayoutCx<'a, C, ()>>() }
-    }
-
-    #[inline(always)]
-    fn cast<J>(&mut self) -> &mut LayoutCx<'a, C, J> {
-        // safety: repr(C) changes only the item marker and preserves this borrow and lifetime
-        unsafe { &mut *core::ptr::from_mut(self).cast::<LayoutCx<'a, C, J>>() }
-    }
-}
 /// resolves layout motion against a subtree's target layout
 ///
 /// - layout first establishes final areas
@@ -603,13 +603,13 @@ pub fn position<C: Context>(kernel: &mut Kernel<C>) {
 }
 
 pub fn fit<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis) -> C::Scalar {
-    let layout = cx.bump.load::<L>(id);
-    layout.fit(cx.cast::<L::Item>(), axis)
+    let layout = cx.inner.bump.load::<L>(id);
+    layout.fit(cx.inner.as_cx(), axis)
 }
 
 pub fn distribute<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis, extent: C::Scalar) {
-    let layout = cx.bump.load::<L>(id);
-    layout.distribute(cx.cast::<L::Item>(), axis, extent);
+    let layout = cx.inner.bump.load::<L>(id);
+    layout.distribute(cx.inner.as_cx(), axis, extent);
 }
 
 pub fn place<C: Context, P: Place<C>>(
@@ -714,7 +714,7 @@ fn solve_subtree<C: Context>(
     let mut fits = bump.storage.alloc(len);
     fits.resize(len, Size::ZERO);
     let mut containers = bump.storage.alloc(0);
-    let mut cx = LayoutCx {
+    let mut cx = LayoutCxInner {
         kernel,
         bump,
         placements,
@@ -733,7 +733,6 @@ fn solve_subtree<C: Context>(
         squeezed: false,
         content_origin: Point::ZERO,
         default_item: BumpId::NONE,
-        item: PhantomData,
     };
 
     if let Some(index) = kernel.nodes[start].aux.index() {
