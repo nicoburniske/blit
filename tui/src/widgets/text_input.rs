@@ -82,15 +82,16 @@ where
             text
         };
         let (cursor, anchor, upstream, offset) = (state.cursor, state.anchor, state.upstream, state.offset);
+        let pad = padding.size();
         ui.measure(move |cx, constraints| {
             let max_width = (multiline && constraints.max.width != i32::MAX)
-                .then_some((constraints.max.width - padding.size().width).max(0));
-            let measured = cx.as_mut().renderer.measure(display, max_width, options);
-            let pad = padding.size();
-            blit::Fit::new(
-                blit::PhysicalSize::new(pad.width, measured.min.height + pad.height),
-                measured.natural + pad,
-            )
+                .then_some((constraints.max.width - pad.width).max(0));
+            let mut fit = cx.as_mut().renderer.measure(display, max_width, options);
+            fit.min.width = 0;
+            if multiline {
+                fit.min.height = 0;
+            }
+            blit::Fit::new(fit.min + pad, fit.natural + pad)
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
