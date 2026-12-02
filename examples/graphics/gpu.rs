@@ -17,13 +17,11 @@ impl Widget<DesktopContext> for &mut View {
     fn build(self, ui: Ui<'_>) {
         let mut stage = ui.layout(()).clip(0.0);
         stage.insert(Rectangle::new().background(colors::TRACK));
-        stage.child().build(|ui: Ui<'_>| {
-            self.dock.build(
-                ui,
-                &[("custom shader", 0), (knot::View::TITLE, 1), (tiles::View::TITLE, 2)],
-                |_| None::<fn(Ui<'_>)>,
-            );
-        });
+        self.dock.build(
+            &mut stage,
+            &[("custom shader", 0), (knot::View::TITLE, 1), (tiles::View::TITLE, 2)],
+            |_| None::<fn(Ui<'_>)>,
+        );
         if self.dock.selected == 0 {
             let phase = self.dock.phase;
             stage.paint(move |cx, area| cx.context_mut().paint(area, &Interference { phase }));

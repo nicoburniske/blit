@@ -20,21 +20,19 @@ impl Widget<DesktopContext> for &mut View {
     fn build(self, ui: Ui<'_>) {
         let mut stage = ui.layout(()).clip(0.0);
         stage.insert(Rectangle::new().background(colors::TRACK));
-        stage.child().build(|ui: Ui<'_>| {
-            self.dock.build(
-                ui,
-                &[
-                    (ribbons::View::TITLE, 0),
-                    (paths::View::TITLE, 1),
-                    (knot::View::TITLE, 2),
-                    (tiles::View::TITLE, 3),
-                ],
-                |tab| {
-                    let ribbons = &mut self.ribbons;
-                    (tab == 0).then_some(move |ui: Ui<'_>| ribbons.controls(ui))
-                },
-            );
-        });
+        self.dock.build(
+            &mut stage,
+            &[
+                (ribbons::View::TITLE, 0),
+                (paths::View::TITLE, 1),
+                (knot::View::TITLE, 2),
+                (tiles::View::TITLE, 3),
+            ],
+            |tab| {
+                let ribbons = &mut self.ribbons;
+                (tab == 0).then_some(move |ui: Ui<'_>| ribbons.controls(ui))
+            },
+        );
         if stage.child().build(|ui: Ui<'_>| match self.dock.selected {
             0 => self.ribbons.build(ui, self.dock.phase),
             1 => self.paths.build(ui, self.dock.phase),

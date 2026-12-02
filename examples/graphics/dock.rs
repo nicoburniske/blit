@@ -17,19 +17,19 @@ impl Default for Dock {
 }
 
 impl Dock {
-    pub fn build<W: Widget<DesktopContext>>(
+    pub fn build<S: blit::state::Owned, W: Widget<DesktopContext>>(
         &mut self,
-        mut ui: Ui<'_>,
+        ui: &mut blit::Ui<'_, DesktopContext, S>,
         tabs: &[(&str, usize)],
         controls: impl FnOnce(usize) -> Option<W>,
     ) {
         if self.running {
             self.phase = ui.animate_loop(Tween::new(24.0, Easing::LINEAR));
         }
-        let parent = ui.parent_id();
+        let target = ui.id();
         let mut toolbar = ui
             .place(
-                parent,
+                target,
                 absolute::place()
                     .target_anchor(Anchor::Bottom)
                     .child_anchor(Anchor::Bottom)

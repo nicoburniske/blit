@@ -126,7 +126,7 @@ impl Application for App {
     fn input(&mut self, _: Self::Input) {}
 
     fn build(&mut self, ui: Ui<'_>) {
-        let mut root = ui.layout(flex::column().gap(sz::SM)).pad(sz::XL);
+        let mut root = ui.layout(flex::column().gap(sz::SM).align(Align::Stretch)).pad(sz::XL);
         root.insert(Rectangle::new().background(colors::BACKGROUND));
         {
             let mut masthead = root.child().layout(flex::row().gap(3.0).align(Align::Start));
