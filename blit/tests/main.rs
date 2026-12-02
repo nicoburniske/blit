@@ -7,9 +7,9 @@ use std::{
 
 use blit::{
     Animation, AnimationOptions, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing,
-    FrameInfo, Id, Interact, InteractCx, Kernel, Layout, LayoutCx, Motion,
+    FrameInfo, Id, Interact, InteractCx, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
-    Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tween, Widget,
+    Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween, Widget,
     input::{
         Input, Modifiers, MouseButton, ScrollPhase, TouchPhase,
         TouchPhase::{Cancel, Down, Move, Up},
@@ -19,7 +19,7 @@ use blit::{
 mod animation;
 mod bump;
 mod interact;
-mod kernel;
+mod tree;
 
 type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TestContext, S>;
 
@@ -93,9 +93,9 @@ impl<C: Context<Scalar = f32>> Interact<C> for Watch {
     }
 }
 
-fn kernel(size: Size<f32>) -> (Kernel<TestContext>, TestContext) {
+fn tree(size: Size<f32>) -> (Tree<TestContext>, TestContext) {
     (
-        Kernel::default(),
+        Tree::default(),
         TestContext {
             info: FrameInfo::new(size),
             commands: Vec::new(),
@@ -105,12 +105,12 @@ fn kernel(size: Size<f32>) -> (Kernel<TestContext>, TestContext) {
     )
 }
 
-fn render<O>(kernel: &mut Kernel<TestContext>, context: &mut TestContext, build: impl FnMut(Ui<'_>) -> O) -> O {
-    render_inputs(kernel, context, Duration::ZERO, [Input::None], build)
+fn render<O>(tree: &mut Tree<TestContext>, context: &mut TestContext, build: impl FnMut(Ui<'_>) -> O) -> O {
+    render_inputs(tree, context, Duration::ZERO, [Input::None], build)
 }
 
 fn render_inputs<O>(
-    kernel: &mut Kernel<TestContext>,
+    tree: &mut Tree<TestContext>,
     context: &mut TestContext,
     time: Duration,
     inputs: impl IntoIterator<Item = Input<f32>>,
@@ -121,14 +121,14 @@ fn render_inputs<O>(
     let mut inputs = inputs.into_iter();
     let mut input = inputs.next().unwrap_or(Input::None);
     let output = loop {
-        let output = kernel.build(context, info, time, input, &mut build);
-        kernel.layout(context);
+        let output = tree.build(context, info, time, input, &mut build);
+        tree.layout(context);
         match inputs.next() {
             Some(next) => input = next,
             None => break output,
         }
     };
-    kernel.paint(context);
+    tree.paint(context);
     output
 }
 

@@ -102,14 +102,14 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     #[inline]
     pub fn children(&self) -> Children<'a> {
         Children {
-            nodes: &self.inner.kernel.nodes[..=self.inner.kernel.nodes[self.inner.node.index()].subtree_end as usize],
+            nodes: &self.inner.tree.nodes[..=self.inner.tree.nodes[self.inner.node.index()].subtree_end as usize],
             next: NodeId::new(self.inner.node.index() + 1),
         }
     }
 
     #[inline]
     pub fn item(&self, child: NodeId) -> &'a I {
-        let stored = &self.inner.kernel.nodes[child.index()];
+        let stored = &self.inner.tree.nodes[child.index()];
         // other nodes may store items of another type
         assert_eq!(stored.parent, self.inner.node, "layout items belong to direct children");
         let id = stored.item;
@@ -169,7 +169,7 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
 
 /// resolves an out of flow node after all flow layout
 pub struct PlaceCx<'a, C: Context> {
-    kernel: &'a Kernel<C>,
+    tree: &'a Tree<C>,
     bump: &'a BumpArena,
     placements: &'a mut [Rect<C::Scalar>],
     z_indices: &'a mut Vec<i16>,
@@ -192,13 +192,13 @@ impl<C: Context> PlaceCx<'_, C> {
     }
 
     pub fn screen(&self) -> Rect<C::Scalar> {
-        self.kernel.screen
+        self.tree.screen
     }
 
     /// lays out this node and returns its current size
     pub fn resolve(&mut self, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
         solve_subtree(
-            self.kernel,
+            self.tree,
             self.bump,
             self.placements,
             self.z_indices,
@@ -253,7 +253,7 @@ impl Iterator for Children<'_> {
 //
 
 struct LayoutCxInner<'a, C: Context> {
-    kernel: &'a Kernel<C>,
+    tree: &'a Tree<C>,
     bump: &'a BumpArena,
     placements: &'a mut [Rect<C::Scalar>],
     z_indices: &'a mut Vec<i16>,
@@ -282,9 +282,9 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
     }
 
     fn fixed_extent(&self, child: NodeId, axis: Axis) -> Option<C::Scalar> {
-        let stored = &self.kernel.nodes[child.index()];
+        let stored = &self.tree.nodes[child.index()];
         self.size_override(child, axis).or_else(|| {
-            let limits = self.kernel.aux[stored.aux.index()?].limits;
+            let limits = self.tree.aux[stored.aux.index()?].limits;
             let min = axis.extent(limits.min);
             (min == axis.extent(limits.max)).then_some(min)
         })
@@ -360,14 +360,14 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         // containers are collected in reverse pre-order, so iterating in reverse visits parents first
         for &index in containers.iter().rev() {
             let index = index as usize;
-            let stored = &self.kernel.nodes[index];
+            let stored = &self.tree.nodes[index];
             let node = NodeId::new(index);
             let padding = self.padding(node);
             let pad = padding.size();
             let size = self.placements[index].size();
             let inner_w = (size.width - pad.width).max(C::Scalar::ZERO);
             let inner = (axis.extent(size) - axis.extent(pad)).max(C::Scalar::ZERO);
-            let kind = &self.kernel.layout_kinds[stored.layout_kind as usize];
+            let kind = &self.tree.layout_kinds[stored.layout_kind as usize];
             self.node = node;
             self.axis = axis;
             self.across = inner_w;
@@ -379,8 +379,8 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
 
     #[inline]
     fn run_fit(&mut self, node: NodeId, axis: Axis, across: C::Scalar) -> C::Scalar {
-        let stored = &self.kernel.nodes[node.index()];
-        let kind = &self.kernel.layout_kinds[stored.layout_kind as usize];
+        let stored = &self.tree.nodes[node.index()];
+        let kind = &self.tree.layout_kinds[stored.layout_kind as usize];
         self.node = node;
         self.axis = axis;
         self.across = across;
@@ -393,10 +393,10 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         if constraints.min == constraints.max {
             return constraints.min;
         }
-        let mut measure = self.kernel.nodes[node.index()].first_measure;
+        let mut measure = self.tree.nodes[node.index()].first_measure;
         let mut size = Size::ZERO;
         while let Some(index) = measure.index() {
-            let stored = self.kernel.measures[index];
+            let stored = self.tree.measures[index];
             size = size.max((stored.run)(self.bump, stored.bump_id, self.context, constraints));
             measure = stored.next;
         }
@@ -408,10 +408,10 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         if let Some(fixed) = self.size_override(node, axis) {
             return fixed;
         }
-        let Some(index) = self.kernel.nodes[node.index()].aux.index() else {
+        let Some(index) = self.tree.nodes[node.index()].aux.index() else {
             return value;
         };
-        let limits = self.kernel.aux[index].limits;
+        let limits = self.tree.aux[index].limits;
         value.clamp(axis.extent(limits.min), axis.extent(limits.max))
     }
 
@@ -429,19 +429,19 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
 
     #[inline]
     fn padding(&self, node: NodeId) -> Sides<C::Scalar> {
-        self.kernel.nodes[node.index()]
+        self.tree.nodes[node.index()]
             .aux
             .index()
-            .map_or(Sides::all(C::Scalar::ZERO), |index| self.kernel.aux[index].padding)
+            .map_or(Sides::all(C::Scalar::ZERO), |index| self.tree.aux[index].padding)
     }
 
     #[inline]
     fn limits(&self, node: NodeId) -> Constraints<C::Scalar> {
-        self.kernel.nodes[node.index()]
+        self.tree.nodes[node.index()]
             .aux
             .index()
             .map_or(Constraints::loose(Size::uniform(C::Scalar::UNBOUNDED)), |index| {
-                self.kernel.aux[index].limits
+                self.tree.aux[index].limits
             })
     }
 }
@@ -452,7 +452,7 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
 /// - size animation updates placements and replays layout
 /// - position animation applies after layout without replay
 pub fn resolve<C: Context>(
-    kernel: &mut Kernel<C>,
+    tree: &mut Tree<C>,
     bump: &BumpArena,
     context: &mut C,
     root: NodeId,
@@ -460,14 +460,14 @@ pub fn resolve<C: Context>(
     commit: bool,
 ) -> Size<C::Scalar> {
     // placements start here rather than with each node as building never reads them
-    kernel.placements.resize(kernel.nodes.len(), Rect::default());
-    let mut size = arrange(kernel, bump, context, root, bounds, &[]);
-    if kernel.node_motions.is_empty() {
+    tree.placements.resize(tree.nodes.len(), Rect::default());
+    let mut size = arrange(tree, bump, context, root, bounds, &[]);
+    if tree.node_motions.is_empty() {
         return size;
     }
     let start = root.index();
-    let end = kernel.nodes[start].subtree_end as usize + 1;
-    let nodes = &kernel.nodes[..end];
+    let end = tree.nodes[start].subtree_end as usize + 1;
+    let nodes = &tree.nodes[..end];
     // size channels by node index, taken once a motion animates a size
     let mut sizes = None;
     let mut index = start;
@@ -478,13 +478,13 @@ pub fn resolve<C: Context>(
             continue;
         }
         index += 1;
-        let Some(record) = stored.aux.index().and_then(|aux| kernel.aux[aux].motion.index()) else {
+        let Some(record) = stored.aux.index().and_then(|aux| tree.aux[aux].motion.index()) else {
             continue;
         };
         let NodeMotion {
             node,
             motion: mut config,
-        } = kernel.node_motions[record];
+        } = tree.node_motions[record];
         if !commit && !config.properties.intersects(MotionProps::SIZE) {
             continue;
         }
@@ -494,19 +494,13 @@ pub fn resolve<C: Context>(
                 .properties
                 .intersection(MotionProps::POSITION | MotionProps::RESIZE);
         }
-        let found = kernel.motions.binary_search_by_key(&id, |state| state.id);
+        let found = tree.motions.binary_search_by_key(&id, |state| state.id);
         let mut initial = MotionState::new(id, node);
         let state = match found {
-            Ok(index) => &mut kernel.motions[index],
+            Ok(index) => &mut tree.motions[index],
             Err(_) => &mut initial,
         };
-        let (values, animated) = state.advance(
-            kernel.placements[node.index()],
-            config,
-            kernel.time,
-            kernel.resized,
-            commit,
-        );
+        let (values, animated) = state.advance(tree.placements[node.index()], config, tree.time, tree.resized, commit);
         if commit {
             state.node = node;
             state.properties = config.properties;
@@ -519,7 +513,7 @@ pub fn resolve<C: Context>(
                 sizes.resize(end, MotionProps::NONE);
                 sizes
             });
-            let area = &mut kernel.placements[node.index()];
+            let area = &mut tree.placements[node.index()];
             if properties.intersects(MotionProps::WIDTH) {
                 area.width = values[2];
             }
@@ -531,16 +525,16 @@ pub fn resolve<C: Context>(
         if let Err(index) = found
             && commit
         {
-            kernel.motions.insert(index, initial);
+            tree.motions.insert(index, initial);
         }
     }
     if let Some(sizes) = &sizes {
-        size = arrange(kernel, bump, context, root, bounds, sizes);
+        size = arrange(tree, bump, context, root, bounds, sizes);
     }
     // settled position channels still override reflow from animated sizes
     if commit {
-        for state in kernel.motions.iter().filter(|state| state.seen) {
-            let area = &mut kernel.placements[state.node.index()];
+        for state in tree.motions.iter().filter(|state| state.seen) {
+            let area = &mut tree.placements[state.node.index()];
             if state.properties.intersects(MotionProps::X) {
                 area.x = state.animator.values[0];
             }
@@ -553,12 +547,12 @@ pub fn resolve<C: Context>(
 }
 
 /// offsets each area by its target
-pub fn position<C: Context>(kernel: &mut Kernel<C>) {
-    let count = kernel.nodes.len();
-    let placements = &mut kernel.placements[..count];
-    if kernel.node_motions.is_empty() {
+pub fn position<C: Context>(tree: &mut Tree<C>) {
+    let count = tree.nodes.len();
+    let placements = &mut tree.placements[..count];
+    if tree.node_motions.is_empty() {
         for index in 1..count {
-            let reference = placements[kernel.nodes[index].target.index()];
+            let reference = placements[tree.nodes[index].target.index()];
             let area = &mut placements[index];
             area.x += reference.x;
             area.y += reference.y;
@@ -566,37 +560,37 @@ pub fn position<C: Context>(kernel: &mut Kernel<C>) {
         return;
     }
     for index in 1..count {
-        let stored = &kernel.nodes[index];
+        let stored = &tree.nodes[index];
         let reference = placements[stored.target.index()];
         let area = &mut placements[index];
         area.x += reference.x;
         area.y += reference.y;
-        let Some(record) = stored.aux.index().and_then(|aux| kernel.aux[aux].motion.index()) else {
+        let Some(record) = stored.aux.index().and_then(|aux| tree.aux[aux].motion.index()) else {
             continue;
         };
-        let motion = kernel.node_motions[record].motion;
+        let motion = tree.node_motions[record].motion;
         // a node that changes reference continues from where it was on screen and its subtree follows
         let id = stored.id;
-        let Some(old) = kernel.slots.old(id) else {
+        let Some(old) = tree.slots.old(id) else {
             continue;
         };
         // previous nodes belong to another build, so their references are read by value
-        let old_reference = kernel.old_nodes[kernel.old_nodes[old].target.index()].id;
-        if old_reference == kernel.nodes[stored.target.index()].id {
+        let old_reference = tree.old_nodes[tree.old_nodes[old].target.index()].id;
+        if old_reference == tree.nodes[stored.target.index()].id {
             continue;
         }
-        let Ok(state) = kernel.motions.binary_search_by_key(&id, |state| state.id) else {
+        let Ok(state) = tree.motions.binary_search_by_key(&id, |state| state.id) else {
             continue;
         };
-        kernel.motions[state].flying = true;
-        let animator = &mut kernel.motions[state].animator;
-        let start = kernel.old_placements[old];
+        tree.motions[state].flying = true;
+        let animator = &mut tree.motions[state].animator;
+        let start = tree.old_placements[old];
         if motion.properties.intersects(MotionProps::X) && area.x != start.x {
-            animator.displace(0, area.x.delta(start.x), kernel.time);
+            animator.displace(0, area.x.delta(start.x), tree.time);
             area.x = start.x;
         }
         if motion.properties.intersects(MotionProps::Y) && area.y != start.y {
-            animator.displace(1, area.y.delta(start.y), kernel.time);
+            animator.displace(1, area.y.delta(start.y), tree.time);
             area.y = start.y;
         }
     }
@@ -622,19 +616,19 @@ pub fn place<C: Context, P: Place<C>>(
 }
 
 fn arrange<C: Context>(
-    kernel: &mut Kernel<C>,
+    tree: &mut Tree<C>,
     bump: &BumpArena,
     context: &mut C,
     node: NodeId,
     bounds: Constraints<C::Scalar>,
     animated: &[MotionProps],
 ) -> Size<C::Scalar> {
-    let mut placements = core::mem::take(&mut kernel.placements);
-    let mut z_indices = core::mem::take(&mut kernel.z_indices);
-    let mut has_custom_order = kernel.has_custom_order;
-    let mut requested = kernel.frame_requested;
+    let mut placements = core::mem::take(&mut tree.placements);
+    let mut z_indices = core::mem::take(&mut tree.z_indices);
+    let mut has_custom_order = tree.has_custom_order;
+    let mut requested = tree.frame_requested;
     let size = solve_subtree(
-        kernel,
+        tree,
         bump,
         &mut placements,
         &mut z_indices,
@@ -645,20 +639,20 @@ fn arrange<C: Context>(
         node,
         bounds,
     );
-    if node.index() == 0 && !kernel.places.is_empty() {
-        for index in 1..kernel.nodes.len() {
-            let stored = &kernel.nodes[index];
+    if node.index() == 0 && !tree.places.is_empty() {
+        for index in 1..tree.nodes.len() {
+            let stored = &tree.nodes[index];
             let Some(place) = stored.place.index() else {
                 continue;
             };
-            let place = kernel.places[place];
+            let place = tree.places[place];
             // earlier areas are resolved and relative to their targets
             let mut reference = stored.target;
             let mut origin = Point::ZERO;
             loop {
                 let area = placements[reference.index()];
                 origin = Point::new(origin.x + area.x, origin.y + area.y);
-                let next = kernel.nodes[reference.index()].target;
+                let next = tree.nodes[reference.index()].target;
                 if next == reference {
                     break;
                 }
@@ -666,9 +660,9 @@ fn arrange<C: Context>(
                 reference = next;
             }
             let size = placements[stored.target.index()].size();
-            let parent = placements[visual_parent(&kernel.aux, stored).index()].size();
+            let parent = placements[visual_parent(&tree.aux, stored).index()].size();
             let mut place_cx = PlaceCx {
-                kernel,
+                tree,
                 bump,
                 placements: &mut placements,
                 z_indices: &mut z_indices,
@@ -686,16 +680,16 @@ fn arrange<C: Context>(
             area.y = position.y - origin.y;
         }
     }
-    kernel.placements = placements;
-    kernel.z_indices = z_indices;
-    kernel.has_custom_order = has_custom_order;
-    kernel.frame_requested = requested;
+    tree.placements = placements;
+    tree.z_indices = z_indices;
+    tree.has_custom_order = has_custom_order;
+    tree.frame_requested = requested;
     size
 }
 
 #[allow(clippy::too_many_arguments)]
 fn solve_subtree<C: Context>(
-    kernel: &Kernel<C>,
+    tree: &Tree<C>,
     bump: &BumpArena,
     placements: &mut [Rect<C::Scalar>],
     z_indices: &mut Vec<i16>,
@@ -707,15 +701,15 @@ fn solve_subtree<C: Context>(
     mut bounds: Constraints<C::Scalar>,
 ) -> Size<C::Scalar> {
     let start = root.index();
-    let end = kernel.nodes[start].subtree_end as usize + 1;
+    let end = tree.nodes[start].subtree_end as usize + 1;
     let len = end - start;
-    let root_scope = kernel.nodes[start].place_scope;
+    let root_scope = tree.nodes[start].place_scope;
 
     let mut fits = bump.storage.alloc(len);
     fits.resize(len, Size::ZERO);
     let mut containers = bump.storage.alloc(0);
     let mut cx = LayoutCxInner {
-        kernel,
+        tree,
         bump,
         placements,
         z_indices,
@@ -735,8 +729,8 @@ fn solve_subtree<C: Context>(
         default_item: BumpId::NONE,
     };
 
-    if let Some(index) = kernel.nodes[start].aux.index() {
-        let limits = kernel.aux[index].limits;
+    if let Some(index) = tree.nodes[start].aux.index() {
+        let limits = tree.aux[index].limits;
         bounds = Constraints {
             min: limits.constrain(bounds.min),
             max: limits.constrain(bounds.max),
@@ -755,7 +749,7 @@ fn solve_subtree<C: Context>(
         cx.squeezed = false;
         // 1. fit x (reverse)
         for index in (start..end).rev() {
-            let stored = &kernel.nodes[index];
+            let stored = &tree.nodes[index];
             if stored.place_scope != root_scope {
                 continue;
             }
@@ -765,7 +759,7 @@ fn solve_subtree<C: Context>(
             if has_layout && cx.round == 0 {
                 containers.push(index as u32);
             }
-            let aux = stored.aux.index().map(|index| &kernel.aux[index]);
+            let aux = stored.aux.index().map(|index| &tree.aux[index]);
             let mut fit_x = C::Scalar::ZERO;
             let mut leaf_h = C::Scalar::ZERO;
             if stored.first_measure.index().is_some() {
@@ -817,13 +811,13 @@ fn solve_subtree<C: Context>(
         // 3. fit y (reverse)
         if cx.squeezed {
             for index in (start..end).rev() {
-                let stored = &kernel.nodes[index];
+                let stored = &tree.nodes[index];
                 if stored.place_scope != root_scope {
                     continue;
                 }
                 let node = NodeId::new(index);
                 let local = index - start;
-                let aux = stored.aux.index().map(|index| &kernel.aux[index]);
+                let aux = stored.aux.index().map(|index| &tree.aux[index]);
                 let assigned_w = cx.placements[index].width;
                 let mut fit_y = C::Scalar::ZERO;
                 if stored.first_measure.index().is_some() {
@@ -863,10 +857,10 @@ fn solve_subtree<C: Context>(
         } else {
             for &index in containers.iter() {
                 let index = index as usize;
-                let stored = &kernel.nodes[index];
+                let stored = &tree.nodes[index];
                 let node = NodeId::new(index);
                 let local = index - start;
-                let aux = stored.aux.index().map(|index| &kernel.aux[index]);
+                let aux = stored.aux.index().map(|index| &tree.aux[index]);
                 let fixed = cx.size_override(node, Axis::Vertical).or_else(|| {
                     let limits = aux?.limits;
                     (limits.min.height == limits.max.height).then_some(limits.min.height)

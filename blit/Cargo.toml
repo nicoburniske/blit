@@ -10,7 +10,7 @@ autotests = false
 divan = "0.1"
 
 [[test]]
-name = "kernel"
+name = "blit"
 path = "tests/main.rs"
 
 [[bench]]

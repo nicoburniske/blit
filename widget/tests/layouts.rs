@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use blit::{
-    Constraints, Context, Easing, FrameInfo, Kernel, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tween, Ui, Widget,
+    Constraints, Context, Easing, FrameInfo, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui, Widget,
     input::Input, state,
 };
 use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap};
@@ -19,18 +19,18 @@ impl Context for Cells {
     type Scalar = i32;
 }
 
-fn area<C: Context>(kernel: &Kernel<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
-    kernel.find(Scope::ROOT, key).and_then(|id| kernel.area(id))
+fn area<C: Context>(tree: &Tree<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
+    tree.find(Scope::ROOT, key).and_then(|id| tree.area(id))
 }
 
 fn layout_frame<C: Context, W: Widget<C>>(
-    kernel: &mut Kernel<C>,
+    tree: &mut Tree<C>,
     context: &mut C,
     info: FrameInfo<C::Scalar>,
     widget: W,
 ) -> W::Response {
-    let output = kernel.build(context, info, Duration::ZERO, Input::None, widget);
-    kernel.layout(context);
+    let output = tree.build(context, info, Duration::ZERO, Input::None, widget);
+    tree.layout(context);
     output
 }
 
@@ -64,10 +64,10 @@ impl<C: Context> Widget<C, state::Insert> for ResponsiveContent {
 
 #[test]
 fn absolute_percentages_use_the_target() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let id = 1000;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(10.0, 4.0)),
         |ui: Ui<'_, TestContext>| {
@@ -92,15 +92,15 @@ fn absolute_percentages_use_the_target() {
             );
         },
     );
-    assert_eq!(area(&kernel, id), Some(Rect::new(8.0, 3.0, 3.0, 2.0)));
+    assert_eq!(area(&tree, id), Some(Rect::new(8.0, 3.0, 3.0, 2.0)));
 }
 
 #[test]
 fn absolute_flips_then_clamps_into_the_screen() {
     let popup = 1001;
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut Cells,
         FrameInfo::new(Size::new(20, 10)),
         |ui: Ui<'_, Cells>| {
@@ -124,16 +124,16 @@ fn absolute_flips_then_clamps_into_the_screen() {
             );
         },
     );
-    assert_eq!(area(&kernel, popup), Some(Rect::new(16, 4, 4, 4)));
+    assert_eq!(area(&tree, popup), Some(Rect::new(16, 4, 4, 4)));
 }
 
 #[test]
 fn flex_remeasures_constraint_dependent_content() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let mut context = TestContext;
     let child = 1002;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut context,
         FrameInfo::new(Size::new(5.0, 10.0)),
         |ui: Ui<'_, TestContext>| {
@@ -143,13 +143,13 @@ fn flex_remeasures_constraint_dependent_content() {
                 .insert(ResponsiveContent);
         },
     );
-    assert_eq!(area(&kernel, child).unwrap().size(), Size::new(5.0, 2.0));
+    assert_eq!(area(&tree, child).unwrap().size(), Size::new(5.0, 2.0));
 }
 
 #[test]
 fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
     for wrapping in [false, true] {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let inherited = 1003;
         let fixed = 1004;
         let fit = 1005;
@@ -158,7 +158,7 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
             max: Size::new(f32::INFINITY, 6.0),
         };
         layout_frame(
-            &mut kernel,
+            &mut tree,
             &mut TestContext,
             FrameInfo::new(Size::uniform(100.0)),
             |ui: Ui<'_, TestContext>| {
@@ -197,9 +197,9 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
                 }
             },
         );
-        assert_eq!(area(&kernel, inherited).unwrap().size(), Size::new(70.0, 6.0));
-        assert_eq!(area(&kernel, fixed).unwrap().size(), Size::new(20.0, 6.0));
-        assert_eq!(area(&kernel, fit).unwrap().size(), Size::new(10.0, 6.0));
+        assert_eq!(area(&tree, inherited).unwrap().size(), Size::new(70.0, 6.0));
+        assert_eq!(area(&tree, fixed).unwrap().size(), Size::new(20.0, 6.0));
+        assert_eq!(area(&tree, fit).unwrap().size(), Size::new(10.0, 6.0));
     }
 }
 
@@ -219,9 +219,9 @@ fn explicit_items_and_grid_accept_custom_layouts() {
 
     for use_grid in [false, true] {
         let child = 1006;
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         layout_frame(
-            &mut kernel,
+            &mut tree,
             &mut TestContext,
             FrameInfo::new(Size::uniform(100.0)),
             |ui: Ui<'_, TestContext>| {
@@ -236,7 +236,7 @@ fn explicit_items_and_grid_accept_custom_layouts() {
             },
         );
         assert_eq!(
-            area(&kernel, child).unwrap().size(),
+            area(&tree, child).unwrap().size(),
             Size::new(if use_grid { 100.0 } else { 10.0 }, 10.0)
         );
     }
@@ -244,11 +244,11 @@ fn explicit_items_and_grid_accept_custom_layouts() {
 
 #[test]
 fn flex_cross_grow_uses_fit_siblings_under_loose_constraints() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let header = 1007;
     let body = 1008;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(100.0, 100.0)),
         |ui: Ui<'_, TestContext>| {
@@ -266,8 +266,8 @@ fn flex_cross_grow_uses_fit_siblings_under_loose_constraints() {
                 .insert(BoxContent(Size::ZERO));
         },
     );
-    assert_eq!(area(&kernel, header).unwrap().height, 10.0);
-    assert_eq!(area(&kernel, body).unwrap().height, 90.0);
+    assert_eq!(area(&tree, header).unwrap().height, 10.0);
+    assert_eq!(area(&tree, body).unwrap().height, 90.0);
 }
 
 #[test]
@@ -303,11 +303,11 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
     let branch_id = 1011;
     for axis in [Axis::Horizontal, Axis::Vertical] {
         for cross_fixed in [false, true] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut context = CountContext::default();
             let screen = Size::new(100.0, 80.0);
             layout_frame(
-                &mut kernel,
+                &mut tree,
                 &mut context,
                 FrameInfo::new(screen),
                 |ui: Ui<'_, CountContext>| {
@@ -360,15 +360,15 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
             );
             assert_eq!(context.0, [1; 3]);
             assert_eq!(
-                axis.other().extent(area(&kernel, leaf).unwrap().size()),
+                axis.other().extent(area(&tree, leaf).unwrap().size()),
                 if cross_fixed { 36.0 } else { 10.0 }
             );
             assert_eq!(
-                axis.other().extent(area(&kernel, sibling).unwrap().size()),
+                axis.other().extent(area(&tree, sibling).unwrap().size()),
                 if cross_fixed { 40.0 } else { 14.0 }
             );
             assert_eq!(
-                axis.extent(area(&kernel, branch_id).unwrap().size()),
+                axis.extent(area(&tree, branch_id).unwrap().size()),
                 axis.extent(screen) - 18.0
             );
         }
@@ -412,9 +412,9 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                     Sizing::percent(0.25),
                     Sizing::grow(),
                 ] {
-                    let mut kernel = Kernel::default();
+                    let mut tree = Tree::default();
                     layout_frame(
-                        &mut kernel,
+                        &mut tree,
                         &mut TestContext,
                         FrameInfo::new(Size::new(100.0, 80.0)),
                         |ui: Ui<'_, TestContext>| {
@@ -438,9 +438,9 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                         },
                     );
                     if include_fit {
-                        assert_eq!(axis.other().extent(area(&kernel, fit).unwrap().size()), 12.0);
+                        assert_eq!(axis.other().extent(area(&tree, fit).unwrap().size()), 12.0);
                     }
-                    assert_eq!(axis.other().extent(area(&kernel, grow).unwrap().size()), 8.0);
+                    assert_eq!(axis.other().extent(area(&tree, grow).unwrap().size()), 8.0);
                 }
             }
         }
@@ -449,12 +449,12 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
 
 #[test]
 fn flex_distributes_growing_space() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let mut context = TestContext;
     let fixed = 1014;
     let grow = 1015;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut context,
         FrameInfo::new(Size::new(100.0, 20.0)),
         |ui: Ui<'_, TestContext>| {
@@ -467,16 +467,16 @@ fn flex_distributes_growing_space() {
                 .insert(BoxContent(Size::new(1.0, 10.0)));
         },
     );
-    assert_eq!(area(&kernel, fixed).unwrap().width, 20.0);
-    assert_eq!(area(&kernel, grow).unwrap().width, 76.0);
+    assert_eq!(area(&tree, fixed).unwrap().width, 20.0);
+    assert_eq!(area(&tree, grow).unwrap().width, 76.0);
 }
 
 #[test]
 fn flex_respects_growth_caps() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let ids = [1016, 1017, 1018];
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(15.0, 1.0)),
         |ui: Ui<'_, TestContext>| {
@@ -493,16 +493,16 @@ fn flex_respects_growth_caps() {
             }
         },
     );
-    assert_eq!(ids.map(|id| area(&kernel, id).unwrap().width), [2.0, 4.0, 9.0]);
+    assert_eq!(ids.map(|id| area(&tree, id).unwrap().width), [2.0, 4.0, 9.0]);
 }
 
 #[test]
 fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let animated = 1019;
     let sibling = 1020;
     let mut render = |extent, time| {
-        kernel.build(
+        tree.build(
             &mut TestContext,
             FrameInfo::new(Size::new(4.0, 2.0)),
             time,
@@ -518,11 +518,8 @@ fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
                     .insert(BoxContent(Size::ZERO));
             },
         );
-        kernel.layout(&mut TestContext);
-        (
-            area(&kernel, animated).unwrap().size(),
-            area(&kernel, sibling).unwrap().x,
-        )
+        tree.layout(&mut TestContext);
+        (area(&tree, animated).unwrap().size(), area(&tree, sibling).unwrap().x)
     };
 
     assert_eq!(render(1.0, Duration::ZERO), (Size::uniform(1.0), 1.0));
@@ -533,10 +530,10 @@ fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
 
 #[test]
 fn empty_layouts_keep_padding() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let ids = [1021, 1022, 1023];
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut Cells,
         FrameInfo::new(Size::new(20, 10)),
         |ui: Ui<'_, Cells>| {
@@ -549,15 +546,15 @@ fn empty_layouts_keep_padding() {
             root.child_in(Scope::ROOT, ids[2]).layout(grid::new(2)).pad(padding);
         },
     );
-    assert_eq!(ids.map(|id| area(&kernel, id).unwrap().size()), [Size::uniform(4); 3]);
+    assert_eq!(ids.map(|id| area(&tree, id).unwrap().size()), [Size::uniform(4); 3]);
 }
 
 #[test]
 fn wrap_uses_exact_cell_boundaries() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let last = 1024;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut Cells,
         FrameInfo::new(Size::new(4096, 2)),
         |ui: Ui<'_, Cells>| {
@@ -568,16 +565,16 @@ fn wrap_uses_exact_cell_boundaries() {
             wrap.child_in(Scope::ROOT, last).insert(BoxContent(Size::uniform(1)));
         },
     );
-    assert_eq!(area(&kernel, last), Some(Rect::new(0, 1, 1, 1)));
+    assert_eq!(area(&tree, last), Some(Rect::new(0, 1, 1, 1)));
 }
 
 #[test]
 fn wrap_grows_each_run_and_stretches_cross_grow() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let wrap_id = 1025;
     let ids = [1026, 1027, 1028];
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(11.0, 10.0)),
         |ui: Ui<'_, TestContext>| {
@@ -597,18 +594,18 @@ fn wrap_grows_each_run_and_stretches_cross_grow() {
                 .insert(ResponsiveContent);
         },
     );
-    assert_eq!(area(&kernel, wrap_id).unwrap().size(), Size::new(11.0, 4.0));
-    assert_eq!(area(&kernel, ids[0]), Some(Rect::new(0.0, 0.0, 5.0, 3.0)));
-    assert_eq!(area(&kernel, ids[1]), Some(Rect::new(5.0, 0.0, 5.5, 3.0)));
-    assert_eq!(area(&kernel, ids[2]), Some(Rect::new(0.0, 3.0, 11.0, 1.0)));
+    assert_eq!(area(&tree, wrap_id).unwrap().size(), Size::new(11.0, 4.0));
+    assert_eq!(area(&tree, ids[0]), Some(Rect::new(0.0, 0.0, 5.0, 3.0)));
+    assert_eq!(area(&tree, ids[1]), Some(Rect::new(5.0, 0.0, 5.5, 3.0)));
+    assert_eq!(area(&tree, ids[2]), Some(Rect::new(0.0, 3.0, 11.0, 1.0)));
 }
 
 #[test]
 fn wrap_keeps_target_runs_during_size_motions() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let ids: [usize; 10] = std::array::from_fn(|index| index);
     let mut render = |width, time| {
-        kernel.build(
+        tree.build(
             &mut Cells,
             FrameInfo::new(Size::new(width, 2)),
             time,
@@ -623,8 +620,8 @@ fn wrap_keeps_target_runs_during_size_motions() {
                 }
             },
         );
-        kernel.layout(&mut Cells);
-        area(&kernel, ids[9]).unwrap()
+        tree.layout(&mut Cells);
+        area(&tree, ids[9]).unwrap()
     };
 
     assert_eq!(render(40, Duration::ZERO).y, 1);
@@ -634,11 +631,11 @@ fn wrap_keeps_target_runs_during_size_motions() {
 
 #[test]
 fn wrap_shrinkwraps_animated_target_runs() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let wrap_id = 1029;
     let child_ids = [1030, 1031];
     let mut render = |extent, time| {
-        kernel.build(
+        tree.build(
             &mut TestContext,
             FrameInfo::new(Size::new(20.0, 2.0)),
             time,
@@ -654,9 +651,9 @@ fn wrap_shrinkwraps_animated_target_runs() {
                 }
             },
         );
-        kernel.layout(&mut TestContext);
-        let wrap = area(&kernel, wrap_id).unwrap();
-        let child = area(&kernel, child_ids[1]).unwrap();
+        tree.layout(&mut TestContext);
+        let wrap = area(&tree, wrap_id).unwrap();
+        let child = area(&tree, child_ids[1]).unwrap();
         [wrap.width, child.x, child.y]
     };
 
@@ -668,10 +665,10 @@ fn wrap_shrinkwraps_animated_target_runs() {
 
 #[test]
 fn percentage_children_share_rounded_space() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let ids = [0, 1, 2, 3];
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut Cells,
         FrameInfo::new(Size::new(3, 2)),
         |ui: Ui<'_, Cells>| {
@@ -697,17 +694,17 @@ fn percentage_children_share_rounded_space() {
         },
     );
     for index in [1, 3] {
-        assert_eq!(area(&kernel, ids[index]), Some(Rect::new(2, (index / 2) as i32, 1, 1)));
+        assert_eq!(area(&tree, ids[index]), Some(Rect::new(2, (index / 2) as i32, 1, 1)));
     }
 }
 
 #[test]
 fn parent_percentages_apply_once_before_padding() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let percent = 1032;
     let container = 1033;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(20.0, 10.0)),
         |ui: Ui<'_, TestContext>| {
@@ -721,17 +718,17 @@ fn parent_percentages_apply_once_before_padding() {
                 .insert(BoxContent(Size::new(4.0, 2.0)));
         },
     );
-    assert_eq!(area(&kernel, container), Some(Rect::new(0.0, 0.0, 10.0, 5.0)));
-    assert_eq!(area(&kernel, percent), Some(Rect::new(1.0, 1.0, 8.0, 3.0)));
+    assert_eq!(area(&tree, container), Some(Rect::new(0.0, 0.0, 10.0, 5.0)));
+    assert_eq!(area(&tree, percent), Some(Rect::new(1.0, 1.0, 8.0, 3.0)));
 }
 
 #[test]
 fn spanning_grid_sizes_spanning_items() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let wide = 1034;
     let layout = grid::new(3).gap(2.0);
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(100.0, 40.0)),
         |ui: Ui<'_, TestContext>| {
@@ -742,7 +739,7 @@ fn spanning_grid_sizes_spanning_items() {
             grid.child().insert(BoxContent(Size::uniform(10.0)));
         },
     );
-    assert_eq!(area(&kernel, wide).unwrap().size(), Size::new(66.0, 12.0));
+    assert_eq!(area(&tree, wide).unwrap().size(), Size::new(66.0, 12.0));
 }
 
 #[test]
@@ -750,9 +747,9 @@ fn grid_intrinsic_width_preserves_integer_spans() {
     let grid_id = 1035;
     let child = 1036;
     for (columns, start, span, width, total, x) in [(7, 2, 3, 1, 3, 1), (18, 9, 6, 25, 75, 38), (7, 0, 7, 57, 57, 0)] {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         layout_frame(
-            &mut kernel,
+            &mut tree,
             &mut Cells,
             FrameInfo::new(Size::new(100, 20)),
             |ui: Ui<'_, Cells>| {
@@ -768,17 +765,17 @@ fn grid_intrinsic_width_preserves_integer_spans() {
                     .insert(BoxContent(Size::new(width, 1)));
             },
         );
-        assert_eq!(area(&kernel, child), Some(Rect::new(x, 0, width, 1)));
-        assert_eq!(area(&kernel, grid_id).unwrap().size(), Size::new(total, 1));
+        assert_eq!(area(&tree, child), Some(Rect::new(x, 0, width, 1)));
+        assert_eq!(area(&tree, grid_id).unwrap().size(), Size::new(total, 1));
     }
 }
 
 #[test]
 fn spanning_grid_fills_available_cell() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let hole = 1037;
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut Cells,
         FrameInfo::new(Size::new(28, 4)),
         |ui: Ui<'_, Cells>| {
@@ -790,15 +787,15 @@ fn spanning_grid_fills_available_cell() {
             grid.child_in(Scope::ROOT, hole).insert(ResponsiveContent);
         },
     );
-    assert_eq!(area(&kernel, hole), Some(Rect::new(19, 2, 9, 2)));
+    assert_eq!(area(&tree, hole), Some(Rect::new(19, 2, 9, 2)));
 }
 
 #[test]
 fn grid_preserves_an_animated_child_extent_with_a_larger_sibling() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let id = 1038;
     let mut render = |extent, time| {
-        kernel.build(
+        tree.build(
             &mut Cells,
             FrameInfo::new(Size::new(20, 10)),
             time,
@@ -811,8 +808,8 @@ fn grid_preserves_an_animated_child_extent_with_a_larger_sibling() {
                 grid.child().insert(BoxContent(Size::new(1, extent)));
             },
         );
-        kernel.layout(&mut Cells);
-        area(&kernel, id).unwrap().height
+        tree.layout(&mut Cells);
+        area(&tree, id).unwrap().height
     };
 
     assert_eq!(render(1, Duration::ZERO), 1);
@@ -823,11 +820,11 @@ fn grid_preserves_an_animated_child_extent_with_a_larger_sibling() {
 
 #[test]
 fn vertical_wrap_relayouts_in_one_frame() {
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let vwrap = 1041;
     for _ in 0..2 {
         layout_frame(
-            &mut kernel,
+            &mut tree,
             &mut TestContext,
             FrameInfo::new(Size::new(200.0, 100.0)),
             |ui: Ui<'_, TestContext>| {
@@ -845,7 +842,7 @@ fn vertical_wrap_relayouts_in_one_frame() {
             },
         );
         // 70px height fits 2 items of 30px per column -> 2 columns of 15px = 30px wide
-        assert_eq!(area(&kernel, vwrap), Some(Rect::new(0.0, 30.0, 30.0, 70.0)));
+        assert_eq!(area(&tree, vwrap), Some(Rect::new(0.0, 30.0, 30.0, 70.0)));
     }
 }
 
@@ -864,12 +861,12 @@ fn deep_nesting_and_nested_grids_stay_linear() {
         grid.child().insert(BoxContent(Size::new(10.0, 20.0)));
     }
 
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     layout_frame(
-        &mut kernel,
+        &mut tree,
         &mut TestContext,
         FrameInfo::new(Size::new(200.0, 200.0)),
         |ui: Ui<'_, TestContext>| build_nested_grid(ui, 16),
     );
-    assert_eq!(kernel.area(blit::Id::ROOT), Some(Rect::new(0.0, 0.0, 200.0, 200.0)));
+    assert_eq!(tree.area(blit::Id::ROOT), Some(Rect::new(0.0, 0.0, 200.0, 200.0)));
 }

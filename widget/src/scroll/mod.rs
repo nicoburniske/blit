@@ -534,7 +534,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{Constraints, FrameInfo, Kernel, Size, Spring, input::Input};
+    use blit::{Constraints, FrameInfo, Size, Spring, Tree, input::Input};
 
     use super::*;
     use crate::test::TestContext;
@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn release_preserves_recent_velocity() {
         for gap in [0, 16, 33, 100, 500] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut inertia = Inertia {
                 velocity: 1000.0,
                 tracking: true,
@@ -550,7 +550,7 @@ mod tests {
                 sample_time: Some(Duration::from_millis(64)),
                 ..Inertia::default()
             };
-            kernel.build(
+            tree.build(
                 &mut TestContext,
                 FrameInfo::new(Size::uniform(200.0)),
                 Duration::from_millis(64 + gap),
@@ -580,10 +580,10 @@ mod tests {
         use blit::input::TouchPhase;
 
         for held in [false, true] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut state = ScrollState::<f32>::new();
             let mut step = |millis, phase: Option<TouchPhase>, y| {
-                kernel.build(
+                tree.build(
                     &mut TestContext,
                     FrameInfo::new(Size::uniform(200.0)),
                     Duration::from_millis(millis),
@@ -601,7 +601,7 @@ mod tests {
                             .scrollbar(|_| {}, |_, _| {})
                     },
                 );
-                kernel.layout(&mut TestContext);
+                tree.layout(&mut TestContext);
                 (state.offset, state.is_moving())
             };
             step(0, None, 0.0);
@@ -625,10 +625,10 @@ mod tests {
     #[test]
     fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
         for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 199.0)] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
-                crate::test::step(&mut kernel, Input::None, |ui: Ui<'_, TestContext>| {
+                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     let (area, track) = (Cell::new(None), Cell::new(None));
                     Scroll::new(&mut state)
                         .floating(floating)
@@ -660,13 +660,13 @@ mod tests {
 
     #[test]
     fn requests_and_focus_reveal_content() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = ScrollState::<f32>::new();
         let focused = Cell::new(None);
         let target = Cell::new(None);
         let mut step = |state: &mut ScrollState<f32>| {
             for _ in 0..3 {
-                crate::test::step(&mut kernel, Input::None, |ui: Ui<'_, TestContext>| {
+                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     Scroll::new(state)
                         .begin(ui)
                         .content(|ui| {
@@ -703,7 +703,7 @@ mod tests {
 
     #[test]
     fn animated_requests_retarget_bound_and_settle() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = ScrollState {
             content_extent: 1000.0,
             viewport_extent: 100.0,
@@ -711,14 +711,14 @@ mod tests {
         };
         let spring = Spring::new(0.500, 0.3).rest(0.01, 0.01);
         let mut step = |state: &mut ScrollState<f32>, animation: Animation, millis| {
-            kernel.build(
+            tree.build(
                 &mut TestContext,
                 FrameInfo::new(Size::uniform(100.0)),
                 Duration::from_millis(millis),
                 Input::None,
                 |mut ui: Ui<'_, TestContext>| animate(state, &mut ui, animation, true),
             );
-            kernel.layout(&mut TestContext);
+            tree.layout(&mut TestContext);
         };
         state.scroll_to(500.0);
         step(&mut state, spring.into(), 0);
@@ -740,6 +740,6 @@ mod tests {
         state.scroll_to(300.0);
         step(&mut state, Animation::default(), 2000);
         assert_eq!(state.offset, 300.0);
-        assert!(!kernel.has_pending_redraw());
+        assert!(!tree.has_pending_redraw());
     }
 }

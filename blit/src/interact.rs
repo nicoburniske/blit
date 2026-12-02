@@ -68,7 +68,7 @@ pub trait Interact<C: Context>: Copy + 'static {
     fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response;
 }
 
-/// identifies one press or touch within a frame instance
+/// identifies one press or touch within a [`Tree`]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ContactId(NonZeroU32);
 
@@ -630,13 +630,10 @@ impl<T: Scalar> InteractionState<T> {
     }
 }
 
-pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
-    let retained = &mut kernel.interaction.kinds;
+pub fn resolve<C: Context>(tree: &mut Tree<C>) {
+    let retained = &mut tree.interaction.kinds;
     for slot in &mut retained.slots {
-        slot.node = kernel
-            .slots
-            .node(slot.id)
-            .map_or(UNRESOLVED, |node| node.index() as u32);
+        slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
     }
     let Kinds {
         slots, kinds, state, ..
@@ -654,7 +651,7 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
         false
     });
     let removed = slots.len() != before;
-    let nodes = &kernel.nodes;
+    let nodes = &tree.nodes;
     let key = |slot: &Slot| {
         let end = nodes
             .get(slot.node as usize)
@@ -673,19 +670,19 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
     retained.requested = 0;
     for slot in &mut retained.slots {
         slot.order = UNRESOLVED;
-        if let Some(stored) = kernel.nodes.get_mut(slot.node as usize) {
+        if let Some(stored) = tree.nodes.get_mut(slot.node as usize) {
             stored.interactive = true;
         }
     }
     let retained = &*retained;
-    let nodes = &kernel.nodes;
+    let nodes = &tree.nodes;
     let node = |id| {
         let slot = &retained.slots[retained.find(id, None).ok()?];
         (slot.node != UNRESOLVED).then_some(slot.node as usize)
     };
     // a target that disappears retires its contacts rather than passing them on
     let rebind = |HitTarget { id, .. }| node(id).map(|index| HitTarget { id, node: index as u32 });
-    for tracked in &mut kernel.interaction.contacts {
+    for tracked in &mut tree.interaction.contacts {
         tracked.route = match tracked.route {
             Route::Pending {
                 target: Some(target),
@@ -698,18 +695,18 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
             route => route,
         };
     }
-    kernel.interaction.focus_seen = kernel.interaction.focused;
+    tree.interaction.focus_seen = tree.interaction.focused;
     // focus requested during the build applies once it resolves
-    match core::mem::replace(&mut kernel.focus, FocusRequest::Keep) {
+    match core::mem::replace(&mut tree.focus, FocusRequest::Keep) {
         FocusRequest::Keep => {}
-        FocusRequest::Clear => kernel.interaction.focused = None,
-        FocusRequest::Focus(id) => kernel.interaction.focused = Some(id),
+        FocusRequest::Clear => tree.interaction.focused = None,
+        FocusRequest::Focus(id) => tree.interaction.focused = Some(id),
     }
     // focus lasts while its widget requests an interaction
-    if kernel.interaction.focused.is_some_and(|id| node(id).is_none()) {
-        kernel.interaction.focused = None;
+    if tree.interaction.focused.is_some_and(|id| node(id).is_none()) {
+        tree.interaction.focused = None;
     }
-    if let Some(scroll) = &mut kernel.interaction.scroll {
+    if let Some(scroll) = &mut tree.interaction.scroll {
         scroll.target = scroll.target.and_then(rebind);
         if scroll.owner.is_some_and(|id| node(id).is_none()) {
             // cancel the owner while keeping the rest of its sequence from reaching another widget
@@ -718,10 +715,10 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
             scroll.target = None;
         }
     }
-    kernel.interaction.hits.clear();
-    if !kernel.interaction.kinds.slots.is_empty() {
-        let count = kernel.nodes.len();
-        let placements = &kernel.placements[..count];
+    tree.interaction.hits.clear();
+    if !tree.interaction.kinds.slots.is_empty() {
+        let count = tree.nodes.len();
+        let placements = &tree.placements[..count];
         let mut collect = {
             #[inline(always)]
             |index: usize, stored: &StoredNode, area: Rect<C::Scalar>| {
@@ -732,22 +729,22 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
                 let hit = stored
                     .aux
                     .index()
-                    .map_or(Sides::all(C::Scalar::ZERO), |index| kernel.aux[index].hit);
+                    .map_or(Sides::all(C::Scalar::ZERO), |index| tree.aux[index].hit);
                 let area = Rect::new(
                     area.x - hit.left,
                     area.y - hit.top,
                     area.width + hit.left + hit.right,
                     area.height + hit.top + hit.bottom,
                 );
-                let clip = if kernel.resolved_clips.is_empty() {
+                let clip = if tree.resolved_clips.is_empty() {
                     ResolvedClipId::NONE
                 } else {
-                    kernel.resolved_clips[index]
+                    tree.resolved_clips[index]
                 };
                 let clip_bounds = clip
                     .index()
-                    .map_or(kernel.screen, |clip| kernel.interaction.clips[clip].bounds);
-                kernel.interaction.hits.push(HitItem {
+                    .map_or(tree.screen, |clip| tree.interaction.clips[clip].bounds);
+                tree.interaction.hits.push(HitItem {
                     id,
                     area: area.intersection(clip_bounds).unwrap_or_default(),
                     clip,
@@ -755,12 +752,12 @@ pub fn resolve<C: Context>(kernel: &mut Kernel<C>) {
                 });
             }
         };
-        if kernel.paint_order.is_empty() {
+        if tree.paint_order.is_empty() {
             for (index, (stored, &area)) in nodes.iter().zip(placements).enumerate() {
                 collect(index, stored, area);
             }
         } else {
-            for id in &kernel.paint_order[..count] {
+            for id in &tree.paint_order[..count] {
                 collect(id.index(), &nodes[id.index()], placements[id.index()]);
             }
         }

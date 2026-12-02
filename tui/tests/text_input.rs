@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use blit::{
-    FrameInfo, Kernel, Point, Size,
+    FrameInfo, Point, Size, Tree,
     input::{
         Input,
         TouchPhase::{Down, Move, Up},
@@ -15,11 +15,11 @@ use blit_tui::{
 #[test]
 fn selection_ignores_other_contacts() {
     let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(20).rows(1)));
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let mut state = TextInputState::default();
     state.set_value("abcdefghij");
     let mut next = |input| {
-        kernel.build(
+        tree.build(
             &mut context,
             FrameInfo::new(Size::new(20, 1)),
             Duration::ZERO,
@@ -29,7 +29,7 @@ fn selection_ignores_other_contacts() {
                 ui.build(TextInput::new(&mut state));
             },
         );
-        kernel.layout(&mut context);
+        tree.layout(&mut context);
         (state.cursor, state.anchor)
     };
     next(Input::None);
@@ -58,11 +58,11 @@ fn line_moves_follow_visual_lines() {
     use blit::input::{Key, KeyInput};
 
     let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(6).rows(3)));
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let mut state = TextInputState::default();
     state.set_value("abc def ghi");
     let mut next = |state: &mut TextInputState, input| {
-        kernel.build(
+        tree.build(
             &mut context,
             FrameInfo::new(Size::new(6, 3)),
             Duration::ZERO,
@@ -72,7 +72,7 @@ fn line_moves_follow_visual_lines() {
                 ui.build(TextInput::new(state).multiline(true));
             },
         );
-        kernel.layout(&mut context);
+        tree.layout(&mut context);
         state.cursor
     };
     next(&mut state, Input::None);
@@ -99,11 +99,11 @@ fn single_line_scroll_clamps_to_text() {
     use blit::input::{Key, KeyInput};
 
     let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(5).rows(1)));
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let mut state = TextInputState::default();
     state.set_value("abcdefghij");
     let mut next = |state: &mut TextInputState, input| {
-        kernel.build(
+        tree.build(
             &mut context,
             FrameInfo::new(Size::new(5, 1)),
             Duration::ZERO,
@@ -113,7 +113,7 @@ fn single_line_scroll_clamps_to_text() {
                 ui.build(TextInput::new(state));
             },
         );
-        kernel.layout(&mut context);
+        tree.layout(&mut context);
         state.offset.x
     };
     next(&mut state, Input::None);

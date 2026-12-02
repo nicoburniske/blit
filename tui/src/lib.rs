@@ -48,7 +48,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, Kernel, PhysicalPoint, PhysicalSize, Point,
+    FrameInfo, PhysicalPoint, PhysicalSize, Point, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use terminal::{Size, Terminal};
@@ -73,7 +73,7 @@ where
     terminal: Terminal,
     config: RendererConfig,
     wake: WakeHandle,
-    kernel: Kernel<C>,
+    tree: Tree<C>,
     started: Instant,
     next_frame: Duration,
     frame_interval: Duration,
@@ -98,7 +98,7 @@ where
             wake: WakeHandle {
                 writer: Arc::new(wake_writer),
             },
-            kernel: Kernel::default(),
+            tree: Tree::default(),
             started: Instant::now(),
             next_frame: Duration::ZERO,
             frame_interval: Duration::from_nanos(4_166_667),
@@ -115,7 +115,7 @@ where
     pub fn pump(&mut self, context: &mut C, mut render: impl FnMut(blit::Ui<'_, C>)) -> io::Result<bool> {
         let mut inputs = [const { Input::None }; MAX_EVENTS_PER_FRAME];
         let mut input_count = 0;
-        let mut pending = self.kernel.has_pending_redraw();
+        let mut pending = self.tree.has_pending_redraw();
         let needs_frame = |poll: Poll| poll.input_count != 0 || poll.resized || poll.redraw || poll.woken;
 
         // buffer events until another frame is allowed
@@ -137,7 +137,7 @@ where
         // once allowed, wait for a reason to render
         while !pending {
             let now = self.started.elapsed();
-            let timer = self.kernel.next_timer_deadline();
+            let timer = self.tree.next_timer_deadline();
             if timer.is_some_and(|deadline| deadline <= now) {
                 break;
             }
@@ -160,14 +160,14 @@ where
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             context.as_mut().store.clear();
-            self.kernel.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
+            self.tree.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
                 if !ui.context_mut().as_mut().quit {
                     render(ui);
                 }
             });
             context.as_mut().pending_paste = None;
             context.as_mut().profiler.mark(stages.build, || self.started.elapsed());
-            self.kernel.layout(context);
+            self.tree.layout(context);
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
         }
         if context.as_mut().quit {
@@ -177,7 +177,7 @@ where
             return Ok(false);
         }
         context.as_mut().renderer.begin_frame();
-        self.kernel.paint(context);
+        self.tree.paint(context);
         context.as_mut().store.clear();
         context.as_mut().renderer.end_frame();
         context.as_mut().profiler.mark(stages.paint, || self.started.elapsed());

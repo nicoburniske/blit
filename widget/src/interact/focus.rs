@@ -28,7 +28,7 @@ mod tests {
     use std::cell::Cell;
 
     use blit::{
-        Kernel, Rect, Scope, Ui,
+        Rect, Scope, Tree, Ui,
         input::{
             Input,
             TouchPhase::{Down, Move, Up},
@@ -45,7 +45,7 @@ mod tests {
     fn focus_follows_presses_and_taps() {
         let left = 1000;
         let right = 1001;
-        let mut kernel = Kernel::<TestContext>::default();
+        let mut tree = Tree::<TestContext>::default();
         let change_focus = Cell::new(false);
         let clear_focus = Cell::new(false);
         let build = |mut ui: Ui<'_, TestContext>| {
@@ -65,7 +65,7 @@ mod tests {
                 .item(Rect::new(100.0, 0.0, 100.0, 200.0));
             (left_focused, right.interact(interact::focus()))
         };
-        let mut next = |input| step(&mut kernel, input, build);
+        let mut next = |input| step(&mut tree, input, build);
         next(Input::None);
         assert_eq!(next(pointer(None, Down, 10.0, 10.0)), (true, false));
         next(pointer(None, Up, 10.0, 10.0));

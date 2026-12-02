@@ -35,7 +35,7 @@ mod test {
     use std::time::Duration;
 
     use blit::{
-        FrameInfo, Kernel, Point, Size, Ui,
+        FrameInfo, Point, Size, Tree, Ui,
         input::{Input, Modifiers, MouseButton, TouchPhase},
     };
 
@@ -51,19 +51,15 @@ mod test {
     }
 
     /// builds and lays out one 200 by 200 frame
-    pub fn step<O>(
-        kernel: &mut Kernel<TestContext>,
-        input: Input<f32>,
-        build: impl FnOnce(Ui<'_, TestContext>) -> O,
-    ) -> O {
-        let output = kernel.build(
+    pub fn step<O>(tree: &mut Tree<TestContext>, input: Input<f32>, build: impl FnOnce(Ui<'_, TestContext>) -> O) -> O {
+        let output = tree.build(
             &mut TestContext,
             FrameInfo::new(Size::uniform(200.0)),
             Duration::ZERO,
             input,
             build,
         );
-        kernel.layout(&mut TestContext);
+        tree.layout(&mut TestContext);
         output
     }
 

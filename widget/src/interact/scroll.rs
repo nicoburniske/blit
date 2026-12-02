@@ -74,7 +74,7 @@ mod tests {
     use std::cell::Cell;
 
     use blit::{
-        Kernel, Rect, Scope, Ui,
+        Rect, Scope, Tree, Ui,
         input::{Input, Modifiers, ScrollPhase},
     };
 
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn uncaptured_scroll_follows_reordered_nodes() {
-        let mut kernel = Kernel::<TestContext>::default();
+        let mut tree = Tree::<TestContext>::default();
         let order = Cell::new([0, 1]);
         let build = |mut ui: Ui<'_, TestContext>| {
             let responses = [0, 1].map(|key| {
@@ -101,7 +101,7 @@ mod tests {
             }
             responses
         };
-        let mut next = |input| step(&mut kernel, input, build);
+        let mut next = |input| step(&mut tree, input, build);
         let scroll = |phase, delta_y| Input::Scroll {
             position: Point::new(10.0, 10.0),
             delta: Point::new(0.0, delta_y),
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn new_sequence_ends_the_held_one() {
-        let mut kernel = Kernel::<TestContext>::default();
+        let mut tree = Tree::<TestContext>::default();
         let build = |mut ui: Ui<'_, TestContext>| {
             let responses = [0, 1].map(|key| {
                 let id = ui.resolve(Scope::ROOT, key);
@@ -137,7 +137,7 @@ mod tests {
             }
             responses
         };
-        let mut next = |input| step(&mut kernel, input, build);
+        let mut next = |input| step(&mut tree, input, build);
         let scroll = |x, phase| Input::Scroll {
             position: Point::new(x, 10.0),
             delta: Point::new(0.0, 5.0),
@@ -161,7 +161,7 @@ mod tests {
             Some(ScrollPhase::Ended),
             Some(ScrollPhase::Started),
         ] {
-            let mut kernel = Kernel::<TestContext>::default();
+            let mut tree = Tree::<TestContext>::default();
             let mounted = Cell::new(true);
             let build = |mut ui: Ui<'_, TestContext>| {
                 let owner_id = ui.resolve(Scope::ROOT, owner);
@@ -172,7 +172,7 @@ mod tests {
                 }
                 response
             };
-            let mut next = |input| step(&mut kernel, input, build);
+            let mut next = |input| step(&mut tree, input, build);
             let scroll = |phase| Input::Scroll {
                 position: Point::new(10.0, 10.0),
                 delta: Point::new(0.0, 5.0),
@@ -205,9 +205,9 @@ mod tests {
     fn scroll() {
         // zero delta endings stay with the owner even outside its bounds
         for horizontal in [true, false] {
-            let mut kernel = Kernel::<TestContext>::default();
+            let mut tree = Tree::<TestContext>::default();
             let mut scroll = |input| {
-                step(&mut kernel, input, |mut ui: Ui<'_, TestContext>| {
+                step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
                     ui.interact(interact::scroll())
                 })
             };
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn wheel_axis_leaves_other_directions_to_ancestors() {
-        let mut kernel = Kernel::<TestContext>::default();
+        let mut tree = Tree::<TestContext>::default();
         let build = |mut ui: Ui<'_, TestContext>| {
             let list = ui.interact(interact::scroll().axis(Axis::Vertical));
             let carousel = ui
@@ -293,7 +293,7 @@ mod tests {
                 .build(|mut ui: Ui<'_, TestContext>| ui.interact(interact::scroll().axis(Axis::Horizontal)));
             (list, carousel)
         };
-        step(&mut kernel, Input::None, build);
+        step(&mut tree, Input::None, build);
         let mut wheel = |phase, continuous, delta_x, delta_y| {
             let input = Input::Scroll {
                 position: Point::new(10.0, 10.0),
@@ -302,7 +302,7 @@ mod tests {
                 phase,
                 modifiers: Modifiers::NONE,
             };
-            let (list, carousel) = step(&mut kernel, input, build);
+            let (list, carousel) = step(&mut tree, input, build);
             (list.delta != Point::ZERO, carousel.delta != Point::ZERO)
         };
         assert_eq!(wheel(ScrollPhase::Moved, false, 5.0, 1.0), (false, true));

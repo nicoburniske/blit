@@ -78,8 +78,8 @@ scratch cannot escape frame construction
 use blit::*;
 use std::time::Duration;
 
-fn escape(kernel: &mut Kernel<()>) {
-    let scratch = kernel.build(
+fn escape(tree: &mut Tree<()>) {
+    let scratch = tree.build(
         &mut (),
         FrameInfo::new(Size::uniform(1.0)),
         Duration::ZERO,

@@ -78,7 +78,7 @@ impl<C: Context> blit::Interact<C> for Interact {
 #[cfg(test)]
 mod tests {
     use blit::{
-        Kernel, Point, Ui,
+        Point, Tree, Ui,
         input::{
             Input,
             TouchPhase::{Cancel, Down, Move, Up},
@@ -93,10 +93,10 @@ mod tests {
     #[test]
     fn presses() {
         for id in [None, Some(1)] {
-            let mut kernel = Kernel::<TestContext>::default();
+            let mut tree = Tree::<TestContext>::default();
             let mut last_contact = None;
             let mut press = |input| {
-                step(&mut kernel, input, |mut ui: Ui<'_, TestContext>| {
+                step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
                     let press = ui.interact(interact::press());
                     last_contact = press.contact.or(last_contact);
                     (
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn capture_cancels_click() {
         for ending in [Up, Cancel] {
-            let mut kernel = Kernel::<TestContext>::default();
+            let mut tree = Tree::<TestContext>::default();
             let build = |mut ui: Ui<'_, TestContext>| {
                 // takes a press once it moves, like a scroll view panning
                 let pan = ui.interact(interact::drag());
@@ -167,7 +167,7 @@ mod tests {
                     .build(|mut ui: Ui<'_, TestContext>| ui.interact(interact::press()));
                 (pan, press)
             };
-            let mut next = |input| step(&mut kernel, input, build);
+            let mut next = |input| step(&mut tree, input, build);
             next(Input::None);
             // the button claims the press, hiding it from the ancestor
             let (pan, press) = next(pointer(Some(1), Down, 10.0, 10.0));

@@ -221,7 +221,7 @@ mod tests {
     use std::time::Duration;
 
     use blit::{
-        Axis, Constraints, FrameInfo, Kernel, Point as InputPoint, Rect, Scope, Size,
+        Axis, Constraints, FrameInfo, Point as InputPoint, Rect, Scope, Size, Tree,
         input::{Modifiers, MouseButton, ScrollPhase},
     };
 
@@ -233,10 +233,10 @@ mod tests {
 
     #[test]
     fn popover_blocks_background_scroll() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = PopoverState::new().open(true);
         let mut next = |input| {
-            step(&mut kernel, input, |mut ui: Ui<'_, TestContext>| {
+            step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
                 let background = ui.interact(interact::scroll()).delta;
                 let mut content = InputPoint::ZERO;
                 Popover::new(&mut state)
@@ -293,19 +293,19 @@ mod tests {
     fn popover_uses_root_constraints_and_close_behavior() {
         let named_trigger = 1000;
         let named_content = 1001;
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut context = TestContext;
         let info = FrameInfo::new(Size::uniform(10.0));
         let mut state = PopoverState::new();
 
-        kernel.build(
+        tree.build(
             &mut context,
             info,
             Duration::ZERO,
             Input::None,
             |ui: Ui<'_, TestContext>| render(ui, Popover::new(&mut state)),
         );
-        kernel.layout(&mut context);
+        tree.layout(&mut context);
         let mut expected = [true, true, false].into_iter();
         for input in [
             Input::MouseMove {
@@ -321,7 +321,7 @@ mod tests {
                 modifiers: Modifiers::NONE,
             },
         ] {
-            kernel.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+            tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
                 render(
                     ui,
                     Popover::new(&mut state)
@@ -331,7 +331,7 @@ mod tests {
                 );
                 assert_eq!(state.open, expected.next().unwrap());
             });
-            kernel.layout(&mut context);
+            tree.layout(&mut context);
         }
 
         let mut expected = [true, true, false].into_iter();
@@ -355,19 +355,19 @@ mod tests {
             },
         ] {
             let released = matches!(input, Input::MouseUp { .. });
-            kernel.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+            tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
                 part = render(ui, Popover::new(&mut state).width(5.0).height(4.0));
                 assert_eq!(state.open, expected.next().unwrap());
             });
-            kernel.layout(&mut context);
+            tree.layout(&mut context);
             if released {
-                content_area = part.and_then(|id| kernel.area(id));
+                content_area = part.and_then(|id| tree.area(id));
                 assert_eq!(
-                    kernel.find(Scope::ROOT, named_content).and_then(|id| kernel.area(id)),
+                    tree.find(Scope::ROOT, named_content).and_then(|id| tree.area(id)),
                     Some(Rect::new(0.0, 1.0, 4.0, 3.0))
                 );
                 assert_eq!(
-                    kernel.find(Scope::ROOT, named_trigger).and_then(|id| kernel.area(id)),
+                    tree.find(Scope::ROOT, named_trigger).and_then(|id| tree.area(id)),
                     Some(Rect::new(0.0, 0.0, 2.0, 1.0)),
                 );
             }

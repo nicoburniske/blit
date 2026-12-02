@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "blit",
     "desktop",
     "examples",
     "executor",
@@ -9,7 +10,6 @@ members = [
     "gui/cpu",
     "gui/gpu",
     "gui/text-parley",
-    "kernel",
     "profile",
     "tui",
     "util",
@@ -25,7 +25,7 @@ too_many_arguments = "allow"
 chunks_exact_to_as_chunks = "allow"
 
 [workspace.dependencies]
-blit = { path = "kernel" }
+blit = { path = "blit" }
 blit-executor = { path = "executor" }
 blit-gui = { path = "gui" }
 blit-gui-widget = { path = "gui/widget" }

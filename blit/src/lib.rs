@@ -1,19 +1,18 @@
-//! a small immediate-mode kernel for building user interfaces
+//! a small immediate-mode library for building user interfaces
 //!
 //! # frame
 //!
-//! each frame rebuilds the interface as a tree of nodes in three stages
+//! every frame builds the [`Tree`] from scratch, then lays it out and paints it
 //!
-//! 1. [`Kernel::build`] records nodes and registers callbacks for the later stages
-//!    - [`Ui::measure`] sizes a node's content
-//!    - [`Ui::layout`] arranges a node's children
-//!    - [`Ui::paint`] draws a node's content
-//! 2. [`Kernel::layout`] runs the measure and layout callbacks to size and position every node
-//! 3. [`Kernel::paint`] runs the paint callbacks with resolved geometry
+//! 1. [`Tree::build`] runs your widgets. they add and describe nodes, but nothing is sized or
+//!    drawn yet. a node gets a [`Layout`] for its children from [`Ui::layout`], and defers its
+//!    own content to closures from [`Ui::measure`] and [`Ui::paint`]
+//! 2. [`Tree::layout`] sizes and positions every node, running each layout and measure closure
+//! 3. [`Tree::paint`] runs each paint closure with its node's solved area
 //!
 //! # identity
 //!
-//! every node receives a kernel assigned [`Id`] matched across frames without hashing
+//! every node receives a stable [`Id`] matched across frames without hashing
 //!
 //! - [`Ui::child`] matches by parent and call site
 //! - [`Ui::child_in`] matches by an integer [`Key`] in a [`Scope`] (from [`Ui::scope`] or [`Scope::ROOT`])
@@ -24,15 +23,14 @@
 //! and key each frame rather than storing [`Id`]s across frames
 //!
 //! ```
-//! # use blit::Ui;
-//! fn widget(mut ui: Ui<'_, ()>) {
-//!     let parts = ui.scope();
-//!     let panel = ui.resolve(parts, 0);
-//!     let previous = ui.node(panel).area();
-//!
-//!     let mut root = ui.layout(());
-//!     root.child_in(parts, 0).insert(());
-//!     # let _ = previous;
+//! # use blit::{Context, Ui};
+//! fn list<C: Context>(mut ui: Ui<'_, C>, rows: &[u32]) {
+//!     let scope = ui.scope();
+//!     let mut column = ui.layout(());
+//!     for &row in rows {
+//!         // keyed by row, so each keeps its state when the list reorders
+//!         column.child_in(scope, row).insert(());
+//!     }
 //! }
 //! ```
 //!
@@ -73,9 +71,9 @@ pub use self::{
         Constraints, Corners, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, PhysicalRect, PhysicalSize, Point,
         Rect, Scalar, Scale2, Sides, Size,
     },
-    graph::NodeId,
     interact::{Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent},
     layout::{Axis, Children, Layout, LayoutCx, Place, PlaceCx},
+    node::NodeId,
     paint::PaintCx,
     scratch::{Scratch, ScratchBuffer, ScratchStr, StrSource},
     timer::Timer,
@@ -86,11 +84,11 @@ mod animation;
 mod arena;
 mod frame_store;
 mod geometry;
-mod graph;
 mod interact;
 mod layout;
 mod macros;
 mod math;
+mod node;
 mod paint;
 mod scratch;
 mod timer;
@@ -114,13 +112,13 @@ use core::{
 use self::{
     animation::{AnimationState, MotionState, Playback},
     arena::{BumpArena, BumpId},
-    graph::*,
     input::{Input, KeyInput, MouseButton, ScrollPhase, TouchPhase},
     interact::InteractionState,
     internal::{
         animator::Animator,
         bump::{Bump, Offset},
     },
+    node::*,
     timer::TimerState,
 };
 
@@ -167,7 +165,7 @@ pub trait Widget<C: Context, S = state::Build> {
     fn build(self, ui: Ui<'_, C, S>) -> Self::Response;
 }
 
-/// stable identity for widgets, animations and timers, handed out by the kernel
+/// stable identity for widgets, animations and timers, handed out by [`Tree`]
 ///
 /// each build matches a node to the previous build by its parent and call site, or by its key
 /// in a scope, and the node keeps the id it matched. an id stops resolving once its node is gone.
@@ -178,7 +176,7 @@ pub struct Id {
 }
 
 impl Id {
-    /// the frame root
+    /// the tree root
     pub const ROOT: Self = Self {
         slot: 0,
         generation: NonZeroU32::MIN,
@@ -230,7 +228,7 @@ impl<C: Context> Widget<C, state::Insert> for () {
     fn build(self, _: Ui<'_, C, state::Insert>) {}
 }
 
-pub struct Kernel<C: Context> {
+pub struct Tree<C: Context> {
     //
     // current build
     //
@@ -293,7 +291,7 @@ pub struct Kernel<C: Context> {
     settle: bool,
 }
 
-impl<C: Context> Default for Kernel<C> {
+impl<C: Context> Default for Tree<C> {
     fn default() -> Self {
         Self {
             nodes: Vec::new(),
@@ -337,8 +335,8 @@ impl<C: Context> Default for Kernel<C> {
     }
 }
 
-impl<C: Context> Kernel<C> {
-    /// rebuilds the frame graph for one input
+impl<C: Context> Tree<C> {
+    /// rebuilds the tree for one input
     ///
     /// call [`Self::layout`] after every build, as the next build reads that layout
     pub fn build<W: Widget<C>>(
@@ -419,7 +417,7 @@ impl<C: Context> Kernel<C> {
         output
     }
 
-    /// resolves layout, positioning, clipping and interaction for the built graph
+    /// resolves layout, positioning, clipping and interaction for the built tree
     pub fn layout(&mut self, context: &mut C) {
         let mut bump = core::mem::take(&mut self.bump);
         bump.storage.prepare();
@@ -467,7 +465,7 @@ impl<C: Context> Kernel<C> {
         self.bump = bump;
     }
 
-    /// paints the resolved graph and releases its retained values
+    /// paints the resolved tree and releases its retained values
     pub fn paint(&mut self, context: &mut C) {
         let mut bump = core::mem::take(&mut self.bump);
         paint::paint(self, &bump, context);
@@ -512,7 +510,7 @@ impl<C: Context> Kernel<C> {
 // internals
 //
 
-impl<C: Context> Kernel<C> {
+impl<C: Context> Tree<C> {
     /// pushes a node and assigns `id` to it
     #[inline(always)]
     fn push_node(&mut self, parent: Option<NodeId>, id: Id, mark: Mark) -> NodeId {

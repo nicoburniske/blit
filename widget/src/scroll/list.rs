@@ -820,7 +820,7 @@ mod tests {
     use std::time::Duration;
 
     use blit::{
-        FrameInfo, Kernel, Scope,
+        FrameInfo, Scope, Tree,
         input::{Input, TouchPhase},
     };
 
@@ -830,21 +830,17 @@ mod tests {
     #[test]
     fn shrinking_anchor_keeps_the_window_bounded() {
         for count in [Some(1_000_000), None] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut state = ScrollListState::default();
             let tall = |index| (index as u64, 10_000.0);
-            settle_frame(&mut kernel, &mut state, count, tall);
+            settle_frame(&mut tree, &mut state, count, tall);
             state.scroll_by(5_000.0);
-            settle_frame(&mut kernel, &mut state, count, tall);
-            settle_frame(&mut kernel, &mut state, count, |index| (index as u64, 1.0));
+            settle_frame(&mut tree, &mut state, count, tall);
+            settle_frame(&mut tree, &mut state, count, |index| (index as u64, 1.0));
             assert!(state.sample.len() <= 101);
             assert_eq!(state.position().0, 1);
             assert_eq!(
-                kernel
-                    .find(Scope::ROOT, 1usize)
-                    .and_then(|id| kernel.area(id))
-                    .unwrap()
-                    .y,
+                tree.find(Scope::ROOT, 1usize).and_then(|id| tree.area(id)).unwrap().y,
                 0.0
             );
         }
@@ -853,21 +849,19 @@ mod tests {
     #[test]
     fn queued_movement_and_position_preserve_the_row_offset() {
         for count in [Some(1_000_000), None] {
-            let mut kernel = Kernel::default();
+            let mut tree = Tree::default();
             let mut state = ScrollListState::default();
             state.scroll_by(5_000_000.0);
-            settle_frame(&mut kernel, &mut state, count, |index| (index as u64, 10.0));
+            settle_frame(&mut tree, &mut state, count, |index| (index as u64, 10.0));
             assert_eq!(state.position().0, 500_000);
             state.scroll_by(1.0);
             state.scroll_by(5.0);
-            render_frame(&mut kernel, &mut state, count, Input::None, |index| {
-                (index as u64, 10.0)
-            });
+            render_frame(&mut tree, &mut state, count, Input::None, |index| (index as u64, 10.0));
             let (index, offset) = state.position();
             assert_eq!(offset, 5.0);
             state.scroll_to(index + 1, offset);
             let (area, _) = render_frame(
-                &mut kernel,
+                &mut tree,
                 &mut state,
                 count.map(|count| count + 1),
                 Input::None,
@@ -896,21 +890,18 @@ mod tests {
                 (Some(2), &[10.0, 10.0]),
                 (None, &[10.0]),
             ] {
-                let mut kernel = Kernel::default();
+                let mut tree = Tree::default();
                 let mut state = ScrollListState::default();
                 let row = |index: usize| (index as u64, extents[index % extents.len()]);
-                settle_frame(&mut kernel, &mut state, count, row);
+                settle_frame(&mut tree, &mut state, count, row);
                 for phase in [TouchPhase::Down, TouchPhase::Up] {
-                    render_frame(&mut kernel, &mut state, count, pointer(id, phase, 79.5, 49.999), row);
+                    render_frame(&mut tree, &mut state, count, pointer(id, phase, 79.5, 49.999), row);
                 }
-                if kernel.has_pending_redraw() {
-                    settle_frame(&mut kernel, &mut state, count, row);
+                if tree.has_pending_redraw() {
+                    settle_frame(&mut tree, &mut state, count, row);
                 }
                 if let Some(count) = count {
-                    let area = kernel
-                        .find(Scope::ROOT, count - 1)
-                        .and_then(|id| kernel.area(id))
-                        .unwrap();
+                    let area = tree.find(Scope::ROOT, count - 1).and_then(|id| tree.area(id)).unwrap();
                     assert_eq!(area.y + area.height, extents.iter().sum::<f32>().min(50.0));
                 } else {
                     assert_eq!(state.position().0, 5);
@@ -922,22 +913,22 @@ mod tests {
 
     #[test]
     fn variable_rows_keep_the_thumb_moving_with_the_scroll() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = ScrollListState::default();
         let row = |index| (index as u64, [1.0, 1024.0, 16.0, 512.0][index % 4]);
-        let mut previous = settle_frame(&mut kernel, &mut state, None, row).1.unwrap();
+        let mut previous = settle_frame(&mut tree, &mut state, None, row).1.unwrap();
         for delta in [16.0, -16.0] {
             for _ in 0..400 {
                 state.scroll_by(delta);
-                let thumb = render_frame(&mut kernel, &mut state, None, Input::None, row).1.unwrap();
+                let thumb = render_frame(&mut tree, &mut state, None, Input::None, row).1.unwrap();
                 assert!((thumb.y - previous.y) * delta >= -0.0001);
                 if delta > 0.0 {
                     assert!(thumb.height <= previous.height);
                 }
                 assert!(thumb.y >= 0.0 && thumb.y + thumb.height <= 50.00001);
-                let idle = render_frame(&mut kernel, &mut state, None, Input::None, row).1.unwrap();
+                let idle = render_frame(&mut tree, &mut state, None, Input::None, row).1.unwrap();
                 assert_eq!(idle, thumb);
-                assert!(!kernel.has_pending_redraw());
+                assert!(!tree.has_pending_redraw());
                 previous = thumb;
             }
         }
@@ -948,32 +939,32 @@ mod tests {
     fn scrolling_up_preserves_the_existing_row_position() {
         for count in [Some(1_000), None] {
             for (before, after) in [(1024.0, 16.0), (16.0, 1024.0)] {
-                let mut kernel = Kernel::default();
+                let mut tree = Tree::default();
                 let mut state = ScrollListState::default();
                 let row = |index| (index as u64, if index < 20 { before } else { after });
                 state.scroll_to(20, 0.0);
-                settle_frame(&mut kernel, &mut state, count, row);
+                settle_frame(&mut tree, &mut state, count, row);
                 let key = 20usize as u64;
-                let id = kernel.find(Scope::ROOT, key).unwrap();
-                let y = kernel.area(id).unwrap().y;
+                let id = tree.find(Scope::ROOT, key).unwrap();
+                let y = tree.area(id).unwrap().y;
                 state.scroll_by(-20.0);
-                render_frame(&mut kernel, &mut state, count, Input::None, row);
-                assert_eq!(kernel.area(id).unwrap().y, y + 20.0);
-                settle_frame(&mut kernel, &mut state, count, row);
-                assert_eq!(kernel.area(id).unwrap().y, y + 20.0);
+                render_frame(&mut tree, &mut state, count, Input::None, row);
+                assert_eq!(tree.area(id).unwrap().y, y + 20.0);
+                settle_frame(&mut tree, &mut state, count, row);
+                assert_eq!(tree.area(id).unwrap().y, y + 20.0);
                 state.scroll_by(40.0);
-                render_frame(&mut kernel, &mut state, count, Input::None, row);
-                assert_eq!(kernel.area(id).unwrap().y, y - 20.0);
+                render_frame(&mut tree, &mut state, count, Input::None, row);
+                assert_eq!(tree.area(id).unwrap().y, y - 20.0);
             }
         }
     }
 
     #[test]
     fn horizontal_rows_flow_along_x() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = ScrollListState::default();
         for _ in 0..2 {
-            kernel.build(
+            tree.build(
                 &mut TestContext,
                 FrameInfo::new(Size::new(50.0, 20.0)),
                 Duration::ZERO,
@@ -988,21 +979,21 @@ mod tests {
                     }
                 },
             );
-            kernel.layout(&mut TestContext);
+            tree.layout(&mut TestContext);
         }
         assert_eq!(
-            kernel.find(Scope::ROOT, 2usize).and_then(|id| kernel.area(id)),
+            tree.find(Scope::ROOT, 2usize).and_then(|id| tree.area(id)),
             Some(Rect::new(20.0, 0.0, 10.0, 20.0))
         );
     }
 
     #[test]
     fn animated_requests_settle_nearby_and_far() {
-        let mut kernel = Kernel::default();
+        let mut tree = Tree::default();
         let mut state = ScrollListState::default();
         let animation = blit::Tween::new(0.250, blit::Easing::LINEAR);
         let mut step = |state: &mut ScrollListState<f32>, millis| {
-            kernel.build(
+            tree.build(
                 &mut TestContext,
                 FrameInfo::new(Size::new(80.0, 50.0)),
                 Duration::from_millis(millis),
@@ -1014,7 +1005,7 @@ mod tests {
                     }
                 },
             );
-            kernel.layout(&mut TestContext);
+            tree.layout(&mut TestContext);
         };
         step(&mut state, 0);
         step(&mut state, 0);
@@ -1056,14 +1047,14 @@ mod tests {
     }
 
     fn settle_frame(
-        kernel: &mut Kernel<TestContext>,
+        tree: &mut Tree<TestContext>,
         state: &mut ScrollListState<f32>,
         count: Option<usize>,
         row: impl Fn(usize) -> (u64, f32),
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         for _ in 0..8 {
-            let result = render_frame(kernel, state, count, Input::None, &row);
-            if !kernel.has_pending_redraw() {
+            let result = render_frame(tree, state, count, Input::None, &row);
+            if !tree.has_pending_redraw() {
                 return result;
             }
         }
@@ -1071,14 +1062,14 @@ mod tests {
     }
 
     fn render_frame(
-        kernel: &mut Kernel<TestContext>,
+        tree: &mut Tree<TestContext>,
         state: &mut ScrollListState<f32>,
         count: Option<usize>,
         input: Input<f32>,
         row: impl Fn(usize) -> (u64, f32),
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         let mut thumb = None;
-        kernel.build(
+        tree.build(
             &mut TestContext,
             FrameInfo::new(Size::new(80.0, 50.0)),
             Duration::ZERO,
@@ -1097,7 +1088,7 @@ mod tests {
                     .keys(|index| row(index).0);
                 while let Some((index, ui)) = list.next() {
                     let (id, extent) = row(index);
-                    // a marker in the root scope covers the row so the frame can find it
+                    // a marker in the root scope covers the row so the tree can find it
                     ui.constrain(Constraints::tight(Size::new(79.0, extent)))
                         .layout(())
                         .child_in(Scope::ROOT, id)
@@ -1106,12 +1097,11 @@ mod tests {
                 list.scrollbar(track, |ui, _| thumb = Some(ui.id()));
             },
         );
-        kernel.layout(&mut TestContext);
+        tree.layout(&mut TestContext);
         (
-            kernel
-                .find(Scope::ROOT, row(state.position().0).0)
-                .and_then(|id| kernel.area(id)),
-            thumb.and_then(|id| kernel.area(id)),
+            tree.find(Scope::ROOT, row(state.position().0).0)
+                .and_then(|id| tree.area(id)),
+            thumb.and_then(|id| tree.area(id)),
         )
     }
 }

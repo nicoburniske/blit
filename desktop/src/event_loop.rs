@@ -4,7 +4,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, Kernel, LogicalPoint, Size,
+    FrameInfo, LogicalPoint, Size, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use blit_executor::LocalExecutor;
@@ -129,7 +129,7 @@ struct Active<A: Application> {
     executor: LocalExecutor<A>,
     context: DesktopContext<A::Graphics>,
     stages: Stages,
-    kernel: Kernel<DesktopContext<A::Graphics>>,
+    tree: Tree<DesktopContext<A::Graphics>>,
     proxy: WinitEventLoopProxy<Event<A::Input>>,
     window: Arc<Window>,
     ui_scale: f32,
@@ -154,7 +154,7 @@ impl<A: Application> Active<A> {
         self.context.graphics.resize(size)?;
         self.render_deferred = self.occluded || size.width == 0 || size.height == 0;
         if !self.render_deferred {
-            self.kernel.request_frame();
+            self.tree.request_frame();
             self.window.request_redraw();
         }
         Ok(())
@@ -228,11 +228,11 @@ impl<A: Application> Runner<A> {
         }
         let time = self.started_at.elapsed();
         let timer_due = active
-            .kernel
+            .tree
             .next_timer_deadline()
             .is_some_and(|deadline| time >= deadline);
         if self.inputs.is_empty()
-            && !active.kernel.has_pending_redraw()
+            && !active.tree.has_pending_redraw()
             && !timer_due
             && active.context.pending_paste.is_none()
         {
@@ -246,7 +246,7 @@ impl<A: Application> Runner<A> {
         active.context.graphics.reset_frame();
         for input in self.inputs.drain(..).chain(no_input) {
             active
-                .kernel
+                .tree
                 .build(&mut active.context, info, time, input, |ui: Ui<'_, A::Graphics>| {
                     active.app.build(ui)
                 });
@@ -257,7 +257,7 @@ impl<A: Application> Runner<A> {
                 event_loop.exit();
                 return;
             }
-            active.kernel.layout(&mut active.context);
+            active.tree.layout(&mut active.context);
             active
                 .context
                 .profiler
@@ -268,7 +268,7 @@ impl<A: Application> Runner<A> {
         {
             clipboard.request_paste(active.proxy.clone());
         }
-        active.kernel.paint(&mut active.context);
+        active.tree.paint(&mut active.context);
         active.context.profiler.mark(stages.paint, || self.started_at.elapsed());
         let presented = match active
             .context
@@ -288,7 +288,7 @@ impl<A: Application> Runner<A> {
         }
         active.render_deferred = !presented;
         if !presented {
-            active.kernel.request_frame();
+            active.tree.request_frame();
         }
     }
 }
@@ -330,7 +330,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             return self.fail(event_loop, error);
         }
         context.graphics.set_scale(window.scale_factor() as f32);
-        let kernel = Kernel::default();
+        let tree = Tree::default();
         let proxy = input.inner.clone();
         let wake = proxy.clone();
         let executor = LocalExecutor::new(move || {
@@ -345,7 +345,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             executor,
             context,
             stages,
-            kernel,
+            tree,
             proxy,
             window,
             ui_scale: 1.0,
@@ -384,7 +384,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
         };
         if request_frame {
-            active.kernel.request_frame();
+            active.tree.request_frame();
             active.window.request_redraw();
         }
     }
@@ -606,16 +606,16 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             return;
         }
         let now = self.started_at.elapsed();
-        if active.kernel.has_pending_redraw()
+        if active.tree.has_pending_redraw()
             || active
-                .kernel
+                .tree
                 .next_timer_deadline()
                 .is_some_and(|deadline| deadline <= now)
             || !self.inputs.is_empty()
         {
             active.window.request_redraw();
             event_loop.set_control_flow(ControlFlow::Wait);
-        } else if let Some(deadline) = active.kernel.next_timer_deadline() {
+        } else if let Some(deadline) = active.tree.next_timer_deadline() {
             event_loop.set_control_flow(ControlFlow::WaitUntil(self.started_at + deadline));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);

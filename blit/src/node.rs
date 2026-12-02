@@ -1,4 +1,4 @@
-//! stored nodes of the frame graph and the side tables they index
+//! stored nodes of the tree and the side tables they index
 
 use crate::*;
 

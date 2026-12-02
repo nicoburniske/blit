@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{FrameInfo, Kernel, LogicalSize, Scope, Ui, input::Input};
+use blit::{FrameInfo, LogicalSize, Scope, Tree, Ui, input::Input};
 use blit_cpu::{Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888};
 use blit_gui::{
     color::Color,
@@ -29,13 +29,13 @@ fn main() {
 #[divan::bench]
 fn text_page_full(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let lines: Vec<String> = (0..64)
         .map(|i| format!("row {i:03}  status=ok  latency=0.{:02}ms  {PARAGRAPH}", (i * 17) % 99))
         .collect();
-    run_text_page(&mut kernel, &mut renderer, &lines, 0, 0);
+    run_text_page(&mut tree, &mut renderer, &lines, 0, 0);
     bencher.bench_local(|| {
-        run_text_page(&mut kernel, &mut renderer, &lines, 0, 0);
+        run_text_page(&mut tree, &mut renderer, &lines, 0, 0);
         black_box(renderer.buffer().pixels().len());
     });
 }
@@ -44,15 +44,15 @@ fn text_page_full(bencher: divan::Bencher) {
 #[divan::bench]
 fn text_page_partial(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let lines: Vec<String> = (0..64)
         .map(|i| format!("row {i:03}  status=ok  latency=0.{:02}ms  {PARAGRAPH}", (i * 17) % 99))
         .collect();
     let mut frame = 0u64;
-    run_text_page(&mut kernel, &mut renderer, &lines, frame, 0);
+    run_text_page(&mut tree, &mut renderer, &lines, frame, 0);
     bencher.bench_local(|| {
         frame += 1;
-        run_text_page(&mut kernel, &mut renderer, &lines, frame, 1);
+        run_text_page(&mut tree, &mut renderer, &lines, frame, 1);
         black_box(renderer.buffer().pixels().len());
     });
 }
@@ -62,7 +62,7 @@ fn text_page_partial(bencher: divan::Bencher) {
 fn text_scroll_churn(bencher: divan::Bencher) {
     // budget fits the 36 visible rows plus header while evicting scrolled off lines
     let mut renderer = make_renderer(48, 256 * 1024);
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let pool: Vec<String> = (0..600)
         .map(|i| {
             format!(
@@ -75,9 +75,9 @@ fn text_scroll_churn(bencher: divan::Bencher) {
     let mut offset = 0usize;
     let body = TextStyle::new().size(13.0).color(Color::rgb(220, 224, 232));
     let header = TextStyle::new().size(15.0).color(Color::rgb(245, 247, 252));
-    let draw = |kernel: &mut Kernel<_>, renderer: &mut BenchRenderer, offset: usize, age: u8| {
+    let draw = |tree: &mut Tree<_>, renderer: &mut BenchRenderer, offset: usize, age: u8| {
         let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
-        kernel.build(
+        tree.build(
             renderer,
             FrameInfo::new(screen),
             Duration::ZERO,
@@ -94,14 +94,14 @@ fn text_scroll_churn(bencher: divan::Bencher) {
                 }
             },
         );
-        kernel.layout(renderer);
-        kernel.paint(renderer);
+        tree.layout(renderer);
+        tree.paint(renderer);
         renderer.render(age);
     };
-    draw(&mut kernel, &mut renderer, 0, 0);
+    draw(&mut tree, &mut renderer, 0, 0);
     bencher.bench_local(|| {
         offset = (offset + 4) % pool.len();
-        draw(&mut kernel, &mut renderer, offset, 1);
+        draw(&mut tree, &mut renderer, offset, 1);
         black_box(renderer.buffer().pixels().len());
     });
 }
@@ -110,7 +110,7 @@ fn text_scroll_churn(bencher: divan::Bencher) {
 #[divan::bench]
 fn text_cards_ellipsized(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut kernel = Kernel::default();
+    let mut tree = Tree::default();
     let titles: Vec<String> = (0..24).map(|i| format!("card {i:02}: rendering metrics")).collect();
     let title_style = TextStyle::new().size(14.0).color(Color::rgb(240, 244, 250));
     let body_style = TextStyle::new().size(12.0).color(Color::rgb(170, 178, 192));
@@ -118,9 +118,9 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
         .wrap(TextWrap::Word)
         .overflow(TextOverflow::Ellipsis)
         .max_lines(Some(2));
-    let draw = |kernel: &mut Kernel<_>, renderer: &mut BenchRenderer| {
+    let draw = |tree: &mut Tree<_>, renderer: &mut BenchRenderer| {
         let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
-        kernel.build(
+        tree.build(
             renderer,
             FrameInfo::new(screen),
             Duration::ZERO,
@@ -149,31 +149,25 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
                 }
             },
         );
-        kernel.layout(renderer);
-        kernel.paint(renderer);
+        tree.layout(renderer);
+        tree.paint(renderer);
         renderer.render(0);
     };
-    draw(&mut kernel, &mut renderer);
+    draw(&mut tree, &mut renderer);
     bencher.bench_local(|| {
-        draw(&mut kernel, &mut renderer);
+        draw(&mut tree, &mut renderer);
         black_box(renderer.buffer().pixels().len());
     });
 }
 
 type BenchRenderer = Renderer<VecBuffer<Xrgb8888>, Scanline>;
 
-fn run_text_page(
-    kernel: &mut Kernel<BenchRenderer>,
-    renderer: &mut BenchRenderer,
-    lines: &[String],
-    frame: u64,
-    age: u8,
-) {
+fn run_text_page(tree: &mut Tree<BenchRenderer>, renderer: &mut BenchRenderer, lines: &[String], frame: u64, age: u8) {
     let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
     let header_style = TextStyle::new().size(16.0).color(Color::rgb(244, 246, 250));
     let body_style = TextStyle::new().size(12.0).color(Color::rgb(205, 212, 224));
     let body_options = TextOptions::new().wrap(TextWrap::Word);
-    kernel.build(
+    tree.build(
         renderer,
         FrameInfo::new(screen),
         Duration::ZERO,
@@ -204,8 +198,8 @@ fn run_text_page(
             }
         },
     );
-    kernel.layout(renderer);
-    kernel.paint(renderer);
+    tree.layout(renderer);
+    tree.paint(renderer);
     renderer.render(age);
 }
 
