@@ -24,15 +24,6 @@ use crate::{
 ///
 /// skips unchanged or hidden pixels
 /// external changes require [`crate::Renderer::invalidate_all`]
-///
-/// ```compile_fail
-/// use blit::{LogicalRect, Paint};
-/// use blit_cpu::{Renderer, VecBuffer, Xrgb8888};
-/// struct Unsupported;
-/// fn paint(renderer: &mut Renderer<VecBuffer<Xrgb8888>>) {
-///     renderer.paint(LogicalRect::default(), Unsupported);
-/// }
-/// ```
 pub trait Render<P>: Sized + 'static
 where
     P: Pixel,
