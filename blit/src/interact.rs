@@ -31,9 +31,6 @@ use crate::*;
 /// they return `true` on success. neither can take another widget's claim.
 /// interactions on the same widget share captures.
 ///
-/// a button in a scroll view stops claiming when the finger moves too far for a
-/// click, letting the scroll view capture the press in the same update.
-///
 /// # following a contact
 ///
 /// save [`Contact::id`] in your state and find it in [`InteractCx::contacts`] on

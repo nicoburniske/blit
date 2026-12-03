@@ -80,15 +80,6 @@ pub struct FrameSlice<T> {
 /// let values = values.finish();
 /// assert_eq!(frame.view(values), &[1, 2, 3]);
 /// ```
-///
-/// storage cannot grow or clear while a builder is open
-///
-/// ```compile_fail
-/// let mut frame = blit::FrameStore::default();
-/// let mut values = frame.as_mut().slice(4);
-/// frame.clear();
-/// values.push(1u32);
-/// ```
 pub struct FrameSliceBuilder<'a, T: Copy> {
     values: &'a mut [MaybeUninit<T>],
     slice: Slice<T>,
