@@ -4,7 +4,7 @@ use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Trans
 use blit_desktop::cpu;
 #[cfg(feature = "wgpu")]
 use blit_desktop::wgpu;
-use blit_desktop::{Application, Config, EventLoopProxy, TaskScope};
+use blit_desktop::{Application, Config, EventLoopProxy, TaskScope, WindowAttributes, winit::dpi::LogicalSize};
 use blit_gui::{
     color::Color,
     mesh::{Mesh, MeshVertex},
@@ -53,9 +53,9 @@ fn main() {
     #[cfg(feature = "wgpu")]
     let graphics = wgpu::Backend::new(text, wgpu::Config::default());
     blit_desktop::run::<App>(Config {
-        title: "blit / demo".into(),
-        width: 1120,
-        height: 800,
+        window: WindowAttributes::default()
+            .with_title("blit / demo")
+            .with_inner_size(LogicalSize::new(1120, 800)),
         context: DesktopContext::new(graphics),
     })
     .unwrap();
