@@ -49,7 +49,11 @@ fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
             [3, 4, 3]
         );
         context.renderer.begin_frame();
-        tree.paint(&mut context);
+        tree.paint(
+            &mut context,
+            |cx, area, _| cx.renderer.push_clip(area),
+            |cx| cx.renderer.pop_clip(),
+        );
         context.renderer.end_frame();
         assert_eq!(context.renderer.plain_text(), "abcabcdabc\nd      d\n");
     }

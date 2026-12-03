@@ -10,6 +10,11 @@
 //!
 //! - `cpu` renders on the cpu with [`cpu::Backend`]
 //! - `gpu` renders with wgpu with [`gpu::Backend`]
+//!
+//! # custom context
+//!
+//! wrap [`DesktopContext`] in your own struct, implement [`AsMut<DesktopContext<G>>`](AsMut) and
+//! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 compile_error!("blit-desktop currently supports Linux and macOS only");
@@ -32,7 +37,11 @@ pub mod gpu;
 
 use std::{error::Error, fmt, sync::Arc, time::Instant};
 
-use blit_gui::image::{ImageData, ImageHandle};
+use blit::LogicalRect;
+use blit_gui::{
+    image::{ImageData, ImageHandle},
+    style::BorderRadius,
+};
 use blit_profile::FrameProfiler;
 use winit::{dpi::PhysicalSize, event_loop::EventLoopProxy as WinitEventLoopProxy, window::Window};
 
@@ -55,6 +64,10 @@ pub trait GraphicsBackend: blit_gui::Context + 'static {
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError>;
 
     fn set_scale(&mut self, scale: f32);
+
+    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius);
+
+    fn pop_clip(&mut self);
 
     /// registers backend specific stages with the frame profiler
     fn register_profiler(&mut self, _profiler: &mut FrameProfiler) {}

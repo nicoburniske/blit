@@ -10,6 +10,11 @@
 //!
 //! the built in runner targets Unix terminals with the kitty keyboard protocol,
 //! such as Kitty and Ghostty. Windows and legacy terminals are not supported.
+//!
+//! # custom context
+//!
+//! wrap [`TuiContext`] in your own struct, implement [`AsMut<TuiContext>`](AsMut) and
+//! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
 
 pub mod color;
 mod context;
@@ -167,7 +172,11 @@ where
             return Ok(false);
         }
         context.as_mut().renderer.begin_frame();
-        self.tree.paint(context);
+        self.tree.paint(
+            context,
+            |cx, area, _| cx.as_mut().renderer.push_clip(area),
+            |cx| cx.as_mut().renderer.pop_clip(),
+        );
         context.as_mut().store.clear();
         context.as_mut().renderer.end_frame();
         context.as_mut().profiler.mark(stages.paint, || self.started.elapsed());

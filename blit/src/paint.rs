@@ -180,84 +180,82 @@ pub fn resolve_clips<C: Context>(tree: &mut Tree<C>) {
     }
 }
 
-pub fn paint<C: Context>(tree: &Tree<C>, bump: &BumpArena, context: &mut C) {
-    // the clips applied to the context, at most every clip deep
-    let mut active = bump.storage.alloc(tree.interaction.clips.len());
-    if tree.paint_order.is_empty() {
-        for node in 0..tree.nodes.len() {
-            paint_node(tree, bump, context, &mut active, node);
-        }
-    } else {
-        for index in 0..tree.paint_order.len() {
-            let node = tree.paint_order[index].index();
-            paint_node(tree, bump, context, &mut active, node);
-        }
-    }
-    set(tree, context, &mut active, ResolvedClipId::NONE);
-}
-
-fn set<C: Context>(tree: &Tree<C>, context: &mut C, active: &mut Scratch<'_, ResolvedClipId>, target: ResolvedClipId) {
-    if active.last().map_or(u32::MAX, |clip| clip.0) == target.0 {
-        return;
-    }
-    let mut common = target;
-    while let Some(index) = common.index() {
-        let depth = tree.interaction.clips[index].depth as usize;
-        if depth <= active.len() && active[depth - 1].0 == common.0 {
-            break;
-        }
-        common = tree.interaction.clips[index].parent;
-    }
-    while active.last().map_or(u32::MAX, |clip| clip.0) != common.0 {
-        active.pop();
-        context.pop_clip();
-    }
-    let start = active.len();
-    let mut clip = target;
-    while clip.0 != common.0 {
-        active.push(clip);
-        clip = tree.interaction.clips[clip.index().unwrap()].parent;
-    }
-    active[start..].reverse();
-    for &clip in &active[start..] {
-        let stored = tree.interaction.clips[clip.index().unwrap()];
-        context.push_clip(stored.area, stored.radius);
-    }
-}
-
-fn paint_node<C: Context>(
+pub fn paint<C: Context>(
     tree: &Tree<C>,
     bump: &BumpArena,
     context: &mut C,
-    active: &mut Scratch<'_, ResolvedClipId>,
-    node: usize,
+    mut push_clip: impl FnMut(&mut C, Rect<C::Scalar>, Corners<C::Scalar>),
+    mut pop_clip: impl FnMut(&mut C),
 ) {
-    let Some(last) = tree.nodes[node].last_paint.index() else {
-        return;
-    };
-    let area = tree.placements[node];
-    let resolved_clip = if tree.resolved_clips.is_empty() {
-        ResolvedClipId::NONE
-    } else {
-        tree.resolved_clips[node]
-    };
-    // painters may draw past their area so renderers cull by what they draw
-    let bounds = resolved_clip
-        .index()
-        .map_or(tree.screen, |clip| tree.interaction.clips[clip].bounds);
-    if bounds.width <= C::Scalar::ZERO || bounds.height <= C::Scalar::ZERO {
-        return;
-    }
-    set(tree, context, active, resolved_clip);
-    let mut index = tree.paints[last].next.0 as usize;
-    loop {
-        let stored = tree.paints[index];
-        (stored.run)(bump, stored.bump_id, context, area);
-        if index == last {
-            break;
+    // the clips applied to the context, at most every clip deep
+    let mut active = bump.storage.alloc::<ResolvedClipId>(tree.interaction.clips.len());
+    let mut set = |context: &mut C, target: ResolvedClipId| {
+        if active.last().map_or(u32::MAX, |clip| clip.0) == target.0 {
+            return;
         }
-        index = stored.next.0 as usize;
+        let mut common = target;
+        while let Some(index) = common.index() {
+            let depth = tree.interaction.clips[index].depth as usize;
+            if depth <= active.len() && active[depth - 1].0 == common.0 {
+                break;
+            }
+            common = tree.interaction.clips[index].parent;
+        }
+        while active.last().map_or(u32::MAX, |clip| clip.0) != common.0 {
+            active.pop();
+            pop_clip(context);
+        }
+        let start = active.len();
+        let mut clip = target;
+        while clip.0 != common.0 {
+            active.push(clip);
+            clip = tree.interaction.clips[clip.index().unwrap()].parent;
+        }
+        active[start..].reverse();
+        for &clip in &active[start..] {
+            let stored = tree.interaction.clips[clip.index().unwrap()];
+            push_clip(context, stored.area, stored.radius);
+        }
+    };
+    let count = if tree.paint_order.is_empty() {
+        tree.nodes.len()
+    } else {
+        tree.paint_order.len()
+    };
+    for index in 0..count {
+        let node = if tree.paint_order.is_empty() {
+            index
+        } else {
+            tree.paint_order[index].index()
+        };
+        let Some(last) = tree.nodes[node].last_paint.index() else {
+            continue;
+        };
+        let area = tree.placements[node];
+        let resolved_clip = if tree.resolved_clips.is_empty() {
+            ResolvedClipId::NONE
+        } else {
+            tree.resolved_clips[node]
+        };
+        // painters may draw past their area so renderers cull by what they draw
+        let bounds = resolved_clip
+            .index()
+            .map_or(tree.screen, |clip| tree.interaction.clips[clip].bounds);
+        if bounds.width <= C::Scalar::ZERO || bounds.height <= C::Scalar::ZERO {
+            continue;
+        }
+        set(context, resolved_clip);
+        let mut index = tree.paints[last].next.0 as usize;
+        loop {
+            let stored = tree.paints[index];
+            (stored.run)(bump, stored.bump_id, context, area);
+            if index == last {
+                break;
+            }
+            index = stored.next.0 as usize;
+        }
     }
+    set(context, ResolvedClipId::NONE);
 }
 
 #[derive(Clone, Copy, Default)]

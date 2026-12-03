@@ -45,14 +45,6 @@ impl Context for TestContext {
     fn duplicate_key(&mut self, _: Scope, _: u64, location: &'static std::panic::Location<'static>) {
         self.duplicates.push(location.line());
     }
-
-    fn push_clip(&mut self, area: Rect<f32>, _: Corners<f32>) {
-        self.commands.push(PushClip(area));
-    }
-
-    fn pop_clip(&mut self) {
-        self.commands.push(PopClip);
-    }
 }
 
 /// reports up to two contacts this widget may use, capturing those its predicate accepts
@@ -128,7 +120,11 @@ fn render_inputs<O>(
             None => break output,
         }
     };
-    tree.paint(context);
+    tree.paint(
+        context,
+        |cx, area, _| cx.commands.push(PushClip(area)),
+        |cx| cx.commands.push(PopClip),
+    );
     output
 }
 

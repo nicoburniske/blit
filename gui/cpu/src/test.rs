@@ -4,7 +4,7 @@ use core::{
     ops::Range,
 };
 
-use blit::{Context as _, HasFrameStore, LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{HasFrameStore, LogicalRect, Paint, PhysicalRect, Scale2};
 use blit_gui::{
     clear::Clear,
     color::Color,
@@ -687,7 +687,7 @@ fn widgets_record_into_the_renderer_context() {
             },
         );
         tree.layout(&mut renderer);
-        tree.paint(&mut renderer);
+        tree.paint(&mut renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(1);
         assert!(renderer.context.list.commands().is_empty());
         assert_eq!(renderer.renderers.len(), 2);
@@ -1375,7 +1375,7 @@ fn images_keep_native_size_and_ownership_until_last_reference() {
         tree.layout(&mut renderer);
         let screen = renderer.screen().to_logical(SCALE);
         renderer.paint(screen, &Clear);
-        tree.paint(&mut renderer);
+        tree.paint(&mut renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(1);
         assert_eq!(renderer.buffer().pixels()[0], Xrgb8888::from_rgb(255, 255, 255));
         assert!(renderer.context.images.get(first_id.into()).is_some());

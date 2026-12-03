@@ -3,7 +3,6 @@ use std::sync::Arc;
 use blit::{LogicalRect, Paint};
 use blit_gui::{
     image::{ImageData, ImageHandle},
-    style::BorderRadius,
     text::TextSystem,
 };
 use blit_profile::FrameProfiler;
@@ -50,14 +49,6 @@ impl<G: GraphicsBackend> DesktopContext<G> {
 
 impl<G: GraphicsBackend> blit::Context for DesktopContext<G> {
     type Scalar = f32;
-
-    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
-        self.graphics.push_clip(area, radius);
-    }
-
-    fn pop_clip(&mut self) {
-        self.graphics.pop_clip();
-    }
 }
 
 impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {

@@ -55,9 +55,10 @@
 //!
 //! # context
 //!
-//! everything is generic over a [`Context`], usually your renderer. it opts into capabilities
+//! everything is generic over a [`Context`], which carries frame wide resources such as a
+//! renderer, theme, or asset cache into every widget, layout and paint closure. keep application
+//! state in your app and pass it down explicitly. a context opts into capabilities:
 //!
-//! - [`Context::push_clip`] clips drawing for nodes built with [`Ui::clip`]
 //! - [`Paint<T>`](Paint) draws command `T`. paint callbacks send commands through it
 //! - [`HasFrameStore`] provides a [`FrameStore`] for data that lasts the whole frame
 //!
@@ -141,12 +142,6 @@ pub trait Context {
 
     /// the node built at `location` repeats `key` in `scope` and takes a fresh id instead
     fn duplicate_key(&mut self, _scope: Scope, _key: u64, _location: &'static Location<'static>) {}
-
-    /// clips drawing to a rounded rectangle until the matching pop
-    fn push_clip(&mut self, _area: Rect<Self::Scalar>, _radius: Corners<Self::Scalar>) {}
-
-    /// restores the clip from before the matching push
-    fn pop_clip(&mut self) {}
 }
 
 impl Context for () {
@@ -478,9 +473,14 @@ impl<C: Context> Tree<C> {
     }
 
     /// paints the resolved tree and releases its retained values
-    pub fn paint(&mut self, context: &mut C) {
+    pub fn paint(
+        &mut self,
+        context: &mut C,
+        push_clip: impl FnMut(&mut C, Rect<C::Scalar>, Corners<C::Scalar>),
+        pop_clip: impl FnMut(&mut C),
+    ) {
         let mut bump = core::mem::take(&mut self.bump);
-        paint::paint(self, &bump, context);
+        paint::paint(self, &bump, context, push_clip, pop_clip);
         bump.clear();
         self.bump = bump;
     }

@@ -45,22 +45,6 @@ impl Backend {
 
 impl blit::Context for Backend {
     type Scalar = f32;
-
-    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
-        self.gpu
-            .as_mut()
-            .expect("GPU renderer is not initialized")
-            .renderer
-            .push_clip(area, radius);
-    }
-
-    fn pop_clip(&mut self) {
-        self.gpu
-            .as_mut()
-            .expect("GPU renderer is not initialized")
-            .renderer
-            .pop_clip();
-    }
 }
 
 impl blit::HasFrameStore for Backend {
@@ -186,6 +170,22 @@ impl GraphicsBackend for Backend {
             .expect("GPU renderer is not initialized")
             .renderer
             .set_scale(scale);
+    }
+
+    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
+        self.gpu
+            .as_mut()
+            .expect("GPU renderer is not initialized")
+            .renderer
+            .push_clip(area, radius);
+    }
+
+    fn pop_clip(&mut self) {
+        self.gpu
+            .as_mut()
+            .expect("GPU renderer is not initialized")
+            .renderer
+            .pop_clip();
     }
 
     fn register_profiler(&mut self, profiler: &mut FrameProfiler) {

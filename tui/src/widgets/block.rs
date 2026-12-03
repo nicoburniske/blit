@@ -358,7 +358,11 @@ mod tests {
             },
         );
         tree.layout(&mut context);
-        tree.paint(&mut context);
+        tree.paint(
+            &mut context,
+            |cx, area, _| cx.renderer.push_clip(area),
+            |cx| cx.renderer.pop_clip(),
+        );
         context.renderer.end_frame();
 
         assert_eq!(

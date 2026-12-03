@@ -86,19 +86,6 @@ pub struct Renderer {
 
 impl blit::Context for Renderer {
     type Scalar = f32;
-
-    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
-        self.paint_clips.push(self.paint_clip);
-        self.paint_clip = self.list.push_clip(blit_gui::display_list::Clip {
-            parent: self.paint_clip,
-            area,
-            radius,
-        });
-    }
-
-    fn pop_clip(&mut self) {
-        self.paint_clip = self.paint_clips.pop().expect("no paint clip to pop");
-    }
 }
 
 impl blit::HasFrameStore for Renderer {
@@ -118,6 +105,19 @@ impl blit_gui::Context for Renderer {
 }
 
 impl Renderer {
+    pub fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
+        self.paint_clips.push(self.paint_clip);
+        self.paint_clip = self.list.push_clip(blit_gui::display_list::Clip {
+            parent: self.paint_clip,
+            area,
+            radius,
+        });
+    }
+
+    pub fn pop_clip(&mut self) {
+        self.paint_clip = self.paint_clips.pop().expect("no paint clip to pop");
+    }
+
     /// creates a renderer for targets using `format`
     ///
     /// pass the linear format configured on every target passed to [`Self::render`]

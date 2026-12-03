@@ -1,4 +1,4 @@
-use blit::{Corners, FrameStore, FrameStoreMut, HasFrameStore, Paint, PhysicalRect};
+use blit::{FrameStore, FrameStoreMut, HasFrameStore, Paint, PhysicalRect};
 use blit_profile::{FrameProfiler, StageId};
 
 use crate::{RendererConfig, TuiRenderer, image::Image, text::FrameText};
@@ -30,15 +30,6 @@ impl Default for TuiContext {
 
 impl blit::Context for TuiContext {
     type Scalar = i32;
-
-    // cells cannot show rounded corners
-    fn push_clip(&mut self, area: PhysicalRect, _: Corners<i32>) {
-        self.renderer.push_clip(area);
-    }
-
-    fn pop_clip(&mut self) {
-        self.renderer.pop_clip();
-    }
 }
 
 impl HasFrameStore for TuiContext {

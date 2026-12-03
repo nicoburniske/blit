@@ -2,7 +2,7 @@
 
 use std::{sync::mpsc, time::Duration};
 
-use blit::{Context as _, HasFrameStore, LogicalRect, Paint, Rect, Size};
+use blit::{HasFrameStore, LogicalRect, Paint, Rect, Size};
 use blit_gpu::{Renderer, RendererConfig};
 use blit_gui::{
     Context,

@@ -95,7 +95,7 @@ fn text_scroll_churn(bencher: divan::Bencher) {
             },
         );
         tree.layout(renderer);
-        tree.paint(renderer);
+        tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(age);
     };
     draw(&mut tree, &mut renderer, 0, 0);
@@ -150,7 +150,7 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
             },
         );
         tree.layout(renderer);
-        tree.paint(renderer);
+        tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(0);
     };
     draw(&mut tree, &mut renderer);
@@ -199,7 +199,7 @@ fn run_text_page(tree: &mut Tree<BenchRenderer>, renderer: &mut BenchRenderer, l
         },
     );
     tree.layout(renderer);
-    tree.paint(renderer);
+    tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
     renderer.render(age);
 }
 

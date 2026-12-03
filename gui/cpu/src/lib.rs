@@ -404,12 +404,8 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
             self.invalidate_all();
         }
     }
-}
 
-impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::Context for Renderer<B, S, D> {
-    type Scalar = f32;
-
-    fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
+    pub fn push_clip(&mut self, area: LogicalRect, radius: BorderRadius) {
         self.paint_clips.push(self.paint_clip);
         let clip = self.context.list.push_clip(display_list::Clip {
             parent: self.paint_clip,
@@ -422,9 +418,13 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::Context for R
         self.paint_clip = clip;
     }
 
-    fn pop_clip(&mut self) {
+    pub fn pop_clip(&mut self) {
         self.paint_clip = self.paint_clips.pop().expect("no paint clip to pop");
     }
+}
+
+impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::Context for Renderer<B, S, D> {
+    type Scalar = f32;
 }
 
 impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::HasFrameStore for Renderer<B, S, D> {

@@ -1,4 +1,4 @@
-use blit::{Context, LogicalRect, Paint, PhysicalRect};
+use blit::{LogicalRect, Paint, PhysicalRect};
 use blit_cpu::{
     Direct, Pixel, PixelBuffer, PremultipliedRgbaColor, Render, RenderContext, RenderStrategy, Renderer,
     RendererConfig, Scanline, VecBuffer, Xrgb8888,

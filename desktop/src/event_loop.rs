@@ -276,7 +276,11 @@ impl<A: Application> Runner<A> {
                 clipboard.request_paste(active.proxy.clone());
             }
         }
-        active.tree.paint(&mut active.context);
+        active.tree.paint(
+            &mut active.context,
+            |cx, area, radius| cx.as_mut().graphics.push_clip(area, radius),
+            |cx| cx.as_mut().graphics.pop_clip(),
+        );
         let desktop = active.context.as_mut();
         desktop.profiler.mark(stages.paint, || self.started_at.elapsed());
         let presented = match desktop.graphics.render(&mut desktop.profiler, self.started_at) {
