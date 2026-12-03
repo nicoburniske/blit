@@ -3,7 +3,7 @@ use std::ops::{BitOr, BitOrAssign};
 use blit::{Paint, PhysicalRect, StrSource, Widget, state};
 
 use crate::{
-    Context,
+    TuiContext,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRun},
@@ -33,7 +33,7 @@ impl<'a> Block<'a> {
 
 impl<C> Widget<C, state::Insert> for Block<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 
@@ -215,7 +215,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    context: &mut (impl Context + Paint<FrameText>),
+    context: &mut (impl Paint<FrameText, Scalar = i32> + AsMut<TuiContext>),
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,

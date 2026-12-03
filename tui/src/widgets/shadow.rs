@@ -1,7 +1,7 @@
 use blit::{PhysicalPoint, PhysicalRect, Ui, Widget, state};
 
 use crate::{
-    Context,
+    TuiContext,
     cell::{Cell, CellStyle},
     color::Color,
 };
@@ -16,7 +16,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Shadow
 where
-    C: Context,
+    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 

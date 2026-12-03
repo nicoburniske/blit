@@ -36,14 +36,12 @@ use blit_gui::image::{ImageData, ImageHandle};
 use blit_profile::FrameProfiler;
 use winit::{dpi::PhysicalSize, event_loop::EventLoopProxy as WinitEventLoopProxy, window::Window};
 
-pub struct Config<G> {
+pub struct Config<C> {
     pub title: String,
     pub width: u32,
     pub height: u32,
-    pub graphics: G,
+    pub context: C,
 }
-
-pub type Ui<'a, G, S = blit::state::Build> = blit::Ui<'a, DesktopContext<G>, S>;
 
 pub type GraphicsError = Box<dyn Error>;
 
@@ -97,18 +95,19 @@ impl<T> EventLoopProxy<T> {
 pub trait Application: Sized + 'static {
     type Input: Send + 'static;
     type Graphics: GraphicsBackend;
+    type Context: blit::Context<Scalar = f32> + AsMut<DesktopContext<Self::Graphics>>;
 
     fn new(
         input: EventLoopProxy<Self::Input>,
         scope: TaskScope<Self>,
-        context: &mut DesktopContext<Self::Graphics>,
+        context: &mut Self::Context,
     ) -> Self;
 
     /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);
 
     /// builds the ui for a frame
-    fn build(&mut self, ui: Ui<'_, Self::Graphics>);
+    fn build(&mut self, ui: blit::Ui<'_, Self::Context>);
 }
 
 #[derive(Debug)]

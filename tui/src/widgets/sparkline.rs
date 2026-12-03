@@ -1,7 +1,7 @@
 use blit::{Size, Ui, Widget, state};
 
 use crate::{
-    Context,
+    TuiContext,
     cell::{Cell, CellStyle},
     color::Color,
 };
@@ -20,13 +20,13 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Sparkline<'_>
 where
-    C: Context,
+    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 
     fn build(self, mut ui: Ui<'_, C, state::Insert>) {
         let len = self.data.len() as i32;
-        let data = ui.context_mut().store_mut().slice_from(self.data);
+        let data = ui.context_mut().as_mut().store.as_mut().slice_from(self.data);
         let maximum = self.maximum;
         let color = self.color;
         let background = self.background;

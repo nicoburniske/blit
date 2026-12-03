@@ -56,7 +56,7 @@ fn main() {
         title: "blit / demo".into(),
         width: 1120,
         height: 800,
-        graphics,
+        context: DesktopContext::new(graphics),
     })
     .unwrap();
 }
@@ -111,6 +111,7 @@ impl Application for App {
     type Graphics = cpu::Backend;
     #[cfg(feature = "gpu")]
     type Graphics = gpu::Backend;
+    type Context = DesktopContext;
 
     fn new(_: EventLoopProxy<Self::Input>, _: TaskScope<Self>, context: &mut DesktopContext) -> Self {
         context.profiler.set_enabled(true);

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use blit::{Paint, Size, Ui, Widget, state};
 
-use crate::Context;
+use crate::TuiContext;
 
 blit::builder! {
     /// Kitty image placed in a cell area
@@ -17,7 +17,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Image
 where
-    C: Context + Paint<Self>,
+    C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 

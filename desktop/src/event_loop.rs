@@ -19,7 +19,7 @@ use winit::{
     window::{Window, WindowId},
 };
 
-use crate::{Application, Config, DesktopContext, EventLoopProxy, GraphicsBackend, RunError, Ui, clipboard::Clipboard};
+use crate::{Application, Config, EventLoopProxy, GraphicsBackend, RunError, clipboard::Clipboard};
 
 pub enum Event<T> {
     Input(T),
@@ -27,7 +27,7 @@ pub enum Event<T> {
     Paste(String),
 }
 
-pub fn run<A>(config: Config<A::Graphics>) -> Result<(), RunError>
+pub fn run<A>(config: Config<A::Context>) -> Result<(), RunError>
 where
     A: Application,
 {
@@ -46,20 +46,20 @@ pub struct Session<A: Application> {
 }
 
 impl<A: Application> Session<A> {
-    pub fn new(config: Config<A::Graphics>) -> Result<Self, RunError> {
+    pub fn new(config: Config<A::Context>) -> Result<Self, RunError> {
         let Config {
             title,
             width,
             height,
-            graphics,
+            mut context,
         } = config;
-        let mut context = DesktopContext::new(graphics);
+        let desktop = context.as_mut();
         let stages = Stages {
-            build: context.profiler.register("build"),
-            layout: context.profiler.register("layout"),
-            paint: context.profiler.register("paint"),
+            build: desktop.profiler.register("build"),
+            layout: desktop.profiler.register("layout"),
+            paint: desktop.profiler.register("paint"),
         };
-        context.graphics.register_profiler(&mut context.profiler);
+        desktop.graphics.register_profiler(&mut desktop.profiler);
         let event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
         let runner = Runner {
             state: Some(State::Pending(Box::new(Pending {
@@ -119,7 +119,7 @@ struct Pending<A: Application> {
     title: String,
     width: u32,
     height: u32,
-    context: DesktopContext<A::Graphics>,
+    context: A::Context,
     stages: Stages,
     input: EventLoopProxy<A::Input>,
 }
@@ -127,9 +127,9 @@ struct Pending<A: Application> {
 struct Active<A: Application> {
     app: A,
     executor: LocalExecutor<A>,
-    context: DesktopContext<A::Graphics>,
+    context: A::Context,
     stages: Stages,
-    tree: Tree<DesktopContext<A::Graphics>>,
+    tree: Tree<A::Context>,
     proxy: WinitEventLoopProxy<Event<A::Input>>,
     window: Arc<Window>,
     ui_scale: f32,
@@ -151,7 +151,7 @@ impl<A: Application> Active<A> {
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), RunError> {
-        self.context.graphics.resize(size)?;
+        self.context.as_mut().graphics.resize(size)?;
         self.render_deferred = self.occluded || size.width == 0 || size.height == 0;
         if !self.render_deferred {
             self.tree.request_frame();
@@ -234,7 +234,7 @@ impl<A: Application> Runner<A> {
         if self.inputs.is_empty()
             && !active.tree.has_pending_redraw()
             && !timer_due
-            && active.context.pending_paste.is_none()
+            && active.context.as_mut().pending_paste.is_none()
         {
             return;
         }
@@ -242,49 +242,54 @@ impl<A: Application> Runner<A> {
         let info = FrameInfo::new(Size::new(size.width as f32 / scale, size.height as f32 / scale));
         let no_input = self.inputs.is_empty().then_some(Input::None);
         let stages = active.stages;
-        active.context.profiler.begin_frame(time);
-        active.context.graphics.reset_frame();
+        {
+            let desktop = active.context.as_mut();
+            desktop.profiler.begin_frame(time);
+            desktop.graphics.reset_frame();
+        }
         for input in self.inputs.drain(..).chain(no_input) {
             active
                 .tree
-                .build(&mut active.context, info, time, input, |ui: Ui<'_, A::Graphics>| {
+                .build(&mut active.context, info, time, input, |ui: blit::Ui<'_, A::Context>| {
                     active.app.build(ui)
                 });
-            active.context.pending_paste = None;
-            active.context.profiler.mark(stages.build, || self.started_at.elapsed());
-            if active.context.quit {
-                active.context.profiler.cancel_frame();
+            let desktop = active.context.as_mut();
+            desktop.pending_paste = None;
+            desktop.profiler.mark(stages.build, || self.started_at.elapsed());
+            if desktop.quit {
+                desktop.profiler.cancel_frame();
                 event_loop.exit();
                 return;
             }
             active.tree.layout(&mut active.context);
             active
                 .context
+                .as_mut()
                 .profiler
                 .mark(stages.layout, || self.started_at.elapsed());
         }
-        if std::mem::take(&mut active.context.paste_requested)
-            && let Some(clipboard) = &active.context.clipboard
         {
-            clipboard.request_paste(active.proxy.clone());
+            let desktop = active.context.as_mut();
+            if std::mem::take(&mut desktop.paste_requested)
+                && let Some(clipboard) = &desktop.clipboard
+            {
+                clipboard.request_paste(active.proxy.clone());
+            }
         }
         active.tree.paint(&mut active.context);
-        active.context.profiler.mark(stages.paint, || self.started_at.elapsed());
-        let presented = match active
-            .context
-            .graphics
-            .render(&mut active.context.profiler, self.started_at)
-        {
+        let desktop = active.context.as_mut();
+        desktop.profiler.mark(stages.paint, || self.started_at.elapsed());
+        let presented = match desktop.graphics.render(&mut desktop.profiler, self.started_at) {
             Ok(presented) => presented,
             Err(error) => {
-                active.context.profiler.cancel_frame();
+                desktop.profiler.cancel_frame();
                 return self.fail(event_loop, error);
             }
         };
         if presented {
-            active.context.profiler.finish_frame();
+            desktop.profiler.finish_frame();
         } else {
-            active.context.profiler.cancel_frame();
+            desktop.profiler.cancel_frame();
         }
         active.render_deferred = !presented;
         if !presented {
@@ -305,7 +310,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
         } = match self.state.take() {
             Some(State::Pending(pending)) => *pending,
             Some(State::Active(mut active)) => {
-                if let Err(error) = active.context.graphics.resume(active.window.clone()) {
+                if let Err(error) = active.context.as_mut().graphics.resume(active.window.clone()) {
                     return self.fail(event_loop, error);
                 }
                 active.suspended = false;
@@ -326,10 +331,15 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             Err(error) => return self.fail(event_loop, error),
         };
         let size = window.inner_size();
-        if let Err(error) = context.graphics.resume(window.clone()) {
-            return self.fail(event_loop, error);
+        {
+            let desktop = context.as_mut();
+            if let Err(error) = desktop.graphics.resume(window.clone()) {
+                return self.fail(event_loop, error);
+            }
+            desktop.graphics.set_scale(window.scale_factor() as f32);
+            desktop.clipboard = Clipboard::new(window.clone());
+            desktop.window = Some(window.clone());
         }
-        context.graphics.set_scale(window.scale_factor() as f32);
         let tree = Tree::default();
         let proxy = input.inner.clone();
         let wake = proxy.clone();
@@ -337,8 +347,6 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             let _ = wake.send_event(Event::TasksReady);
         });
         let root = executor.root();
-        context.clipboard = Clipboard::new(window.clone());
-        context.window = Some(window.clone());
         let app = A::new(input, root, &mut context);
         let mut active = Box::new(Active {
             app,
@@ -361,7 +369,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
         if let Some(State::Active(active)) = &mut self.state {
-            active.context.graphics.suspend();
+            active.context.as_mut().graphics.suspend();
             active.suspended = true;
             active.render_deferred = true;
             self.cancel_inputs();
@@ -379,7 +387,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             Event::TasksReady => active.executor.run_ready(&mut active.app),
             Event::Paste(text) => {
-                active.context.pending_paste = Some(text);
+                active.context.as_mut().pending_paste = Some(text);
                 true
             }
         };
@@ -404,7 +412,11 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                active.context.graphics.set_scale(scale_factor as f32 * active.ui_scale);
+                active
+                    .context
+                    .as_mut()
+                    .graphics
+                    .set_scale(scale_factor as f32 * active.ui_scale);
                 if let Err(error) = active.resize(active.window.inner_size()) {
                     self.fail(event_loop, error);
                 }
@@ -555,7 +567,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                         if let Some(scale) = scale {
                             active.ui_scale = scale.clamp(0.5, 4.0);
                             let scale = active.scale();
-                            active.context.graphics.set_scale(scale);
+                            active.context.as_mut().graphics.set_scale(scale);
                         }
                     }
                     self.push_input(Input::Key(KeyInput {

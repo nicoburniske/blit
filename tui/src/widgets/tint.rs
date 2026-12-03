@@ -1,6 +1,6 @@
 use blit::{Ui, Widget, state};
 
-use crate::Context;
+use crate::TuiContext;
 
 blit::builder! {
     /// tints previously painted cells without replacing their text
@@ -14,7 +14,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Tint
 where
-    C: Context,
+    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 

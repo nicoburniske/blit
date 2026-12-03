@@ -2,7 +2,7 @@ use std::ops::{BitOr, BitOrAssign, Range};
 
 use blit::{Paint, PhysicalPoint, StrSource, Widget, state};
 
-use crate::{Context, color::Color};
+use crate::{TuiContext, color::Color};
 
 //
 // widgets
@@ -22,7 +22,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Text<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 
@@ -53,7 +53,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for RichText<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 
@@ -87,7 +87,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for FrameText
 where
-    C: Context + Paint<Self>,
+    C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 

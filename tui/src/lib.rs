@@ -29,16 +29,6 @@ pub use self::{
 
 pub type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TuiContext, S>;
 
-pub trait Context:
-    blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + blit::HasFrameStore + AsMut<TuiContext>
-{
-}
-
-impl<C> Context for C where
-    C: blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + blit::HasFrameStore + AsMut<TuiContext>
-{
-}
-
 use std::{
     io,
     io::Write as _,
@@ -68,7 +58,7 @@ pub fn run(mut render: impl FnMut(Ui<'_>)) -> io::Result<()> {
 /// call [`Session::pump`] to drive it from an application owned loop
 pub struct Session<C = TuiContext>
 where
-    C: Context,
+    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
     terminal: Terminal,
     config: RendererConfig,
@@ -84,7 +74,7 @@ where
 
 impl<C> Session<C>
 where
-    C: Context,
+    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
     pub fn new() -> io::Result<Self> {
         let (wake, wake_writer) = UnixStream::pair()?;

@@ -1,7 +1,7 @@
 use blit::{Paint, PhysicalRect, Size, StrSource, Ui, Widget, state};
 
 use crate::{
-    Context,
+    TuiContext,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, HorizontalAlign, TextAttributes, TextOptions},
@@ -21,7 +21,7 @@ blit::builder! {
 
 impl<C> Widget<C, state::Insert> for Gauge<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
     type Response = ();
 

@@ -3,7 +3,7 @@ pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_k
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
 use crate::{
-    Context,
+    TuiContext,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
@@ -33,7 +33,11 @@ blit::builder! {
 
 impl<C> Widget<C> for TextInput<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: blit_widget::Context<Scalar = i32>
+        + blit_widget::Clipboard
+        + blit::HasFrameStore
+        + Paint<FrameText>
+        + AsMut<TuiContext>,
 {
     type Response = TextInputResponse;
 

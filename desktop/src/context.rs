@@ -97,6 +97,12 @@ impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
     }
 }
 
+impl<G> AsMut<DesktopContext<G>> for DesktopContext<G> {
+    fn as_mut(&mut self) -> &mut DesktopContext<G> {
+        self
+    }
+}
+
 impl<G: GraphicsBackend> blit_gui::Context for DesktopContext<G> {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.graphics.text()
