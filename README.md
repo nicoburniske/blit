@@ -23,7 +23,7 @@ nix develop --command cargo run --release --example desktop-demo
 desktop + GPU:
 
 ```sh
-nix develop --command cargo run -p blit-demo --no-default-features --features gpu --release --example desktop-demo
+nix develop --command cargo run -p blit-demo --no-default-features --features wgpu --release --example desktop-demo
 ```
 
 ## example
@@ -102,7 +102,7 @@ tui:
 cargo add blit-ui blit-tui
 ```
 
-desktop (pick `cpu` or `gpu`):
+desktop (pick `cpu` or `wgpu`):
 
 ```sh
 cargo add blit-ui blit-gui blit-gui-widget blit-text-parley
@@ -121,7 +121,7 @@ cargo add blit-desktop --features cpu
 for custom backends:
 
 - `blit-gui`: 2d drawing commands
-- `blit-cpu` and `blit-gpu`: renderers for `blit-gui`
+- `blit-cpu` and `blit-wgpu`: renderers for `blit-gui`
 - `blit-text-parley`: text layout with parley
 - `blit-gui-widget`: widgets that need `blit-gui`, like text input
 

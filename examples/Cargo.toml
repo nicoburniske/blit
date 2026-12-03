@@ -9,7 +9,7 @@ autoexamples = false
 [features]
 default = ["cpu"]
 cpu = ["blit-desktop/cpu", "dep:blit-cpu"]
-gpu = ["blit-desktop/gpu", "dep:blit-gpu", "dep:wgpu", "dep:bytemuck"]
+wgpu = ["blit-desktop/wgpu", "dep:blit-wgpu", "dep:wgpu", "dep:bytemuck"]
 
 [lib]
 path = "demo.rs"
@@ -21,7 +21,7 @@ blit-desktop = { path = "../desktop", default-features = false }
 blit-gui.workspace = true
 blit-gui-widget.workspace = true
 blit-cpu = { path = "../gui/cpu", optional = true }
-blit-gpu = { workspace = true, optional = true }
+blit-wgpu = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 bytemuck = { version = "1", features = ["derive"], optional = true }
 blit-text-parley.workspace = true

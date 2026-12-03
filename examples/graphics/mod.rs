@@ -1,7 +1,7 @@
 use super::*;
 
-#[cfg_attr(feature = "gpu", path = "gpu.rs")]
-#[cfg_attr(not(feature = "gpu"), path = "cpu.rs")]
+#[cfg_attr(feature = "wgpu", path = "gpu.rs")]
+#[cfg_attr(not(feature = "wgpu"), path = "cpu.rs")]
 mod backend;
 mod dock;
 mod knot;

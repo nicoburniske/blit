@@ -9,7 +9,7 @@
 //! pick a renderer with a feature
 //!
 //! - `cpu` renders on the cpu with [`cpu::Backend`]
-//! - `gpu` renders with wgpu with [`gpu::Backend`]
+//! - `wgpu` renders with wgpu with [`wgpu::Backend`]
 //!
 //! # custom context
 //!
@@ -32,8 +32,8 @@ mod context;
 #[cfg(feature = "cpu")]
 pub mod cpu;
 mod event_loop;
-#[cfg(feature = "gpu")]
-pub mod gpu;
+#[cfg(feature = "wgpu")]
+pub mod wgpu;
 
 use std::{error::Error, fmt, sync::Arc, time::Instant};
 

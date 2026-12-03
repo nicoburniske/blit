@@ -1,5 +1,6 @@
+use ::wgpu;
 use blit::{LogicalRect, Paint, Widget};
-use blit_gpu::{PrepareContext, Render, RenderContext, Renderer};
+use blit_wgpu::{PrepareContext, Render, RenderContext, Renderer};
 use bytemuck::{Pod, Zeroable};
 
 use super::*;
@@ -73,7 +74,7 @@ impl Render for SignalRenderer {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("interference study"),
-            source: wgpu::ShaderSource::Wgsl([blit_gpu::SHADER, include_str!("signal.wgsl")].concat().into()),
+            source: wgpu::ShaderSource::Wgsl([blit_wgpu::SHADER, include_str!("signal.wgsl")].concat().into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("signal pipeline"),

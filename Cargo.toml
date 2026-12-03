@@ -32,7 +32,7 @@ blit = { package = "blit-ui", path = "blit", version = "0.1.0" }
 blit-executor = { path = "executor", version = "0.1.0" }
 blit-gui = { path = "gui", version = "0.1.0" }
 blit-gui-widget = { path = "gui/widget", version = "0.1.0" }
-blit-gpu = { path = "gui/gpu", version = "0.1.0" }
+blit-wgpu = { path = "gui/gpu", version = "0.1.0" }
 blit-profile = { path = "profile", version = "0.1.0" }
 blit-widget = { path = "widget", version = "0.1.0" }
 blit-text-parley = { path = "gui/text-parley", version = "0.1.0" }

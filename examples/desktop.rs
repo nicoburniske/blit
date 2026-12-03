@@ -1,9 +1,9 @@
 use blit::{Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, StrSource, Tween, Widget};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
-#[cfg(not(feature = "gpu"))]
+#[cfg(not(feature = "wgpu"))]
 use blit_desktop::cpu;
-#[cfg(feature = "gpu")]
-use blit_desktop::gpu;
+#[cfg(feature = "wgpu")]
+use blit_desktop::wgpu;
 use blit_desktop::{Application, Config, EventLoopProxy, TaskScope};
 use blit_gui::{
     color::Color,
@@ -48,10 +48,10 @@ fn main() {
     families.push(FontFamilyName::named("Noto Color Emoji"));
     families.push(FontFamilyName::named("Apple Color Emoji"));
     let text = text.font(FontId::default(), families);
-    #[cfg(not(feature = "gpu"))]
+    #[cfg(not(feature = "wgpu"))]
     let graphics = cpu::Backend::new(text, cpu::Config::default());
-    #[cfg(feature = "gpu")]
-    let graphics = gpu::Backend::new(text, gpu::Config::default());
+    #[cfg(feature = "wgpu")]
+    let graphics = wgpu::Backend::new(text, wgpu::Config::default());
     blit_desktop::run::<App>(Config {
         title: "blit / demo".into(),
         width: 1120,
@@ -61,10 +61,10 @@ fn main() {
     .unwrap();
 }
 
-#[cfg(not(feature = "gpu"))]
+#[cfg(not(feature = "wgpu"))]
 type DesktopContext = blit_desktop::DesktopContext<cpu::Backend>;
-#[cfg(feature = "gpu")]
-type DesktopContext = blit_desktop::DesktopContext<gpu::Backend>;
+#[cfg(feature = "wgpu")]
+type DesktopContext = blit_desktop::DesktopContext<wgpu::Backend>;
 type Ui<'a> = blit::Ui<'a, DesktopContext>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -107,10 +107,10 @@ impl Default for App {
 
 impl Application for App {
     type Input = ();
-    #[cfg(not(feature = "gpu"))]
+    #[cfg(not(feature = "wgpu"))]
     type Graphics = cpu::Backend;
-    #[cfg(feature = "gpu")]
-    type Graphics = gpu::Backend;
+    #[cfg(feature = "wgpu")]
+    type Graphics = wgpu::Backend;
     type Context = DesktopContext;
 
     fn new(_: EventLoopProxy<Self::Input>, _: TaskScope<Self>, context: &mut DesktopContext) -> Self {
@@ -128,9 +128,9 @@ impl Application for App {
             masthead
                 .child()
                 .insert(Text::new("blit.").style(TextStyle::new().size(40.0).weight(700).color(colors::TEXT)));
-            #[cfg(not(feature = "gpu"))]
+            #[cfg(not(feature = "wgpu"))]
             let backend = "CPU";
-            #[cfg(feature = "gpu")]
+            #[cfg(feature = "wgpu")]
             let backend = "GPU";
             let mut badge = masthead.child().layout(flex::column()).pad(Sides::new().top(6.0));
             badge

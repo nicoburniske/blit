@@ -1,7 +1,7 @@
 use std::{io::Error as IoError, sync::Arc, time::Instant};
 
 use blit::{LogicalRect, Paint};
-use blit_gpu::Renderer;
+use blit_wgpu::Renderer;
 use blit_gui::{
     image::{ImageData, ImageHandle},
     style::BorderRadius,
@@ -18,7 +18,7 @@ const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 #[cfg(target_os = "macos")]
 const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
 
-pub use blit_gpu::RendererConfig as Config;
+pub use blit_wgpu::RendererConfig as Config;
 
 pub struct Backend {
     pending: Option<(Box<dyn TextSystem>, Config)>,

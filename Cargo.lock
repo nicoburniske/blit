@@ -142,12 +142,12 @@ version = "0.1.0"
 dependencies = [
  "blit-cpu",
  "blit-desktop",
- "blit-gpu",
  "blit-gui",
  "blit-gui-widget",
  "blit-text-parley",
  "blit-tui",
  "blit-ui",
+ "blit-wgpu",
  "blit-widget",
  "bytemuck",
  "wgpu",
@@ -159,10 +159,10 @@ version = "0.1.0"
 dependencies = [
  "blit-cpu",
  "blit-executor",
- "blit-gpu",
  "blit-gui",
  "blit-profile",
  "blit-ui",
+ "blit-wgpu",
  "blit-widget",
  "objc2-app-kit",
  "objc2-foundation 0.2.2",
@@ -178,20 +178,6 @@ name = "blit-executor"
 version = "0.1.0"
 dependencies = [
  "blit-util",
-]
-
-[[package]]
-name = "blit-gpu"
-version = "0.1.0"
-dependencies = [
- "blit-gui",
- "blit-profile",
- "blit-text-parley",
- "blit-ui",
- "blit-util",
- "bytemuck",
- "pollster",
- "wgpu",
 ]
 
 [[package]]
@@ -254,6 +240,20 @@ name = "blit-util"
 version = "0.1.0"
 dependencies = [
  "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "blit-wgpu"
+version = "0.1.0"
+dependencies = [
+ "blit-gui",
+ "blit-profile",
+ "blit-text-parley",
+ "blit-ui",
+ "blit-util",
+ "bytemuck",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]
