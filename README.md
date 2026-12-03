@@ -94,6 +94,23 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
+## install
+
+tui:
+
+```sh
+cargo add blit-ui blit-tui
+```
+
+desktop (pick `cpu` or `gpu`):
+
+```sh
+cargo add blit-ui blit-gui blit-gui-widget blit-text-parley
+cargo add blit-desktop --features cpu
+```
+
+`blit-ui` exposes its library as `blit`, so import it with `use blit::...`.
+
 ## crates
 
 - `blit-ui`: the core
