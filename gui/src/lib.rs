@@ -1,3 +1,5 @@
+//! 2d drawing primitives and display lists for blit
+
 #![no_std]
 
 extern crate alloc;

@@ -1,3 +1,5 @@
+//! software renderer for `blit-gui`
+
 #![no_std]
 
 extern crate alloc;

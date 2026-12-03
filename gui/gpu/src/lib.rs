@@ -1,3 +1,5 @@
+//! wgpu renderer for `blit-gui`
+
 mod atlas;
 mod clear;
 mod image;

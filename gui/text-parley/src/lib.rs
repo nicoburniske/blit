@@ -1,3 +1,5 @@
+//! parley text layout and glyph rasterization for `blit-gui`
+
 use std::{
     borrow::Cow,
     hash::{Hash, Hasher},
