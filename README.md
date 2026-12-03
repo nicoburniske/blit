@@ -127,7 +127,7 @@ for custom backends:
 
 ## acknowledgments
 
-blit wouldn't exist without the people who shared their work and ideas so openly.
+blit wouldn't exist without:
 
 - [clay](https://github.com/nicbarker/clay) by nic barker, the biggest inspiration
 - [dear imgui](https://github.com/ocornut/imgui) by omar cornut
