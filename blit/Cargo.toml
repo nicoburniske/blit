@@ -13,6 +13,11 @@ autotests = false
 [lib]
 name = "blit"
 
+# atomic read-modify-write on targets without it (thumbv6m), its `critical-section` or
+# `unsafe-assume-single-core` feature chosen by the application
+[target.'cfg(not(target_has_atomic = "32"))'.dependencies]
+portable-atomic = { version = "1.11", default-features = false }
+
 [dev-dependencies]
 divan = "0.1.21"
 
