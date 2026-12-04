@@ -1,8 +1,13 @@
+#[cfg(target_has_atomic = "32")]
+use core::sync::atomic::AtomicU32;
 use core::{
     mem::MaybeUninit,
     ops::{Deref, DerefMut},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::Ordering,
 };
+
+#[cfg(not(target_has_atomic = "32"))]
+use portable_atomic::AtomicU32;
 
 use crate::internal::bump::{Bump, Offset, Slice};
 

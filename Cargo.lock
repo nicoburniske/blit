@@ -247,6 +247,7 @@ name = "blit-ui"
 version = "0.1.0"
 dependencies = [
  "divan",
+ "portable-atomic",
 ]
 
 [[package]]
