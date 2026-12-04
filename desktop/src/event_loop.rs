@@ -11,12 +11,12 @@ use blit_executor::LocalExecutor;
 use blit_profile::StageId;
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalSize as WindowSize, PhysicalPosition, PhysicalSize},
+    dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, Ime, MouseButton as WinitMouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy as WinitEventLoopProxy},
     keyboard::{Key as WindowKey, NamedKey},
     platform::pump_events::{EventLoopExtPumpEvents, PumpStatus},
-    window::{Window, WindowId},
+    window::{Window, WindowAttributes, WindowId},
 };
 
 use crate::{Application, Config, EventLoopProxy, GraphicsBackend, RunError, clipboard::Clipboard};
@@ -47,12 +47,7 @@ pub struct Session<A: Application> {
 
 impl<A: Application> Session<A> {
     pub fn new(config: Config<A::Context>) -> Result<Self, RunError> {
-        let Config {
-            title,
-            width,
-            height,
-            mut context,
-        } = config;
+        let Config { window, mut context } = config;
         let desktop = context.as_mut();
         let stages = Stages {
             build: desktop.profiler.register("build"),
@@ -63,9 +58,7 @@ impl<A: Application> Session<A> {
         let event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
         let runner = Runner {
             state: Some(State::Pending(Box::new(Pending {
-                title,
-                width,
-                height,
+                window,
                 context,
                 stages,
                 input: EventLoopProxy {
@@ -116,9 +109,7 @@ enum State<A: Application> {
 }
 
 struct Pending<A: Application> {
-    title: String,
-    width: u32,
-    height: u32,
+    window: WindowAttributes,
     context: A::Context,
     stages: Stages,
     input: EventLoopProxy<A::Input>,
@@ -305,9 +296,7 @@ impl<A: Application> Runner<A> {
 impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let Pending {
-            title,
-            width,
-            height,
+            window,
             mut context,
             stages,
             input,
@@ -327,10 +316,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             None => return,
         };
-        let attributes = Window::default_attributes()
-            .with_title(title)
-            .with_inner_size(WindowSize::new(width, height));
-        let window = match event_loop.create_window(attributes) {
+        let window = match event_loop.create_window(window) {
             Ok(window) => Arc::new(window),
             Err(error) => return self.fail(event_loop, error),
         };

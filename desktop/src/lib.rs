@@ -20,7 +20,9 @@
 compile_error!("blit-desktop currently supports Linux and macOS only");
 
 pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
+pub use winit;
 pub use winit::event_loop::EventLoopClosed;
+pub use winit::window::WindowAttributes;
 
 pub use self::{
     context::DesktopContext,
@@ -46,9 +48,8 @@ use blit_profile::FrameProfiler;
 use winit::{dpi::PhysicalSize, event_loop::EventLoopProxy as WinitEventLoopProxy, window::Window};
 
 pub struct Config<C> {
-    pub title: String,
-    pub width: u32,
-    pub height: u32,
+    /// Initial window settings. Use `WindowAttributes::default()` for platform defaults.
+    pub window: WindowAttributes,
     pub context: C,
 }
 
