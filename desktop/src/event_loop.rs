@@ -19,7 +19,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Application, Config, EventLoopProxy, GraphicsBackend, RunError, clipboard::Clipboard};
+use crate::{Application, Config, EventLoopProxy, GraphicsBackend, RunError, TaskScope, clipboard::Clipboard};
 
 pub enum Event<T> {
     Input(T),
@@ -27,26 +27,132 @@ pub enum Event<T> {
     Paste(String),
 }
 
-pub fn run<A>(config: Config<A::Context>) -> Result<(), RunError>
+pub fn run<A, C>(
+    config: Config<C>,
+    init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut C) -> A,
+) -> Result<(), RunError>
 where
-    A: Application,
+    A: Application<Context = C>,
+    C: blit::Context<Scalar = f32> + AsMut<crate::DesktopContext<A::Graphics>>,
 {
     let Session {
-        event_loop, mut runner, ..
-    } = Session::<A>::new(config)?;
-    event_loop.run_app(&mut runner)?;
+        event_loop,
+        mut runner,
+        active,
+    } = Session::new(config, init)?;
+    if active {
+        event_loop.run_app(&mut runner)?;
+    }
     runner.error.map_or(Ok(()), Err)
 }
 
 /// owns the desktop event loop and application
 pub struct Session<A: Application> {
-    event_loop: EventLoop<Event<A::Input>>,
+    // drop runner before event_loop so the window and graphics surface tear down first
     runner: Runner<A>,
+    event_loop: EventLoop<Event<A::Input>>,
     active: bool,
 }
 
 impl<A: Application> Session<A> {
-    pub fn new(config: Config<A::Context>) -> Result<Self, RunError> {
+    /// creates a session, opens the window, and runs `init` once graphics are ready
+    pub fn new<C>(
+        config: Config<C>,
+        init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut C) -> A,
+    ) -> Result<Self, RunError>
+    where
+        A: Application<Context = C>,
+        C: blit::Context<Scalar = f32> + AsMut<crate::DesktopContext<A::Graphics>>,
+    {
+        struct Bootstrap<A: Application, F> {
+            pending: Option<(WindowAttributes, A::Context, Stages, EventLoopProxy<A::Input>, F)>,
+            runner: Option<Runner<A>>,
+            error: Option<RunError>,
+        }
+
+        impl<A, F> ApplicationHandler<Event<A::Input>> for Bootstrap<A, F>
+        where
+            A: Application,
+            F: FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut A::Context) -> A,
+        {
+            fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+                let Some((window, mut context, stages, input, init)) = self.pending.take() else {
+                    if let Some(runner) = &mut self.runner {
+                        runner.resumed(event_loop);
+                    }
+                    return;
+                };
+                let setup = || -> Result<Runner<A>, RunError> {
+                    let window = Arc::new(event_loop.create_window(window)?);
+                    let size = window.inner_size();
+                    {
+                        let desktop = context.as_mut();
+                        desktop.graphics.resume(window.clone())?;
+                        desktop.graphics.set_scale(window.scale_factor() as f32);
+                        desktop.clipboard = Clipboard::new(window.clone());
+                        desktop.window = Some(window.clone());
+                    }
+                    let proxy = input.inner.clone();
+                    let wake = proxy.clone();
+                    let executor = LocalExecutor::new(move || {
+                        let _ = wake.send_event(Event::TasksReady);
+                    });
+                    let app = init(input, executor.root(), &mut context);
+                    let mut runner = Runner {
+                        app,
+                        executor,
+                        context,
+                        stages,
+                        tree: Tree::default(),
+                        proxy,
+                        window,
+                        ui_scale: 1.0,
+                        render_deferred: false,
+                        occluded: false,
+                        suspended: false,
+                        inputs: Vec::new(),
+                        cursor: None,
+                        modifiers: Modifiers::NONE,
+                        started_at: Instant::now(),
+                        error: None,
+                    };
+                    runner.resize(size)?;
+                    Ok(runner)
+                };
+                match setup() {
+                    Ok(runner) => self.runner = Some(runner),
+                    Err(error) => {
+                        self.error = Some(error);
+                        event_loop.exit();
+                    }
+                }
+            }
+
+            fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+                if let Some(runner) = &mut self.runner {
+                    runner.suspended(event_loop);
+                }
+            }
+
+            fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<A::Input>) {
+                if let Some(runner) = &mut self.runner {
+                    runner.user_event(event_loop, event);
+                }
+            }
+
+            fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+                if let Some(runner) = &mut self.runner {
+                    runner.window_event(event_loop, window_id, event);
+                }
+            }
+
+            fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+                if let Some(runner) = &mut self.runner {
+                    runner.about_to_wait(event_loop);
+                }
+            }
+        }
+
         let Config { window, mut context } = config;
         let desktop = context.as_mut();
         let stages = Stages {
@@ -55,26 +161,27 @@ impl<A: Application> Session<A> {
             paint: desktop.profiler.register("paint"),
         };
         desktop.graphics.register_profiler(&mut desktop.profiler);
-        let event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
-        let runner = Runner {
-            state: Some(State::Pending(Box::new(Pending {
-                window,
-                context,
-                stages,
-                input: EventLoopProxy {
-                    inner: event_loop.create_proxy(),
-                },
-            }))),
-            inputs: Vec::new(),
-            cursor: None,
-            modifiers: Modifiers::NONE,
-            started_at: Instant::now(),
+        let mut event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
+        let input = EventLoopProxy {
+            inner: event_loop.create_proxy(),
+        };
+        let mut bootstrap = Bootstrap {
+            pending: Some((window, context, stages, input, init)),
+            runner: None,
             error: None,
         };
+        let status = event_loop.pump_app_events(Some(Duration::ZERO), &mut bootstrap);
+        if let Some(error) = bootstrap.error.take() {
+            return Err(error);
+        }
+        let mut runner = bootstrap.runner.expect("event loop did not resume");
+        if let Some(error) = runner.error.take() {
+            return Err(error);
+        }
         Ok(Self {
-            event_loop,
             runner,
-            active: true,
+            event_loop,
+            active: matches!(status, PumpStatus::Continue),
         })
     }
 
@@ -95,27 +202,6 @@ impl<A: Application> Session<A> {
 }
 
 struct Runner<A: Application> {
-    state: Option<State<A>>,
-    inputs: Vec<Input<f32>>,
-    cursor: Option<PhysicalPosition<f64>>,
-    modifiers: Modifiers,
-    started_at: Instant,
-    error: Option<RunError>,
-}
-
-enum State<A: Application> {
-    Pending(Box<Pending<A>>),
-    Active(Box<Active<A>>),
-}
-
-struct Pending<A: Application> {
-    window: WindowAttributes,
-    context: A::Context,
-    stages: Stages,
-    input: EventLoopProxy<A::Input>,
-}
-
-struct Active<A: Application> {
     app: A,
     executor: LocalExecutor<A>,
     context: A::Context,
@@ -127,6 +213,11 @@ struct Active<A: Application> {
     render_deferred: bool,
     occluded: bool,
     suspended: bool,
+    inputs: Vec<Input<f32>>,
+    cursor: Option<PhysicalPosition<f64>>,
+    modifiers: Modifiers,
+    started_at: Instant,
+    error: Option<RunError>,
 }
 
 #[derive(Clone, Copy)]
@@ -136,7 +227,7 @@ struct Stages {
     paint: StageId,
 }
 
-impl<A: Application> Active<A> {
+impl<A: Application> Runner<A> {
     fn scale(&self) -> f32 {
         self.window.scale_factor() as f32 * self.ui_scale
     }
@@ -150,9 +241,7 @@ impl<A: Application> Active<A> {
         }
         Ok(())
     }
-}
 
-impl<A: Application> Runner<A> {
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl Into<RunError>) {
         self.error = Some(error.into());
         event_loop.exit();
@@ -209,44 +298,43 @@ impl<A: Application> Runner<A> {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(State::Active(active)) = &mut self.state else {
-            return;
-        };
-        let size = active.window.inner_size();
-        let can_render = !active.suspended && !active.occluded && size.width > 0 && size.height > 0;
-        if !can_render && !active.context.as_mut().quit {
-            active.render_deferred = true;
+        let size = self.window.inner_size();
+        let can_render = !self.suspended && !self.occluded && size.width > 0 && size.height > 0;
+        if !can_render && !self.context.as_mut().quit {
+            self.render_deferred = true;
             return;
         }
         let time = self.started_at.elapsed();
-        let timer_due = active
+        let timer_due = self
             .tree
             .next_timer_deadline()
             .is_some_and(|deadline| time >= deadline);
         if self.inputs.is_empty()
-            && !active.tree.has_pending_redraw()
+            && !self.tree.has_pending_redraw()
             && !timer_due
-            && active.context.as_mut().pending_paste.is_none()
-            && !active.context.as_mut().quit
+            && self.context.as_mut().pending_paste.is_none()
+            && !self.context.as_mut().quit
         {
             return;
         }
-        let scale = active.scale();
+        let scale = self.scale();
         let info = FrameInfo::new(Size::new(size.width as f32 / scale, size.height as f32 / scale));
         let no_input = self.inputs.is_empty().then_some(Input::None);
-        let stages = active.stages;
+        let stages = self.stages;
         {
-            let desktop = active.context.as_mut();
+            let desktop = self.context.as_mut();
             desktop.profiler.begin_frame(time);
             desktop.graphics.reset_frame();
         }
         for input in self.inputs.drain(..).chain(no_input) {
-            active
-                .tree
-                .build(&mut active.context, info, time, input, |ui: blit::Ui<'_, A::Context>| {
-                    active.app.build(ui)
-                });
-            let desktop = active.context.as_mut();
+            self.tree.build(
+                &mut self.context,
+                info,
+                time,
+                input,
+                |ui: blit::Ui<'_, A::Context>| self.app.build(ui),
+            );
+            let desktop = self.context.as_mut();
             desktop.pending_paste = None;
             desktop.profiler.mark(stages.build, || self.started_at.elapsed());
             if desktop.quit {
@@ -254,33 +342,32 @@ impl<A: Application> Runner<A> {
                 event_loop.exit();
                 return;
             }
-            active.tree.layout(&mut active.context);
-            active
-                .context
+            self.tree.layout(&mut self.context);
+            self.context
                 .as_mut()
                 .profiler
                 .mark(stages.layout, || self.started_at.elapsed());
         }
         {
-            let desktop = active.context.as_mut();
+            let desktop = self.context.as_mut();
             if std::mem::take(&mut desktop.paste_requested)
                 && let Some(clipboard) = &desktop.clipboard
             {
-                clipboard.request_paste(active.proxy.clone());
+                clipboard.request_paste(self.proxy.clone());
             }
         }
         if !can_render {
-            active.context.as_mut().profiler.cancel_frame();
-            active.tree.request_frame();
-            active.render_deferred = true;
+            self.context.as_mut().profiler.cancel_frame();
+            self.tree.request_frame();
+            self.render_deferred = true;
             return;
         }
-        active.tree.paint(
-            &mut active.context,
+        self.tree.paint(
+            &mut self.context,
             |cx, area, radius| cx.as_mut().graphics.push_clip(area, radius),
             |cx| cx.as_mut().graphics.pop_clip(),
         );
-        let desktop = active.context.as_mut();
+        let desktop = self.context.as_mut();
         desktop.profiler.mark(stages.paint, || self.started_at.elapsed());
         let presented = match desktop.graphics.render(&mut desktop.profiler, self.started_at) {
             Ok(presented) => presented,
@@ -294,149 +381,88 @@ impl<A: Application> Runner<A> {
         } else {
             desktop.profiler.cancel_frame();
         }
-        active.render_deferred = !presented;
+        self.render_deferred = !presented;
         if !presented {
-            active.tree.request_frame();
+            self.tree.request_frame();
         }
     }
 }
 
 impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let Pending {
-            window,
-            mut context,
-            stages,
-            input,
-        } = match self.state.take() {
-            Some(State::Pending(pending)) => *pending,
-            Some(State::Active(mut active)) => {
-                if let Err(error) = active.context.as_mut().graphics.resume(active.window.clone()) {
-                    return self.fail(event_loop, error);
-                }
-                active.suspended = false;
-                let size = active.window.inner_size();
-                if let Err(error) = active.resize(size) {
-                    return self.fail(event_loop, error);
-                }
-                self.state = Some(State::Active(active));
-                return;
-            }
-            None => return,
-        };
-        let window = match event_loop.create_window(window) {
-            Ok(window) => Arc::new(window),
-            Err(error) => return self.fail(event_loop, error),
-        };
-        let size = window.inner_size();
-        {
-            let desktop = context.as_mut();
-            if let Err(error) = desktop.graphics.resume(window.clone()) {
-                return self.fail(event_loop, error);
-            }
-            desktop.graphics.set_scale(window.scale_factor() as f32);
-            desktop.clipboard = Clipboard::new(window.clone());
-            desktop.window = Some(window.clone());
+        if !self.suspended {
+            return;
         }
-        let tree = Tree::default();
-        let proxy = input.inner.clone();
-        let wake = proxy.clone();
-        let executor = LocalExecutor::new(move || {
-            let _ = wake.send_event(Event::TasksReady);
-        });
-        let root = executor.root();
-        let app = A::new(input, root, &mut context);
-        let mut active = Box::new(Active {
-            app,
-            executor,
-            context,
-            stages,
-            tree,
-            proxy,
-            window,
-            ui_scale: 1.0,
-            render_deferred: false,
-            occluded: false,
-            suspended: false,
-        });
-        if let Err(error) = active.resize(size) {
+        if let Err(error) = self.context.as_mut().graphics.resume(self.window.clone()) {
             return self.fail(event_loop, error);
         }
-        self.state = Some(State::Active(active));
+        self.suspended = false;
+        let size = self.window.inner_size();
+        if let Err(error) = self.resize(size) {
+            self.fail(event_loop, error);
+        }
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        if let Some(State::Active(active)) = &mut self.state {
-            active.context.as_mut().graphics.suspend();
-            active.suspended = true;
-            active.render_deferred = true;
-            self.cancel_inputs();
-        }
+        self.context.as_mut().graphics.suspend();
+        self.suspended = true;
+        self.render_deferred = true;
+        self.cancel_inputs();
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: Event<A::Input>) {
-        let Some(State::Active(active)) = &mut self.state else {
-            return;
-        };
         let request_frame = match event {
             Event::Input(input) => {
-                active.app.input(input);
+                self.app.input(input);
                 true
             }
-            Event::TasksReady => active.executor.run_ready(&mut active.app),
+            Event::TasksReady => self.executor.run_ready(&mut self.app),
             Event::Paste(text) => {
-                active.context.as_mut().pending_paste = Some(text);
+                self.context.as_mut().pending_paste = Some(text);
                 true
             }
         };
         if request_frame {
-            active.tree.request_frame();
-            active.window.request_redraw();
+            self.tree.request_frame();
+            self.window.request_redraw();
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        let Some(State::Active(active)) = &mut self.state else {
-            return;
-        };
-        if active.window.id() != window_id {
+        if self.window.id() != window_id {
             return;
         }
         match event {
             WindowEvent::CloseRequested => {
-                active.context.as_mut().quit = true;
-                active.tree.request_frame();
-                let size = active.window.inner_size();
-                if active.suspended || active.occluded || size.width == 0 || size.height == 0 {
-                    self.redraw(event_loop);
-                } else {
-                    active.window.request_redraw();
-                }
+                self.context.as_mut().quit = true;
+                self.tree.request_frame();
+                self.redraw(event_loop);
             }
             WindowEvent::Resized(size) => {
-                if let Err(error) = active.resize(size) {
+                if let Err(error) = self.resize(size) {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                active
-                    .context
+                self.context
                     .as_mut()
                     .graphics
-                    .set_scale(scale_factor as f32 * active.ui_scale);
-                if let Err(error) = active.resize(active.window.inner_size()) {
+                    .set_scale(scale_factor as f32 * self.ui_scale);
+                let size = self.window.inner_size();
+                if let Err(error) = self.resize(size) {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::Occluded(false) => {
-                active.occluded = false;
-                if let Err(error) = active.resize(active.window.inner_size()) {
+                self.occluded = false;
+                let size = self.window.inner_size();
+                if let Err(error) = self.resize(size) {
                     self.fail(event_loop, error);
                 }
             }
             WindowEvent::Occluded(true) => {
-                active.occluded = true;
-                active.render_deferred = true;
+                self.occluded = true;
+                self.render_deferred = true;
                 self.cancel_inputs();
             }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
@@ -450,25 +476,25 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 );
             }
             WindowEvent::CursorMoved { position, .. } => {
-                active.window.request_redraw();
+                self.window.request_redraw();
                 self.cursor = Some(position);
-                let position = logical_position(position, active.scale());
+                let position = logical_position(position, self.scale());
                 self.push_input(Input::MouseMove {
                     position,
                     modifiers: self.modifiers,
                 });
             }
             WindowEvent::CursorLeft { .. } => {
-                active.window.request_redraw();
+                self.window.request_redraw();
                 self.inputs.push(Input::MouseLeave);
             }
             WindowEvent::Focused(false) => {
-                active.window.request_redraw();
+                self.window.request_redraw();
                 self.cancel_inputs();
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(position) = self.cursor {
-                    let position = logical_position(position, active.scale());
+                    let position = logical_position(position, self.scale());
                     let button = match button {
                         WinitMouseButton::Left => MouseButton::Primary,
                         WinitMouseButton::Right => MouseButton::Secondary,
@@ -477,7 +503,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                         WinitMouseButton::Forward => MouseButton::Forward,
                         WinitMouseButton::Other(button) => MouseButton::Other(button),
                     };
-                    active.window.request_redraw();
+                    self.window.request_redraw();
                     self.push_input(if state == ElementState::Pressed {
                         Input::MouseDown {
                             position,
@@ -495,10 +521,10 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 }
             }
             WindowEvent::MouseWheel { delta, phase, .. } => {
-                let scale = active.scale();
+                let scale = self.scale();
                 let position = self.cursor.map_or_else(
                     || {
-                        let size = active.window.inner_size();
+                        let size = self.window.inner_size();
                         LogicalPoint {
                             x: size.width as f32 / scale / 2.0,
                             y: size.height as f32 / scale / 2.0,
@@ -519,7 +545,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                     TouchPhase::Ended => ScrollPhase::Ended,
                     TouchPhase::Cancelled => ScrollPhase::Cancelled,
                 };
-                active.window.request_redraw();
+                self.window.request_redraw();
                 self.push_input(Input::Scroll {
                     position,
                     delta,
@@ -529,7 +555,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 });
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                active.window.request_redraw();
+                self.window.request_redraw();
                 let key = match event.logical_key {
                     WindowKey::Character(character) => character.chars().next().map(Key::Character),
                     WindowKey::Named(NamedKey::Space) => Some(Key::Character(' ')),
@@ -567,14 +593,14 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 if let Some(key) = key {
                     if event.state == ElementState::Pressed && self.modifiers.control() {
                         let scale = match key {
-                            Key::Character('+') | Key::Character('=') => Some(active.ui_scale + 0.25),
-                            Key::Character('-') => Some(active.ui_scale - 0.25),
+                            Key::Character('+') | Key::Character('=') => Some(self.ui_scale + 0.25),
+                            Key::Character('-') => Some(self.ui_scale - 0.25),
                             _ => None,
                         };
                         if let Some(scale) = scale {
-                            active.ui_scale = scale.clamp(0.5, 4.0);
-                            let scale = active.scale();
-                            active.context.as_mut().graphics.set_scale(scale);
+                            self.ui_scale = scale.clamp(0.5, 4.0);
+                            let scale = self.scale();
+                            self.context.as_mut().graphics.set_scale(scale);
                         }
                     }
                     self.push_input(Input::Key(KeyInput {
@@ -595,12 +621,12 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 }
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
-                active.window.request_redraw();
+                self.window.request_redraw();
                 self.push_text(&text);
             }
             WindowEvent::Touch(touch) => {
-                let position = logical_position(touch.location, active.scale());
-                active.window.request_redraw();
+                let position = logical_position(touch.location, self.scale());
+                self.window.request_redraw();
                 self.push_input(Input::Touch {
                     id: touch.id,
                     position,
@@ -617,24 +643,21 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(State::Active(active)) = &self.state else {
-            return;
-        };
-        if active.render_deferred {
+        if self.render_deferred {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
         let now = self.started_at.elapsed();
-        if active.tree.has_pending_redraw()
-            || active
+        if self.tree.has_pending_redraw()
+            || self
                 .tree
                 .next_timer_deadline()
                 .is_some_and(|deadline| deadline <= now)
             || !self.inputs.is_empty()
         {
-            active.window.request_redraw();
+            self.window.request_redraw();
             event_loop.set_control_flow(ControlFlow::Wait);
-        } else if let Some(deadline) = active.tree.next_timer_deadline() {
+        } else if let Some(deadline) = self.tree.next_timer_deadline() {
             event_loop.set_control_flow(ControlFlow::WaitUntil(self.started_at + deadline));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);

@@ -111,12 +111,6 @@ pub trait Application: Sized + 'static {
     type Graphics: GraphicsBackend;
     type Context: blit::Context<Scalar = f32> + AsMut<DesktopContext<Self::Graphics>>;
 
-    fn new(
-        input: EventLoopProxy<Self::Input>,
-        scope: TaskScope<Self>,
-        context: &mut Self::Context,
-    ) -> Self;
-
     /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);
 

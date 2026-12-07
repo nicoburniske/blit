@@ -4,7 +4,7 @@ use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Trans
 use blit_desktop::cpu;
 #[cfg(feature = "wgpu")]
 use blit_desktop::wgpu;
-use blit_desktop::{Application, Config, EventLoopProxy, TaskScope, WindowAttributes, winit::dpi::LogicalSize};
+use blit_desktop::{Application, Config, WindowAttributes, winit::dpi::LogicalSize};
 use blit_gui::{
     color::Color,
     mesh::{Mesh, MeshVertex},
@@ -52,12 +52,18 @@ fn main() {
     let graphics = cpu::Backend::new(text, cpu::Config::default());
     #[cfg(feature = "wgpu")]
     let graphics = wgpu::Backend::new(text, wgpu::Config::default());
-    blit_desktop::run::<App>(Config {
-        window: WindowAttributes::default()
-            .with_title("blit / demo")
-            .with_inner_size(LogicalSize::new(1120, 800)),
-        context: DesktopContext::new(graphics),
-    })
+    blit_desktop::run(
+        Config {
+            window: WindowAttributes::default()
+                .with_title("blit / demo")
+                .with_inner_size(LogicalSize::new(1120, 800)),
+            context: DesktopContext::new(graphics),
+        },
+        |_, _, context| {
+            context.profiler.set_enabled(true);
+            App::default()
+        },
+    )
     .unwrap();
 }
 
@@ -112,11 +118,6 @@ impl Application for App {
     #[cfg(feature = "wgpu")]
     type Graphics = wgpu::Backend;
     type Context = DesktopContext;
-
-    fn new(_: EventLoopProxy<Self::Input>, _: TaskScope<Self>, context: &mut DesktopContext) -> Self {
-        context.profiler.set_enabled(true);
-        Self::default()
-    }
 
     fn input(&mut self, _: Self::Input) {}
 

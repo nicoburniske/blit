@@ -13,6 +13,8 @@ use crate::{GraphicsBackend, GraphicsError, clipboard::Clipboard};
 pub struct DesktopContext<G> {
     pub profiler: FrameProfiler,
     pub graphics: G,
+    /// set by the window close request or by the app to exit after the frame
+    /// clear inside [`Application::build`](crate::Application::build) to cancel closing
     pub quit: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) paste_requested: bool,
