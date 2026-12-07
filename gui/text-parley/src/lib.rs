@@ -148,6 +148,7 @@ impl TextSystem for Backend {
                 },
             )
         });
+        self.sources.touch_index(source_index);
         TextRun(self.sources.handle(source_index))
     }
 
@@ -576,7 +577,7 @@ impl TextSystem for Backend {
     }
 
     fn finish_frame(&mut self) {
-        self.sources.trim_to_weight();
+        self.sources.trim_unvisited();
         self.font_faces.trim_to_weight();
     }
 }

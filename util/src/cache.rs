@@ -196,6 +196,27 @@ where
         self.trim_to_weight_if(|_, _| true);
     }
 
+    /// evicts entries not visited since the last trim until weight fits within the budget
+    pub fn trim_unvisited(&mut self) {
+        let mut remaining = self.table.len();
+        while self.weight > self.max_weight && remaining > 0 {
+            remaining -= 1;
+            if self.hand == NONE {
+                self.hand = self.tail;
+            }
+            let index = self.hand;
+            let (prev, visited) = {
+                let entry = self.entry_mut(index as usize);
+                (entry.prev, core::mem::replace(&mut entry.visited, false))
+            };
+            if visited {
+                self.hand = prev;
+                continue;
+            }
+            self.evict(index);
+        }
+    }
+
     /// evicts unvisited entries accepted by `removable` until total weight fits within the budget
     pub fn trim_to_weight_if(&mut self, mut removable: impl FnMut(&K, &V) -> bool) {
         let mut wraps = 0u8;
@@ -222,33 +243,37 @@ where
                 self.hand = prev;
                 continue;
             }
-            let SlotState::Occupied(removed) = core::mem::replace(
-                &mut self.slots[index as usize].state,
-                SlotState::Vacant {
-                    next_free: self.free_head,
-                },
-            ) else {
-                panic!("cache slot is vacant");
-            };
-            self.free_head = index;
-            self.table
-                .find_entry(removed.hash, |&candidate| candidate == index)
-                .expect("cache table missing live entry")
-                .remove();
-            self.weight -= removed.weight;
-            self.hand = removed.prev;
-            if self.head == index {
-                self.head = removed.next;
-            }
-            if self.tail == index {
-                self.tail = removed.prev;
-            }
-            if removed.prev != NONE {
-                self.entry_mut(removed.prev as usize).next = removed.next;
-            }
-            if removed.next != NONE {
-                self.entry_mut(removed.next as usize).prev = removed.prev;
-            }
+            self.evict(index);
+        }
+    }
+
+    fn evict(&mut self, index: u32) {
+        let SlotState::Occupied(removed) = core::mem::replace(
+            &mut self.slots[index as usize].state,
+            SlotState::Vacant {
+                next_free: self.free_head,
+            },
+        ) else {
+            panic!("cache slot is vacant");
+        };
+        self.free_head = index;
+        self.table
+            .find_entry(removed.hash, |&candidate| candidate == index)
+            .expect("cache table missing live entry")
+            .remove();
+        self.weight -= removed.weight;
+        self.hand = removed.prev;
+        if self.head == index {
+            self.head = removed.next;
+        }
+        if self.tail == index {
+            self.tail = removed.prev;
+        }
+        if removed.prev != NONE {
+            self.entry_mut(removed.prev as usize).next = removed.next;
+        }
+        if removed.next != NONE {
+            self.entry_mut(removed.next as usize).prev = removed.prev;
         }
     }
 
