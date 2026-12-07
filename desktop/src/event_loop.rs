@@ -213,7 +213,8 @@ impl<A: Application> Runner<A> {
             return;
         };
         let size = active.window.inner_size();
-        if active.suspended || active.occluded || size.width == 0 || size.height == 0 {
+        let can_render = !active.suspended && !active.occluded && size.width > 0 && size.height > 0;
+        if !can_render && !active.context.as_mut().quit {
             active.render_deferred = true;
             return;
         }
@@ -226,6 +227,7 @@ impl<A: Application> Runner<A> {
             && !active.tree.has_pending_redraw()
             && !timer_due
             && active.context.as_mut().pending_paste.is_none()
+            && !active.context.as_mut().quit
         {
             return;
         }
@@ -266,6 +268,12 @@ impl<A: Application> Runner<A> {
             {
                 clipboard.request_paste(active.proxy.clone());
             }
+        }
+        if !can_render {
+            active.context.as_mut().profiler.cancel_frame();
+            active.tree.request_frame();
+            active.render_deferred = true;
+            return;
         }
         active.tree.paint(
             &mut active.context,
@@ -395,7 +403,16 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             return;
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                active.context.as_mut().quit = true;
+                active.tree.request_frame();
+                let size = active.window.inner_size();
+                if active.suspended || active.occluded || size.width == 0 || size.height == 0 {
+                    self.redraw(event_loop);
+                } else {
+                    active.window.request_redraw();
+                }
+            }
             WindowEvent::Resized(size) => {
                 if let Err(error) = active.resize(size) {
                     self.fail(event_loop, error);
