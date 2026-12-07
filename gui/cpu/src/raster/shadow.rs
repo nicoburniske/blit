@@ -106,12 +106,22 @@ impl<P: Pixel> crate::Render<P> for Renderer {
             }
             let blur = math::ceilf(shadow.blur.max(0.0) * scale_factor).min(P::MAX_BLUR_RADIUS as f32) as i32;
             let diameter = blur.checked_mul(2)?;
+            let radii = Radii::new(radius, scale_factor, shape.width, shape.height);
+            let max_radius = i32::from(
+                radii
+                    .top_left
+                    .max(radii.top_right)
+                    .max(radii.bottom_right)
+                    .max(radii.bottom_left),
+            );
+            // smallest shape that still has a flat center pixel for the nine slice
+            let min_extent = (max_radius + blur) * 2 + 1;
             (
                 KeyData {
-                    width: shape.width,
-                    height: shape.height,
+                    width: shape.width.min(min_extent),
+                    height: shape.height.min(min_extent),
                     blur,
-                    radii: Radii::new(radius, scale_factor, shape.width, shape.height),
+                    radii,
                     offset_x: 0,
                     offset_y: 0,
                     spread: 0,
@@ -126,8 +136,8 @@ impl<P: Pixel> crate::Render<P> for Renderer {
             )
         };
         let (cached, _) = self.entries.try_get_or_insert(key, |key| {
-            let width = bounds.width as usize;
-            let height = bounds.height as usize;
+            let pad = if key.inset { 0 } else { key.blur * 2 };
+            let (width, height) = ((key.width + pad) as usize, (key.height + pad) as usize);
             let mut alpha = if key.inset {
                 let margin = key
                     .blur
