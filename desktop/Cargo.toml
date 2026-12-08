@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "desktop backend for blit on linux and macos"
+description = "desktop backend for blit on linux, macos, and windows"
 
 [features]
 cpu = ["dep:blit-cpu", "blit-cpu/std", "dep:softbuffer"]
@@ -35,6 +35,12 @@ objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSPa
 objc2-foundation = { version = "0.2.2", default-features = false, features = ["NSArray", "NSString"] }
 softbuffer = { version = "0.4.8", default-features = false, optional = true }
 wgpu = { workspace = true, features = ["std", "metal"], optional = true }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+clipboard-win = "5.5.0"
+softbuffer = { version = "0.4.8", default-features = false, optional = true }
+wgpu = { workspace = true, features = ["std", "dx12"], optional = true }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 
 [lints]

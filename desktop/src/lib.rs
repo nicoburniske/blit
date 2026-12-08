@@ -1,6 +1,6 @@
 //! runs blit in a native window
 //!
-//! supports wayland on linux and macos
+//! supports wayland on linux, macos, and windows
 //!
 //! implement [`Application`] and pass it to [`run`]
 //!
@@ -16,8 +16,8 @@
 //! wrap [`DesktopContext`] in your own struct, implement [`AsMut<DesktopContext<G>>`](AsMut) and
 //! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("blit-desktop currently supports Linux and macOS only");
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
 
 pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
 pub use winit;

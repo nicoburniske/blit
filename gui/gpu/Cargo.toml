@@ -18,7 +18,7 @@ wgpu = { workspace = true, features = ["std", "wgsl"] }
 blit-text-parley.workspace = true
 wgpu = { workspace = true, features = ["noop", "wgsl"] }
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
 pollster.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -26,6 +26,9 @@ wgpu = { workspace = true, features = ["vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 wgpu = { workspace = true, features = ["metal"] }
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+wgpu = { workspace = true, features = ["dx12"] }
 
 [lints]
 workspace = true

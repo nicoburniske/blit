@@ -91,3 +91,25 @@ impl Clipboard {
         }
     }
 }
+
+#[cfg(target_os = "windows")]
+pub struct Clipboard;
+
+#[cfg(target_os = "windows")]
+impl Clipboard {
+    pub fn new(_: Arc<Window>) -> Option<Self> {
+        Some(Self)
+    }
+
+    pub fn copy(&mut self, text: &str) {
+        let _ = clipboard_win::set_clipboard_string(text);
+    }
+
+    pub fn request_paste<T: Send + 'static>(&self, proxy: EventLoopProxy<Event<T>>) {
+        if let Ok(text) = clipboard_win::get_clipboard_string()
+            && !text.is_empty()
+        {
+            let _ = proxy.send_event(Event::Paste(text));
+        }
+    }
+}
