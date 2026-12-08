@@ -4,7 +4,10 @@ use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Trans
 use blit_desktop::cpu;
 #[cfg(feature = "wgpu")]
 use blit_desktop::wgpu;
-use blit_desktop::{Application, Config, WindowAttributes, winit::dpi::LogicalSize};
+use blit_desktop::{
+    Application,
+    winit::{dpi::LogicalSize, window::WindowAttributes},
+};
 use blit_gui::{
     color::Color,
     mesh::{Mesh, MeshVertex},
@@ -48,20 +51,18 @@ fn main() {
     families.push(FontFamilyName::named("Noto Color Emoji"));
     families.push(FontFamilyName::named("Apple Color Emoji"));
     let text = text.font(FontId::default(), families);
-    #[cfg(not(feature = "wgpu"))]
-    let graphics = cpu::Backend::new(text, cpu::Config::default());
-    #[cfg(feature = "wgpu")]
-    let graphics = wgpu::Backend::new(text, wgpu::Config::default());
     blit_desktop::run(
-        Config {
-            window: WindowAttributes::default()
-                .with_title("blit / demo")
-                .with_inner_size(LogicalSize::new(1120, 800)),
-            context: DesktopContext::new(graphics),
-        },
-        |_, _, context| {
+        WindowAttributes::default()
+            .with_title("blit / demo")
+            .with_inner_size(LogicalSize::new(1120, 800)),
+        |_, _, window| {
+            #[cfg(not(feature = "wgpu"))]
+            let graphics = cpu::Backend::new(window.clone(), text, cpu::Config::default())?;
+            #[cfg(feature = "wgpu")]
+            let graphics = wgpu::Backend::new(window.clone(), text, wgpu::Config::default())?;
+            let mut context = DesktopContext::new(window, graphics);
             context.profiler.set_enabled(true);
-            App::default()
+            Ok((App::default(), context))
         },
     )
     .unwrap();

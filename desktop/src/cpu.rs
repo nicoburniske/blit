@@ -15,21 +15,25 @@ use winit::{dpi::PhysicalSize, window::Window};
 use crate::{GraphicsBackend, GraphicsError};
 
 pub struct Backend {
-    active: Option<Active>,
+    window: Arc<Window>,
+    surface: Surface<Arc<Window>, Arc<Window>>,
     renderer: Renderer<DesktopBuffer, Scanline>,
     damage: Vec<Rect>,
     stages: Stages,
 }
 
 impl Backend {
-    pub fn new(text: impl TextSystem, config: Config) -> Self {
+    pub fn new(window: Arc<Window>, text: impl TextSystem, config: Config) -> Result<Self, GraphicsError> {
+        let context = Context::new(window.clone())?;
+        let surface = Surface::new(&context, window.clone())?;
         let renderer = Renderer::new(DesktopBuffer::new(1, 1), Box::new(text), config).strategy(Scanline::default());
-        Self {
-            active: None,
+        Ok(Self {
+            window,
+            surface,
             renderer,
             damage: Vec::new(),
             stages: Stages::default(),
-        }
+        })
     }
 
     pub fn register<R: 'static>(mut self, renderer: R) -> Self {
@@ -68,29 +72,15 @@ impl blit_gui::Context for Backend {
 }
 
 impl GraphicsBackend for Backend {
-    fn create_image(&mut self, data: ImageData) -> Result<ImageHandle, GraphicsError> {
-        Ok(self.renderer.create_image(data))
-    }
-
-    fn resume(&mut self, window: Arc<Window>) -> Result<(), GraphicsError> {
-        let context = Context::new(window.clone())?;
-        let surface = Surface::new(&context, window.clone())?;
-        self.active = Some(Active { window, surface });
-        Ok(())
-    }
-
-    fn suspend(&mut self) {
-        self.active = None;
+    fn create_image(&mut self, data: ImageData) -> ImageHandle {
+        self.renderer.create_image(data)
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError> {
-        let Some(active) = &mut self.active else {
-            return Ok(());
-        };
         let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
         };
-        active.surface.resize(width, height)?;
+        self.surface.resize(width, height)?;
         self.renderer
             .buffer_mut()
             .resize(size.width as usize, size.height as usize);
@@ -122,10 +112,7 @@ impl GraphicsBackend for Backend {
     }
 
     fn render(&mut self, profiler: &mut FrameProfiler, started_at: Instant) -> Result<bool, GraphicsError> {
-        let Some(active) = &mut self.active else {
-            return Ok(false);
-        };
-        let mut buffer = active.surface.buffer_mut()?;
+        let mut buffer = self.surface.buffer_mut()?;
         let age = buffer.age();
         profiler.mark(self.stages.present, || started_at.elapsed());
         self.renderer.buffer_mut().set(&mut buffer);
@@ -140,7 +127,7 @@ impl GraphicsBackend for Backend {
                 height: NonZeroU32::new(u32::try_from(rect.height).ok()?)?,
             })
         }));
-        active.window.pre_present_notify();
+        self.window.pre_present_notify();
         buffer.present_with_damage(&self.damage)?;
         profiler.mark(self.stages.present, || started_at.elapsed());
         Ok(true)
@@ -151,11 +138,6 @@ impl GraphicsBackend for Backend {
 struct Stages {
     raster: StageId,
     present: StageId,
-}
-
-struct Active {
-    window: Arc<Window>,
-    surface: Surface<Arc<Window>, Arc<Window>>,
 }
 
 struct DesktopBuffer {

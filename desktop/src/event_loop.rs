@@ -19,7 +19,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Application, Config, EventLoopProxy, GraphicsBackend, RunError, TaskScope, clipboard::Clipboard};
+use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunError, TaskScope};
 
 pub enum Event<T> {
     Input(T),
@@ -27,19 +27,16 @@ pub enum Event<T> {
     Paste(String),
 }
 
-pub fn run<A, C>(
-    config: Config<C>,
-    init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut C) -> A,
-) -> Result<(), RunError>
-where
-    A: Application<Context = C>,
-    C: blit::Context<Scalar = f32> + AsMut<crate::DesktopContext<A::Graphics>>,
-{
+/// runs the desktop event loop, see [`Session::new`] for initialization
+pub fn run<A: Application>(
+    window: WindowAttributes,
+    init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
+) -> Result<(), RunError> {
     let Session {
         event_loop,
         mut runner,
         active,
-    } = Session::new(config, init)?;
+    } = Session::new(window, init)?;
     if active {
         event_loop.run_app(&mut runner)?;
     }
@@ -55,17 +52,13 @@ pub struct Session<A: Application> {
 }
 
 impl<A: Application> Session<A> {
-    /// creates a session, opens the window, and runs `init` once graphics are ready
-    pub fn new<C>(
-        config: Config<C>,
-        init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut C) -> A,
-    ) -> Result<Self, RunError>
-    where
-        A: Application<Context = C>,
-        C: blit::Context<Scalar = f32> + AsMut<crate::DesktopContext<A::Graphics>>,
-    {
+    /// creates a session, opens the window, and runs `init` to construct the app and its context
+    pub fn new(
+        window: WindowAttributes,
+        init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
+    ) -> Result<Self, RunError> {
         struct Bootstrap<A: Application, F> {
-            pending: Option<(WindowAttributes, A::Context, Stages, EventLoopProxy<A::Input>, F)>,
+            pending: Option<(WindowAttributes, EventLoopProxy<A::Input>, F)>,
             runner: Option<Runner<A>>,
             error: Option<RunError>,
         }
@@ -73,31 +66,29 @@ impl<A: Application> Session<A> {
         impl<A, F> ApplicationHandler<Event<A::Input>> for Bootstrap<A, F>
         where
             A: Application,
-            F: FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, &mut A::Context) -> A,
+            F: FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
         {
             fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-                let Some((window, mut context, stages, input, init)) = self.pending.take() else {
-                    if let Some(runner) = &mut self.runner {
-                        runner.resumed(event_loop);
-                    }
+                let Some((window, input, init)) = self.pending.take() else {
                     return;
                 };
                 let setup = || -> Result<Runner<A>, RunError> {
                     let window = Arc::new(event_loop.create_window(window)?);
                     let size = window.inner_size();
-                    {
-                        let desktop = context.as_mut();
-                        desktop.graphics.resume(window.clone())?;
-                        desktop.graphics.set_scale(window.scale_factor() as f32);
-                        desktop.clipboard = Clipboard::new(window.clone());
-                        desktop.window = Some(window.clone());
-                    }
                     let proxy = input.inner.clone();
                     let wake = proxy.clone();
                     let executor = LocalExecutor::new(move || {
                         let _ = wake.send_event(Event::TasksReady);
                     });
-                    let app = init(input, executor.root(), &mut context);
+                    let (app, mut context) = init(input, executor.root(), window.clone())?;
+                    let desktop = context.as_mut();
+                    desktop.graphics.set_scale(window.scale_factor() as f32);
+                    let stages = Stages {
+                        build: desktop.profiler.register("build"),
+                        layout: desktop.profiler.register("layout"),
+                        paint: desktop.profiler.register("paint"),
+                    };
+                    desktop.graphics.register_profiler(&mut desktop.profiler);
                     let mut runner = Runner {
                         app,
                         executor,
@@ -109,7 +100,6 @@ impl<A: Application> Session<A> {
                         ui_scale: 1.0,
                         render_deferred: false,
                         occluded: false,
-                        suspended: false,
                         inputs: Vec::new(),
                         cursor: None,
                         modifiers: Modifiers::NONE,
@@ -125,12 +115,6 @@ impl<A: Application> Session<A> {
                         self.error = Some(error);
                         event_loop.exit();
                     }
-                }
-            }
-
-            fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-                if let Some(runner) = &mut self.runner {
-                    runner.suspended(event_loop);
                 }
             }
 
@@ -153,20 +137,12 @@ impl<A: Application> Session<A> {
             }
         }
 
-        let Config { window, mut context } = config;
-        let desktop = context.as_mut();
-        let stages = Stages {
-            build: desktop.profiler.register("build"),
-            layout: desktop.profiler.register("layout"),
-            paint: desktop.profiler.register("paint"),
-        };
-        desktop.graphics.register_profiler(&mut desktop.profiler);
         let mut event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
         let input = EventLoopProxy {
             inner: event_loop.create_proxy(),
         };
         let mut bootstrap = Bootstrap {
-            pending: Some((window, context, stages, input, init)),
+            pending: Some((window, input, init)),
             runner: None,
             error: None,
         };
@@ -212,7 +188,6 @@ struct Runner<A: Application> {
     ui_scale: f32,
     render_deferred: bool,
     occluded: bool,
-    suspended: bool,
     inputs: Vec<Input<f32>>,
     cursor: Option<PhysicalPosition<f64>>,
     modifiers: Modifiers,
@@ -299,7 +274,7 @@ impl<A: Application> Runner<A> {
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         let size = self.window.inner_size();
-        let can_render = !self.suspended && !self.occluded && size.width > 0 && size.height > 0;
+        let can_render = !self.occluded && size.width > 0 && size.height > 0;
         if !can_render && !self.context.as_mut().quit {
             self.render_deferred = true;
             return;
@@ -389,26 +364,7 @@ impl<A: Application> Runner<A> {
 }
 
 impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.suspended {
-            return;
-        }
-        if let Err(error) = self.context.as_mut().graphics.resume(self.window.clone()) {
-            return self.fail(event_loop, error);
-        }
-        self.suspended = false;
-        let size = self.window.inner_size();
-        if let Err(error) = self.resize(size) {
-            self.fail(event_loop, error);
-        }
-    }
-
-    fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.context.as_mut().graphics.suspend();
-        self.suspended = true;
-        self.render_deferred = true;
-        self.cancel_inputs();
-    }
+    fn resumed(&mut self, _: &ActiveEventLoop) {}
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: Event<A::Input>) {
         let request_frame = match event {

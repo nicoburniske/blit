@@ -21,8 +21,6 @@ compile_error!("blit-desktop currently supports Linux, macOS, and Windows only")
 
 pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
 pub use winit;
-pub use winit::event_loop::EventLoopClosed;
-pub use winit::window::WindowAttributes;
 
 pub use self::{
     context::DesktopContext,
@@ -37,7 +35,7 @@ mod event_loop;
 #[cfg(feature = "wgpu")]
 pub mod wgpu;
 
-use std::{error::Error, fmt, sync::Arc, time::Instant};
+use std::{error::Error, fmt, time::Instant};
 
 use blit::LogicalRect;
 use blit_gui::{
@@ -45,22 +43,15 @@ use blit_gui::{
     style::BorderRadius,
 };
 use blit_profile::FrameProfiler;
-use winit::{dpi::PhysicalSize, event_loop::EventLoopProxy as WinitEventLoopProxy, window::Window};
-
-pub struct Config<C> {
-    /// Initial window settings. Use `WindowAttributes::default()` for platform defaults.
-    pub window: WindowAttributes,
-    pub context: C,
-}
+use winit::{
+    dpi::PhysicalSize,
+    event_loop::{EventLoopClosed, EventLoopProxy as WinitEventLoopProxy},
+};
 
 pub type GraphicsError = Box<dyn Error>;
 
 pub trait GraphicsBackend: blit_gui::Context + 'static {
-    fn create_image(&mut self, data: ImageData) -> Result<ImageHandle, GraphicsError>;
-
-    fn resume(&mut self, window: Arc<Window>) -> Result<(), GraphicsError>;
-
-    fn suspend(&mut self);
+    fn create_image(&mut self, data: ImageData) -> ImageHandle;
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError>;
 
