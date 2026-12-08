@@ -1,51 +1,36 @@
 use std::sync::Arc;
 
 use blit::{LogicalRect, Paint};
-use blit_gui::{
-    image::{ImageData, ImageHandle},
-    text::TextSystem,
-};
+use blit_gui::text::TextSystem;
 use blit_profile::FrameProfiler;
 use winit::window::Window;
 
-use crate::{GraphicsBackend, GraphicsError, clipboard::Clipboard};
+use crate::{GraphicsBackend, clipboard::Clipboard};
 
 pub struct DesktopContext<G> {
     pub profiler: FrameProfiler,
     pub graphics: G,
+    pub window: Arc<Window>,
     /// set by the window close request or by the app to exit after the frame
     /// clear inside [`Application::build`](crate::Application::build) to cancel closing
     pub quit: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) paste_requested: bool,
     pub(crate) pending_paste: Option<String>,
-    pub(crate) window: Option<Arc<Window>>,
 }
 
 impl<G: GraphicsBackend> DesktopContext<G> {
-    pub fn new(graphics: G) -> Self {
+    pub fn new(window: Arc<Window>, graphics: G) -> Self {
+        let clipboard = Clipboard::new(window.clone());
         Self {
             profiler: FrameProfiler::default(),
             graphics,
+            window,
             quit: false,
-            clipboard: None,
+            clipboard,
             paste_requested: false,
             pending_paste: None,
-            window: None,
         }
-    }
-
-    /// Sets the native window title and returns whether a window was available.
-    pub fn set_title(&self, title: &str) -> bool {
-        let Some(window) = &self.window else {
-            return false;
-        };
-        window.set_title(title);
-        true
-    }
-
-    pub fn create_image(&mut self, data: ImageData) -> Result<ImageHandle, GraphicsError> {
-        self.graphics.create_image(data)
     }
 }
 
