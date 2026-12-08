@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, LogicalRect, Paint, Sides, StrSource, Widget};
+use blit::{KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
 use blit_gui::{
     Context,
     color::Color,
@@ -29,14 +29,12 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C> for TextInput<'_>
-where
-    C: Context + blit_widget::Context + blit_widget::Clipboard,
-    C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
-{
-    type Response = TextInputResponse;
-
-    fn build(self, mut ui: blit::Ui<'_, C>) -> Self::Response {
+impl TextInput<'_> {
+    pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
+    where
+        C: Context + blit_widget::Context + blit_widget::Clipboard,
+        C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
+    {
         let Self {
             state,
             multiline,

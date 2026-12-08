@@ -1,6 +1,6 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{LogicalPoint, LogicalRect, Paint, Ui, Widget, state};
+use blit::{Content, LogicalPoint, LogicalRect, Paint, Ui};
 
 use crate::{color::Color, style::BorderRadius};
 
@@ -31,13 +31,11 @@ impl Shadow {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Shadow
+impl<C> Content<C> for Shadow
 where
     C: Paint<Self, Scalar = f32>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }
 }

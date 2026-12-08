@@ -32,11 +32,13 @@ fn keyboard_input_bubbles_until_claimed() {
         }
         let mut root = ui.layout(Overlay);
         let mut branch = |parent_key, parent, child_key, child| {
-            let mut branch = root.child_in(Scope::ROOT, parent_key);
+            let mut branch = root.child().key(Scope::ROOT, parent_key).ui();
             let parent = branch.interact(Keyboard(parent, None));
             let child = branch
                 .layout(Overlay)
-                .child_in(Scope::ROOT, child_key)
+                .child()
+                .key(Scope::ROOT, child_key)
+                .ui()
                 .interact(Keyboard(child, Some(child)));
             [parent, child]
         };
@@ -172,7 +174,8 @@ fn deepest_gesture_captures_first() {
         let child = ui.node(child_id).interact(CAPTURE)[0];
         let parent = ui.interact(CAPTURE)[0];
         let mut root = ui.layout(Overlay);
-        root.child_in(Scope::ROOT, child_key)
+        root.child()
+            .key(Scope::ROOT, child_key)
             .insert(Fill('C', Size::uniform(200.0)));
         (parent, child)
     };
@@ -200,14 +203,13 @@ fn gestures_on_one_widget_share_captures() {
 
 #[test]
 fn unmounted_owner_retires_contact() {
-    let child = 1000;
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let mounted = Cell::new(true);
     let build = |mut ui: Ui<'_>| {
         let root = ui.interact(WATCH)[0];
         let mut layout = ui.layout(Overlay);
         let owned = mounted.get().then(|| {
-            let mut child = layout.child_in(Scope::ROOT, child);
+            let mut child = layout.child().ui();
             child.insert(Fill('B', Size::uniform(200.0)));
             child.interact(CAPTURE)[0]
         });
@@ -246,7 +248,7 @@ fn gesture_state_lives_while_requested() {
         let mut updates = [None; 4];
         let (start, end) = rows.get();
         for (row, updates) in updates.iter_mut().enumerate().take(end).skip(start) {
-            let mut child = root.child_in(Scope::ROOT, row);
+            let mut child = root.child().key(Scope::ROOT, row).ui();
             child.interact(Hover);
             *updates = Some(child.interact(Count));
         }
@@ -280,8 +282,10 @@ fn named_kinds_follow_reordered_nodes() {
         let mut root = ui.layout(Rects);
         for (index, id) in order.get().into_iter().enumerate() {
             if let Some(id) = id {
-                root.child_in(Scope::ROOT, id)
-                    .item(Rect::new(index as f32 * 50.0, 0.0, 50.0, 100.0));
+                root.child()
+                    .key(Scope::ROOT, id)
+                    .item(Rect::new(index as f32 * 50.0, 0.0, 50.0, 100.0))
+                    .insert(());
             }
         }
         responses
@@ -354,7 +358,7 @@ fn kind_requested_twice_keeps_one_slot() {
     let build = |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
         for id in 0..64 {
-            let mut child = root.child_in(Scope::ROOT, id);
+            let mut child = root.child().key(Scope::ROOT, id).ui();
             child.interact(Count);
             child.interact(Count);
         }
@@ -383,8 +387,10 @@ fn tapping_unregistered_background_clears_focus() {
             }
             let mut root = ui.layout(Rects);
             let mut field = root
-                .child_in(Scope::ROOT, field)
-                .item(Rect::new(0.0, 0.0, 100.0, 200.0));
+                .child()
+                .key(Scope::ROOT, field)
+                .item(Rect::new(0.0, 0.0, 100.0, 200.0))
+                .ui();
             field.interact(WATCH);
             field.focused()
         };
@@ -402,17 +408,14 @@ fn tapping_unregistered_background_clears_focus() {
 fn clipping() {
     let (mut tree, mut context) = tree(Size::new(5.0, 1.0));
     let build = |ui: Ui<'_>| {
-        ui.layout(Overlay)
-            .child()
-            .layout(Fixed(Size::new(3.0, 1.0)))
-            .clip(0.0)
-            .child()
-            .build(|mut ui: Ui<'_>| {
-                let seen = ui.interact(WATCH)[0].is_some();
-                let wheel = ui.interact(Wheel);
-                ui.insert(Fill('C', Size::new(5.0, 1.0)));
-                (seen, wheel)
-            })
+        let mut root = ui.layout(Overlay);
+        let mut outer = root.child().layout(Fixed(Size::new(3.0, 1.0)));
+        outer.clip(0.0);
+        let mut child = outer.child().ui();
+        let seen = child.interact(WATCH)[0].is_some();
+        let wheel = child.interact(Wheel);
+        child.insert(Fill('C', Size::new(5.0, 1.0)));
+        (seen, wheel)
     };
     render(&mut tree, &mut context, &build);
     for (phase, x, inside) in [(Down, 4.5, false), (Up, 4.5, false), (Down, 2.5, true)] {
@@ -449,9 +452,10 @@ fn rounded_clip() {
     // full radii round every corner, a single radius leaves the bottom right square
     for (radius, square) in [(Corners::all(2.0), false), (Corners::new().top_left(2.0), true)] {
         let build = |ui: Ui<'_>| {
-            let mut root = ui.clip(radius).layout(Rects);
-            let mut child = root.child().item(child).clip(0.0);
-            child.insert(Fill('C', Size::uniform(1.0)));
+            let mut root = ui.layout(Rects);
+            root.clip(radius);
+            let mut child = root.child().item(child).ui();
+            child.clip(0.0).insert(Fill('C', Size::uniform(1.0)));
             child.interact(WATCH)[0].is_some()
         };
         render(&mut tree, &mut context, &build);
@@ -482,7 +486,7 @@ fn input_settles_against_its_layout() {
             offset.set(100.0);
         }
         let mut root = ui.layout(Rects);
-        let mut row = root.child().item(Rect::new(offset.get(), 0.0, 100.0, 200.0));
+        let mut row = root.child().item(Rect::new(offset.get(), 0.0, 100.0, 200.0)).ui();
         row.interact(Hover)
     };
     render(&mut tree, &mut context, &build);
@@ -512,7 +516,7 @@ fn removed_scroll_owner_keeps_its_sequence() {
     let owner = Cell::new(1100);
     let build = |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        let mut list = root.child_in(Scope::ROOT, owner.get());
+        let mut list = root.child().key(Scope::ROOT, owner.get()).ui();
         list.insert(Fill('L', Size::uniform(200.0)));
         list.interact(Wheel)
     };
@@ -545,7 +549,7 @@ fn focus_within_reads_the_previous_layout() {
         let mut list = ui.layout(Rects);
         // before any child is built
         seen.set(list.focus_within());
-        let mut field = list.child_in(Scope::ROOT, 0).item(Rect::new(0.0, 0.0, 10.0, 10.0));
+        let mut field = list.child().item(Rect::new(0.0, 0.0, 10.0, 10.0)).ui();
         field.interact(WATCH);
         child.set(Some(field.id()));
         if focus.get() {
@@ -571,7 +575,11 @@ fn focused_descendant_scrolls_into_view() {
         let mut list = ui.layout(Rects);
         for index in 0..10 {
             let y = index as f32 * 30.0 - offset.get();
-            let mut field = list.child_in(Scope::ROOT, index).item(Rect::new(0.0, y, 100.0, 30.0));
+            let mut field = list
+                .child()
+                .key(Scope::ROOT, index)
+                .item(Rect::new(0.0, y, 100.0, 30.0))
+                .ui();
             field.interact(WATCH);
             if request.get() == Some(index) {
                 field.focus();
@@ -612,7 +620,7 @@ fn unmounted_target_cancels_pending_contact() {
         let root = ui.interact(WATCH)[0];
         let mut layout = ui.layout(Overlay);
         if mounted.get() {
-            let mut child = layout.child();
+            let mut child = layout.child().ui();
             child.insert(Fill('B', Size::uniform(200.0)));
             child.interact(WATCH);
         }

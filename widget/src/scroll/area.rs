@@ -1,7 +1,4 @@
-use blit::{
-    Animation, Axis, Id, Rect, Scalar, Scope, Ui,
-    state::{NoLayout, Open},
-};
+use blit::{Animation, Axis, Container, Id, Rect, Scalar, Scope, Ui};
 
 use super::{CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, Scrollbar, THUMB, TRACK, animate, update};
 use crate::Context;
@@ -23,10 +20,9 @@ blit::builder! {
 }
 
 impl<'state, T: Scalar> Scroll<'state, T> {
-    pub fn begin<'ui, C, S>(self, mut ui: Ui<'ui, C, S>) -> ScrollContent<'state, 'ui, C>
+    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> ScrollContent<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
-        S: NoLayout,
     {
         let Self {
             state,
@@ -59,17 +55,16 @@ impl<'state, T: Scalar> Scroll<'state, T> {
             }
         };
         let offset = state.offset;
-        let viewport = ui
-            .layout(ScrollLayout {
-                axis,
-                offset,
-                viewport_extent: state.viewport_extent,
-                scrollbar: Scrollbar {
-                    minimum: minimum_thumb_extent,
-                    floating,
-                },
-            })
-            .clip(T::ZERO);
+        ui.clip(T::ZERO);
+        let viewport = ui.layout(ScrollLayout {
+            axis,
+            offset,
+            viewport_extent: state.viewport_extent,
+            scrollbar: Scrollbar {
+                minimum: minimum_thumb_extent,
+                floating,
+            },
+        });
         ScrollContent {
             state,
             viewport,
@@ -87,7 +82,7 @@ impl<'state, T: Scalar> Scroll<'state, T> {
 #[must_use]
 pub struct ScrollContent<'state, 'ui, C: Context> {
     state: &'state mut ScrollState<C::Scalar>,
-    viewport: Ui<'ui, C, Open<ScrollLayout<C::Scalar>>>,
+    viewport: Container<'ui, C, ScrollLayout<C::Scalar>>,
     parts: Scope,
     axis: Axis,
     animation: Animation,
@@ -100,15 +95,18 @@ pub struct ScrollContent<'state, 'ui, C: Context> {
 impl<'ui, C: Context> ScrollContent<'_, 'ui, C> {
     pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ScrollBar<'ui, C> {
         let mut revealed = None;
-        self.viewport
-            .child_in(self.parts, CONTENT)
-            .item(ScrollItem::Content)
-            .build(|mut ui: Ui<'_, C>| {
-                if let Some(target) = self.reveal {
-                    revealed = ui.area().zip(ui.node(target).area());
-                }
-                content(ui)
-            });
+        {
+            let mut ui = self
+                .viewport
+                .child()
+                .key(self.parts, CONTENT)
+                .item(ScrollItem::Content)
+                .ui();
+            if let Some(target) = self.reveal {
+                revealed = ui.area().zip(ui.node(target).area());
+            }
+            content(ui);
+        }
         match (self.reveal, revealed) {
             (Some(_), Some((content, node))) => {
                 self.state.request.target = Goal::Offset(reveal_offset(self.state, self.axis, content, node));
@@ -133,22 +131,28 @@ impl<'ui, C: Context> ScrollContent<'_, 'ui, C> {
 
 #[must_use]
 pub struct ScrollBar<'a, C: Context> {
-    viewport: Ui<'a, C, Open<ScrollLayout<C::Scalar>>>,
+    viewport: Container<'a, C, ScrollLayout<C::Scalar>>,
     parts: Scope,
     thumb_active: bool,
 }
 
 impl<C: Context> ScrollBar<'_, C> {
     pub fn scrollbar(mut self, track: impl FnOnce(Ui<'_, C>), thumb: impl FnOnce(Ui<'_, C>, bool)) {
-        self.viewport
-            .child_in(self.parts, TRACK)
-            .item(ScrollItem::Track)
-            .build(track);
+        track(
+            self.viewport
+                .child()
+                .key(self.parts, TRACK)
+                .item(ScrollItem::Track)
+                .ui(),
+        );
         let thumb_active = self.thumb_active;
-        self.viewport
-            .child_in(self.parts, THUMB)
+        let ui = self
+            .viewport
+            .child()
+            .key(self.parts, THUMB)
             .item(ScrollItem::Thumb)
-            .build(|ui: Ui<'_, C>| thumb(ui, thumb_active));
+            .ui();
+        thumb(ui, thumb_active);
     }
 }
 

@@ -23,7 +23,7 @@ fn sites(bencher: divan::Bencher) {
 fn keys(bencher: divan::Bencher) {
     frames(bencher, |mut root, _| {
         for index in 0..COUNT {
-            root.child_in(Scope::ROOT, index).insert(());
+            root.child().key(Scope::ROOT, index).insert(());
         }
     });
 }
@@ -50,13 +50,13 @@ fn tree_keys(bencher: divan::Bencher) {
     frames(bencher, |mut root, _| {
         let scope = root.scope();
         for i in 0..10u32 {
-            let mut a = root.child_in(scope, i).layout(Stack);
+            let mut a = root.child().key(scope, i).layout(Stack);
             let scope = a.scope();
             for j in 0..10u32 {
-                let mut b = a.child_in(scope, j).layout(Stack);
+                let mut b = a.child().key(scope, j).layout(Stack);
                 let scope = b.scope();
                 for k in 0..10u32 {
-                    b.child_in(scope, k).insert(());
+                    b.child().key(scope, k).insert(());
                 }
             }
         }
@@ -68,7 +68,7 @@ fn tree_keys(bencher: divan::Bencher) {
 fn keys_rotating(bencher: divan::Bencher) {
     frames(bencher, |mut root, frame| {
         for index in 0..COUNT {
-            root.child_in(Scope::ROOT, (index + frame) % COUNT).insert(());
+            root.child().key(Scope::ROOT, (index + frame) % COUNT).insert(());
         }
     });
 }
@@ -78,7 +78,7 @@ fn keys_rotating(bencher: divan::Bencher) {
 fn keys_scrolling(bencher: divan::Bencher) {
     frames(bencher, |mut root, frame| {
         for index in frame..frame + COUNT {
-            root.child_in(Scope::ROOT, index).insert(());
+            root.child().key(Scope::ROOT, index).insert(());
         }
     });
 }
@@ -124,7 +124,7 @@ fn lookups(bencher: divan::Bencher) {
             black_box(root.node(id).area());
         }
         for index in 0..COUNT {
-            root.child_in(Scope::ROOT, index).insert(());
+            root.child().key(Scope::ROOT, index).insert(());
         }
     });
 }
@@ -134,7 +134,7 @@ fn lookups(bencher: divan::Bencher) {
 fn interactive(bencher: divan::Bencher) {
     frames(bencher, |mut root, _| {
         for index in 0..COUNT {
-            black_box(root.child_in(Scope::ROOT, index).interact(Hover));
+            black_box(root.child().key(Scope::ROOT, index).ui().interact(Hover));
         }
     });
 }
@@ -148,7 +148,7 @@ fn reparenting(bencher: divan::Bencher) {
             for index in 0..COUNT {
                 let moved = index % 10 == 0 && frame % 2 == 1;
                 if (index % 2 == column) != moved {
-                    parent.child_in(Scope::ROOT, index).insert(());
+                    parent.child().key(Scope::ROOT, index).insert(());
                 }
             }
         }
@@ -171,7 +171,7 @@ fn after_peak(bencher: divan::Bencher) {
 fn keys_beside_churn(bencher: divan::Bencher) {
     frames(bencher, |mut root, frame| {
         for index in 0..COUNT / 2 {
-            root.child_in(Scope::ROOT, index).insert(());
+            root.child().key(Scope::ROOT, index).insert(());
         }
         if frame % 2 == 0 {
             for _ in 0..COUNT / 2 {
@@ -182,7 +182,7 @@ fn keys_beside_churn(bencher: divan::Bencher) {
 }
 
 /// builds and lays out one frame per iteration, passing the frame number
-fn frames(bencher: divan::Bencher, build: impl for<'a> Fn(Ui<'a, (), blit::state::Open<Stack>>, u32)) {
+fn frames(bencher: divan::Bencher, build: impl for<'a> Fn(blit::Container<'a, (), Stack>, u32)) {
     let mut tree = Tree::default();
     let frame = Cell::new(0);
     let render = |tree: &mut Tree<()>| {

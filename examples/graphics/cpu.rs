@@ -14,31 +14,32 @@ pub struct View {
     tiles: tiles::View,
 }
 
-impl Widget<DesktopContext> for &mut View {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let mut stage = ui.layout(()).clip(0.0);
+impl View {
+    pub fn build(&mut self, ui: Ui<'_>) {
+        let mut stage = ui.layout(());
+        stage.clip(0.0);
         stage.insert(Rectangle::new().background(colors::TRACK));
         self.dock.build(
-            &mut stage,
+            stage.child().ui(),
             &[
                 (ribbons::View::TITLE, 0),
                 (paths::View::TITLE, 1),
                 (knot::View::TITLE, 2),
                 (tiles::View::TITLE, 3),
             ],
-            |tab| {
-                let ribbons = &mut self.ribbons;
-                (tab == 0).then_some(move |ui: Ui<'_>| ribbons.controls(ui))
+            |ui, selected| {
+                if selected == 0 {
+                    self.ribbons.controls(ui);
+                }
             },
         );
-        if stage.child().build(|ui: Ui<'_>| match self.dock.selected {
-            0 => self.ribbons.build(ui, self.dock.phase),
-            1 => self.paths.build(ui, self.dock.phase),
-            2 => self.knot.build(ui, self.dock.phase),
-            _ => self.tiles.build(ui, self.dock.phase),
-        }) {
+        let paused = match self.dock.selected {
+            0 => self.ribbons.build(stage.child().ui(), self.dock.phase),
+            1 => self.paths.build(stage.child().ui(), self.dock.phase),
+            2 => self.knot.build(stage.child().ui(), self.dock.phase),
+            _ => self.tiles.build(stage.child().ui(), self.dock.phase),
+        };
+        if paused {
             self.dock.running = false;
         }
         stage.insert(Rectangle::new().border(Border::solid(1.0, colors::BORDER)));

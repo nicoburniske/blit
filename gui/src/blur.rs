@@ -1,4 +1,4 @@
-use blit::{Paint, Ui, Widget, state};
+use blit::{Content, Paint, Ui};
 
 blit::builder! {
     /// blurs previously painted content behind the drawing area
@@ -8,13 +8,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for BackdropBlur
+impl<C> Content<C> for BackdropBlur
 where
     C: Paint<Self, Scalar = f32>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }
 }

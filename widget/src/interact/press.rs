@@ -161,10 +161,7 @@ mod tests {
             let build = |mut ui: Ui<'_, TestContext>| {
                 // takes a press once it moves, like a scroll view panning
                 let pan = ui.interact(interact::drag());
-                let press = ui
-                    .layout(())
-                    .child()
-                    .build(|mut ui: Ui<'_, TestContext>| ui.interact(interact::press()));
+                let press = ui.layout(()).child().ui().interact(interact::press());
                 (pan, press)
             };
             let mut next = |input| step(&mut tree, input, build);

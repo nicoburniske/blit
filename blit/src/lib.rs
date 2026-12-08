@@ -4,16 +4,20 @@
 //!
 //! every frame builds the [`Tree`] from scratch, then lays it out and paints it
 //!
-//! 1. [`Tree::build`] runs your [`Widget`]s. they add and describe nodes, but nothing is sized
+//! 1. [`Tree::build`] builds the node tree. nodes are added and described, but nothing is sized
 //!    or drawn yet. a node defers its own content to closures from [`Ui::measure`] and
 //!    [`Ui::paint`]
 //! 2. [`Tree::layout`] sizes and positions every node, running each layout and measure closure
 //! 3. [`Tree::paint`] runs each paint closure with its node's solved area
 //!
+//! unlike cursor based immediate mode libraries, [`Ui`] is **not** a shared cursor for the entire frame.
+//! each [`Ui`] is a handle to a single node while it is being built, used to configure its
+//! properties, content, interactions, and layout
+//!
 //! # layout
 //!
 //! a node arranges its children with the [`Layout`] from [`Ui::layout`]. each child can pass
-//! the layout a [`Layout::Item`] through [`Ui::item`]
+//! the layout a [`Layout::Item`] through [`Child::item`]
 //!
 //! a layout works one axis at a time
 //!
@@ -31,15 +35,38 @@
 //!
 //! # identity
 //!
-//! every node receives a stable [`Id`] matched across frames without hashing
+//! every node receives a stable [`Id`] matched across frames without hashing:
 //!
-//! - [`Ui::child`] matches by parent and call site
-//! - [`Ui::child_in`] matches by an integer [`Key`] in a [`Scope`] (from [`Ui::scope`] or [`Scope::ROOT`])
-//! - [`Ui::resolve`] turns a scope and key into its [`Id`] before the node is built
-//! - [`Ui::node`] queries a node's previous area or attaches interactions by [`Id`]
+//! - **call site** ([`Container::child`]): matches by parent and source location. components
+//!   should take their own [`Ui`] rather than a parent [`Container`] so each caller's call site
+//!   keeps its own identity as siblings come and go, and the component stays independent of its
+//!   parent's [`Layout`]
+//! - **keyed** ([`Child::key`]): matches by an integer [`Key`] in a [`Scope`] (from [`Ui::scope`]
+//!   or [`Scope::ROOT`]), for dynamic lists or nodes that move between parents
 //!
-//! an [`Id`] stops resolving once its node is absent for a full build, so resolve from a scope
-//! and key each frame rather than storing [`Id`]s across frames
+//! [`Ui::resolve`] looks up a keyed node's [`Id`] ahead of time and [`Ui::node`] queries its
+//! previous area or attaches interactions by [`Id`]. an [`Id`] expires once its node is neither
+//! built nor referenced for a frame, so resolve it each frame rather than storing [`Id`]s
+//!
+//! **call site**
+//!
+//! ```
+//! # use blit::{Context, Ui};
+//! fn button<C: Context>(mut ui: Ui<'_, C>) {
+//!     ui.insert(());
+//! }
+//!
+//! fn toolbar<C: Context>(ui: Ui<'_, C>, show_extra: bool) {
+//!     let mut row = ui.layout(());
+//!     if show_extra {
+//!         button(row.child().ui());
+//!     }
+//!     // distinct call site, so this button keeps its identity when show_extra toggles
+//!     button(row.child().ui());
+//! }
+//! ```
+//!
+//! **keyed**
 //!
 //! ```
 //! # use blit::{Context, Ui};
@@ -48,7 +75,7 @@
 //!     let mut column = ui.layout(());
 //!     for &row in rows {
 //!         // keyed by row, so each keeps its state when the list reorders
-//!         column.child_in(scope, row).insert(());
+//!         column.child().key(scope, row).insert(());
 //!     }
 //! }
 //! ```
@@ -90,7 +117,7 @@ pub use self::{
     paint::PaintCx,
     scratch::{Scratch, ScratchBuffer, ScratchStr, StrSource},
     timer::Timer,
-    ui::{Ui, state},
+    ui::{Child, Container, NodeRef, Ui},
 };
 
 mod animation;
@@ -161,21 +188,15 @@ builder! {
     }
 }
 
-/// builds part of the ui each frame and returns a response such as whether it was clicked
+/// attaches visuals or behavior to a node through [`Ui::insert`]
 ///
-/// - by default a widget owns a node it can lay out
-/// - [`state::Insert`] widgets add content like text or backgrounds to the node through [`Ui::insert`]
-///   without changing the node itself
-pub trait Widget<C: Context, S = state::Build> {
-    type Response;
-
-    fn build(self, ui: Ui<'_, C, S>) -> Self::Response;
+/// borrows `&mut Ui` so it cannot change the node's layout or placement, allowing multiple
+/// pieces to layer on the same node
+pub trait Content<C: Context> {
+    fn insert(self, ui: &mut Ui<'_, C>);
 }
 
-/// stable identity for widgets, animations and timers, handed out by [`Tree`]
-///
-/// each build matches a node to the previous build by its parent and call site, or by its key
-/// in a scope, and the node keeps the id it matched. an id stops resolving once its node is gone.
+/// stable identity for a node across frames, see [`crate#identity`]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Id {
     slot: u32,
@@ -218,21 +239,8 @@ macro_rules! key {
 
 key!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
 
-impl<C: Context, F, O> Widget<C> for F
-where
-    F: FnOnce(Ui<'_, C>) -> O,
-{
-    type Response = O;
-
-    fn build(self, ui: Ui<'_, C>) -> Self::Response {
-        self(ui)
-    }
-}
-
-impl<C: Context> Widget<C, state::Insert> for () {
-    type Response = ();
-
-    fn build(self, _: Ui<'_, C, state::Insert>) {}
+impl<C: Context> Content<C> for () {
+    fn insert(self, _: &mut Ui<'_, C>) {}
 }
 
 pub struct Tree<C: Context> {
@@ -346,14 +354,14 @@ impl<C: Context> Tree<C> {
     /// rebuilds the tree for one input
     ///
     /// call [`Self::layout`] after every build, as the next build reads that layout
-    pub fn build<W: Widget<C>>(
+    pub fn build<R>(
         &mut self,
         context: &mut C,
         info: FrameInfo<C::Scalar>,
         time: Duration,
         input: Input<C::Scalar>,
-        widget: W,
-    ) -> W::Response {
+        build: impl FnOnce(Ui<'_, C>) -> R,
+    ) -> R {
         // interactions update against the previous layout, so every frame settles in one more
         // unless nothing but settling built it
         let settling = match input {
@@ -410,7 +418,7 @@ impl<C: Context> Tree<C> {
         let mut scratch = core::mem::take(&mut self.scratch);
         scratch.prepare();
         let old = self.slots.old(Id::ROOT).map_or(Slots::NONE, |node| node as u32);
-        let output = widget.build(Ui::new(self, context, &scratch, root, old));
+        let output = build(Ui::new(self, context, &scratch, root, old));
         scratch.prepare();
         self.scratch = scratch;
         // a scope this build did not make dies with the next one

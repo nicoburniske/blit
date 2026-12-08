@@ -32,7 +32,7 @@ pub use self::{
     renderer::{RendererConfig, TuiRenderer, cell},
 };
 
-pub type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TuiContext, S>;
+pub type Ui<'a> = blit::Ui<'a, TuiContext>;
 
 use std::{
     io,

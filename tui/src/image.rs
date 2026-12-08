@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use blit::{Paint, Size, Ui, Widget, state};
+use blit::{Content, Paint, Size, Ui};
 
 use crate::TuiContext;
 
@@ -15,13 +15,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Image
+impl<C> Content<C> for Image
 where
     C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();
         let intrinsic = self.intrinsic;
         let fit = self.fit;

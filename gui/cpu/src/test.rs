@@ -678,8 +678,8 @@ fn widgets_record_into_the_renderer_context() {
             FrameInfo::new(LogicalSize::new(64.0, 48.0)),
             Duration::ZERO,
             Input::None,
-            |ui: blit::Ui<'_, _>| {
-                let mut panel = ui.layout(()).clip(0.0);
+            |mut panel: blit::Ui<'_, _>| {
+                panel.clip(0.0);
                 panel.insert(Rectangle::new().background(Color::WHITE));
                 panel.insert(Shadow::new(Color::BLACK).blur(4.0).inset(true));
                 panel.insert(blit_gui::blur::BackdropBlur::new(2.0));
@@ -1365,7 +1365,7 @@ fn images_keep_native_size_and_ownership_until_last_reference() {
             Input::None,
             |ui: blit::Ui<'_, _>| {
                 let mut root = ui.layout(());
-                let mut child = root.child();
+                let mut child = root.child().ui();
                 let node = child.id();
                 child.insert(retained.clone());
                 drop(child);

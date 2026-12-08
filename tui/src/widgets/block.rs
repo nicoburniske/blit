@@ -1,6 +1,6 @@
 use std::ops::{BitOr, BitOrAssign};
 
-use blit::{Paint, PhysicalRect, StrSource, Widget, state};
+use blit::{Content, Paint, PhysicalRect, StrSource};
 
 use crate::{
     TuiContext,
@@ -31,13 +31,11 @@ impl<'a> Block<'a> {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Block<'_>
+impl<C> Content<C> for Block<'_>
 where
     C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
@@ -342,7 +340,7 @@ mod tests {
                 root.insert(crate::text::Text::new(
                     "xxxxxxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxx",
                 ));
-                root.child().constrain(Constraints::tight(Size::new(20, 4))).insert(
+                root.child().ui().constrain(Constraints::tight(Size::new(20, 4))).insert(
                     crate::widgets::block::Block::new()
                         .background(Color::WHITE)
                         .border(Border::new(Color::GREEN).style(BorderStyle::Double))

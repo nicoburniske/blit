@@ -1,8 +1,4 @@
-use blit::{
-    Id, InteractCx, Scalar, Scope, Sides, Ui,
-    input::Input,
-    state::{NoLayout, Open},
-};
+use blit::{Container, Id, InteractCx, Scalar, Scope, Sides, Ui, input::Input};
 
 use crate::{
     Context, interact,
@@ -51,10 +47,9 @@ blit::builder! {
 }
 
 impl<T: Scalar> Popover<'_, T> {
-    pub fn begin<'a, C, S>(self, mut ui: Ui<'a, C, S>) -> PopoverTrigger<'a, C>
+    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> PopoverTrigger<'a, C>
     where
         C: Context<Scalar = T>,
-        S: NoLayout,
     {
         let state = self.state;
         let scope = ui.scope();
@@ -95,15 +90,14 @@ impl<T: Scalar> Popover<'_, T> {
         let open = state.open;
         let mut root = ui.layout(flex::column().align(Align::Start));
         if open && self.close != PopoverClose::Manual {
-            root.place_in(
-                scope,
-                BACKDROP,
-                self.parent,
-                absolute::place().width(Sizing::full()).height(Sizing::full()),
-            )
-            .parent(self.parent)
-            .z_index(1)
-            .insert(());
+            root.child()
+                .key(scope, BACKDROP)
+                .place(
+                    self.parent,
+                    absolute::place().width(Sizing::full()).height(Sizing::full()),
+                )
+                .parent(self.parent)
+                .z_index(1);
         }
         PopoverTrigger {
             press,
@@ -157,20 +151,18 @@ impl<'a, C: Context> PopoverTrigger<'a, C> {
     ) -> PopoverContent<'a, C> {
         let press = self.press;
         let open = self.next.open;
-        self.next
-            .root
-            .child_in(self.next.scope, TRIGGER)
-            .hit(self.hit)
-            .layout(())
-            .child()
-            .build(|ui: Ui<'_, C>| trigger(ui, press, open));
+        {
+            let mut node = self.next.root.child().key(self.next.scope, TRIGGER).layout(());
+            node.hit(self.hit);
+            trigger(node.child().ui(), press, open);
+        }
         self.next
     }
 }
 
 #[must_use]
 pub struct PopoverContent<'a, C: Context> {
-    root: Ui<'a, C, Open<flex::Layout<C::Scalar>>>,
+    root: Container<'a, C, flex::Layout<C::Scalar>>,
     scope: Scope,
     trigger_id: Id,
     open: bool,
@@ -185,14 +177,14 @@ impl<C: Context> PopoverContent<'_, C> {
             return;
         }
         // stacks above the backdrop as its later sibling
-        self.root
-            .place_in(self.scope, CONTENT, self.trigger_id, self.place)
-            .parent(self.parent)
-            .z_index(1)
-            .hit(self.hit)
-            .layout(())
+        let mut node = self
+            .root
             .child()
-            .build(content);
+            .key(self.scope, CONTENT)
+            .place(self.trigger_id, self.place)
+            .layout(());
+        node.parent(self.parent).z_index(1).hit(self.hit);
+        content(node.child().ui());
     }
 }
 
@@ -221,7 +213,7 @@ mod tests {
     use std::time::Duration;
 
     use blit::{
-        Axis, Constraints, FrameInfo, Point as InputPoint, Rect, Scope, Size, Tree,
+        Axis, Constraints, FrameInfo, Point as InputPoint, Rect, Size, Tree,
         input::{Modifiers, MouseButton, ScrollPhase},
     };
 
@@ -266,33 +258,27 @@ mod tests {
         }
     }
 
-    // returns the popover's node holding the content
-    fn render(ui: Ui<'_, TestContext>, popover: Popover<'_, f32>) -> Option<Id> {
-        let named_trigger = 1000;
-        let named_content = 1001;
+    // returns (trigger_id, content_id, popover_content_node)
+    fn render(ui: Ui<'_, TestContext>, popover: Popover<'_, f32>) -> (Id, Option<Id>, Option<Id>) {
+        let mut trigger_id = Id::ROOT;
+        let mut content_id = None;
         let mut part = None;
         popover
             .begin(ui)
-            .trigger(|ui, _, _| {
-                ui.layout(())
-                    .child_in(Scope::ROOT, named_trigger)
-                    .constrain(Constraints::tight(Size::new(2.0, 1.0)))
-                    .insert(())
+            .trigger(|mut ui, _, _| {
+                trigger_id = ui.id();
+                ui.constrain(Constraints::tight(Size::new(2.0, 1.0))).insert(())
             })
-            .content(|ui| {
+            .content(|mut ui| {
                 part = Some(ui.parent_id());
-                ui.layout(())
-                    .child_in(Scope::ROOT, named_content)
-                    .constrain(Constraints::tight(Size::new(4.0, 3.0)))
-                    .insert(())
+                content_id = Some(ui.id());
+                ui.constrain(Constraints::tight(Size::new(4.0, 3.0))).insert(())
             });
-        part
+        (trigger_id, content_id, part)
     }
 
     #[test]
     fn popover_uses_root_constraints_and_close_behavior() {
-        let named_trigger = 1000;
-        let named_content = 1001;
         let mut tree = Tree::default();
         let mut context = TestContext;
         let info = FrameInfo::new(Size::uniform(10.0));
@@ -335,7 +321,7 @@ mod tests {
         }
 
         let mut expected = [true, true, false].into_iter();
-        let (mut part, mut content_area) = (None, None);
+        let mut content_area = None;
         for input in [
             Input::MouseDown {
                 position: InputPoint::new(1.0, 0.5),
@@ -355,21 +341,19 @@ mod tests {
             },
         ] {
             let released = matches!(input, Input::MouseUp { .. });
-            tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
-                part = render(ui, Popover::new(&mut state).width(5.0).height(4.0));
-                assert_eq!(state.open, expected.next().unwrap());
-            });
+            let (trigger_id, content_id, part) =
+                tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+                    render(ui, Popover::new(&mut state).width(5.0).height(4.0))
+                });
+            assert_eq!(state.open, expected.next().unwrap());
             tree.layout(&mut context);
             if released {
                 content_area = part.and_then(|id| tree.area(id));
                 assert_eq!(
-                    tree.find(Scope::ROOT, named_content).and_then(|id| tree.area(id)),
+                    content_id.and_then(|id| tree.area(id)),
                     Some(Rect::new(0.0, 1.0, 4.0, 3.0))
                 );
-                assert_eq!(
-                    tree.find(Scope::ROOT, named_trigger).and_then(|id| tree.area(id)),
-                    Some(Rect::new(0.0, 0.0, 2.0, 1.0)),
-                );
+                assert_eq!(tree.area(trigger_id), Some(Rect::new(0.0, 0.0, 2.0, 1.0)));
             }
         }
         assert_eq!(content_area, Some(Rect::new(0.0, 1.0, 5.0, 4.0)));

@@ -1,77 +1,3 @@
-children require a layout
-
-```compile_fail
-use blit::*;
-
-fn child_before_layout<C: Context>(mut ui: Ui<'_, C>) {
-    ui.child();
-}
-```
-
-a node can establish only one layout
-
-```compile_fail
-use blit::*;
-
-fn second_layout<C: Context, L, M>(ui: Ui<'_, C, state::Open<L>>, next: M)
-where
-    L: Layout<C>,
-    M: Layout<C>,
-{
-    ui.layout(next);
-}
-```
-
-widgets require fresh nodes
-
-```compile_fail
-use blit::*;
-
-fn build_into_open<C: Context, L, W>(ui: Ui<'_, C, state::Open<L>>, widget: W)
-where
-    L: Layout<C>,
-    W: Widget<C>,
-{
-    ui.build(widget);
-}
-```
-
-children reject another layout's item
-
-```compile_fail
-use blit::*;
-
-fn wrong_layout_item<C: Context, L>(mut ui: Ui<'_, C, state::Open<L>>)
-where
-    L: Layout<C>,
-{
-    ui.child().item(());
-}
-```
-
-inserted widgets cannot change node structure
-
-```compile_fail
-use blit::*;
-
-fn layout_from_insert<C: Context, L>(ui: Ui<'_, C, state::Insert>, layout: L)
-where
-    L: Layout<C>,
-{
-    ui.layout(layout);
-}
-```
-
-insertion rejects build widgets
-
-```compile_fail
-use blit::*;
-
-fn insert_build_widget<C: Context, W: Widget<C>>(mut ui: Ui<'_, C>, widget: W) {
-    ui.insert(widget);
-}
-```
-
 scratch cannot escape frame construction
 
 ```compile_fail
@@ -89,12 +15,20 @@ fn escape(tree: &mut Tree<()>) {
 }
 ```
 
-targets only query and request state
+nested frame handles cannot be swapped across trees
 
 ```compile_fail
 use blit::*;
+use std::time::Duration;
 
-fn insert_into_target<C: Context>(mut ui: Ui<'_, C>) {
-    ui.node(Id::ROOT).insert(());
+fn swap_across_trees(a: &mut Tree<()>, b: &mut Tree<()>) {
+    let info = FrameInfo::new(Size::uniform(1.0));
+    a.build(&mut (), info, Duration::ZERO, input::Input::None, |ui1| {
+        let c1 = ui1.layout(());
+        b.build(&mut (), info, Duration::ZERO, input::Input::None, move |mut ui2| {
+            let mut c1 = c1;
+            core::mem::swap(&mut *c1, &mut ui2);
+        });
+    });
 }
 ```

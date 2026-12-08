@@ -1,204 +1,136 @@
 use crate::*;
 
-/// typestate modes for [`Ui`]
+/// a single node in the tree being built
 ///
-/// every mode can query its target and access shared frame services
-pub mod state {
-    use super::PhantomData;
-
-    /// a node without a layout that may establish one
-    pub struct Build;
-
-    /// a child without a layout, with layout item `I`
-    pub struct Child<I>(PhantomData<I>);
-
-    /// a laid-out node that may create children
-    pub struct Open<L>(PhantomData<L>);
-
-    /// adds content and interactions to an existing node through [`crate::Ui::insert`]
-    pub struct Insert;
-
-    /// another node referenced by id through [`crate::Ui::node`], which may be built later
-    pub struct Ref;
-
-    /// modes that own their node and may set its properties
-    pub trait Owned {}
-
-    impl Owned for Build {}
-    impl<I> Owned for Child<I> {}
-    impl<L> Owned for Open<L> {}
-
-    /// modes that act on their own node rather than a target
-    pub trait Local {}
-
-    impl Local for Build {}
-    impl<I> Local for Child<I> {}
-    impl<L> Local for Open<L> {}
-    impl Local for Insert {}
-
-    /// modes whose node has no layout yet
-    pub trait NoLayout: Owned + Local {}
-
-    impl NoLayout for Build {}
-    impl<I> NoLayout for Child<I> {}
+/// component functions should take [`Ui`] rather than [`Container`], see [`crate#identity`]
+pub struct Ui<'ui, C: Context> {
+    tree: &'ui mut Tree<C>,
+    context: &'ui mut C,
+    scratch: &'ui ScratchBuffer,
+    node: NodeId,
+    // this node's stable id
+    id: Id,
+    // where this node's call sites start in the frame's site stack
+    sites: u32,
+    // this node in the previous build, and its child to try next
+    cursor: Cursor,
+    // invariant in 'ui so nested Tree::build handles cannot be swapped through Container::deref_mut
+    invariant: PhantomData<fn(&'ui ()) -> &'ui ()>,
 }
 
-/// scoped handle for building a tree node
-///
-/// its [`state`] mode determines which operations are available
-pub struct Ui<'ui, C: Context, S = state::Build> {
-    inner: UiInner<'ui, C>,
-    marker: PhantomData<S>,
-}
-
-impl<'ui, C: Context, S> Ui<'ui, C, S> {
-    /// the target's stable id
-    pub fn id(&self) -> Id {
-        self.inner.target
-    }
-
-    /// the target's area from the previous layout
-    #[inline(always)]
-    pub fn area(&self) -> Option<Rect<C::Scalar>> {
-        self.inner.area()
-    }
-
-    /// adds `interaction` to the target and returns its latest response
-    ///
-    /// one interaction of each kind per target, repeated requests share it
-    #[inline(always)]
-    pub fn interact<K: Interact<C>>(&mut self, interaction: K) -> K::Response {
-        let tree = &mut *self.inner.tree;
-        tree.interaction
-            .interact::<C, K>(self.inner.target, interaction, tree.time)
-    }
-
-    /// animates toward `target`, keyed by the target and call site, then by call order within a frame
-    #[inline(always)]
-    #[track_caller]
-    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
-        self.inner
-            .animate(target, animation.into(), options, Location::caller())
-    }
-
-    #[inline(always)]
-    #[track_caller]
-    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
-        self.inner.animate_loop(tween, Location::caller())
-    }
-
-    /// fires once, `duration` after the target first calls it from this site or after a reset
-    #[inline(always)]
-    #[track_caller]
-    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
-        self.inner.timer(duration, false, Location::caller())
-    }
-
-    /// fires every `period`, counting from when the target first calls it from this site or from a reset
-    #[inline(always)]
-    #[track_caller]
-    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
-        self.inner.timer(period, true, Location::caller())
-    }
-
-    /// focuses the target from the next build while it requests an interaction
-    pub fn focus(&mut self) {
-        self.inner.tree.focus = FocusRequest::Focus(self.inner.target);
-    }
-
-    /// whether the target holds focus as this build began
-    pub fn focused(&self) -> bool {
-        self.inner.tree.interaction.focused == Some(self.inner.target)
-    }
-
-    /// whether focus changed from the previous build
-    pub fn focus_moved(&self) -> bool {
-        let interaction = &self.inner.tree.interaction;
-        interaction.focused != interaction.focus_seen
-    }
-
-    /// clears focus from the next build
-    pub fn clear_focus(&mut self) {
-        self.inner.tree.focus = FocusRequest::Clear;
-    }
-
-    /// access context during frame construction
-    pub fn context(&self) -> &C {
-        self.inner.context
-    }
-
-    /// access mutable context during frame construction
-    pub fn context_mut(&mut self) -> &mut C {
-        self.inner.context
-    }
-
-    /// the mouse cursor position, independent of touches
-    pub fn mouse_position(&self) -> Option<Point<C::Scalar>> {
-        self.inner.tree.interaction.mouse_position
-    }
-
-    /// the position of a contact in this frame
-    ///
-    /// ended and cancelled contacts remain available until the next build
-    pub fn contact_position(&self, id: ContactId) -> Option<Point<C::Scalar>> {
-        self.inner.tree.interaction.contact_position(id)
-    }
-
-    /// this frame's input regardless of focus or claims
-    ///
-    /// handle keyboard shortcuts through an interaction to respect input routing.
-    pub fn input(&self) -> &Input<C::Scalar> {
-        &self.inner.tree.input
-    }
-
-    pub fn screen(&self) -> Rect<C::Scalar> {
-        self.inner.tree.screen
-    }
-
-    pub fn time(&self) -> Duration {
-        self.inner.tree.time
-    }
-
-    pub fn request_frame(&mut self) {
-        self.inner.tree.request_frame();
-    }
-}
-
-impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
-    /// refers to the node with `id`, which may be built later, and keeps its id through this build
+impl<'ui, C: Context> Ui<'ui, C> {
+    /// establishes the current node's layout
     #[inline]
-    pub fn node(&mut self, id: Id) -> Ui<'_, C, state::Ref> {
-        self.inner.tree.slots.keep(id);
-        Ui {
-            inner: self.inner.borrow(id),
-            marker: PhantomData,
+    pub fn layout<L: Layout<C>>(mut self, layout: L) -> Container<'ui, C, L> {
+        let kind = self.register_layout_kind(TypeId::of::<L>(), layout::fit::<C, L>, layout::distribute::<C, L>);
+        if self.tree.layout_kinds[kind as usize].default_item.offset().is_none() {
+            self.tree.layout_kinds[kind as usize].default_item = self.tree.bump.store(L::Item::default());
+        }
+        let bump_id = self.tree.bump.store(layout);
+        let node = &mut self.tree.nodes[self.node.index()];
+        node.layout = bump_id;
+        node.layout_kind = kind;
+        Container {
+            ui: self,
+            layout: PhantomData,
         }
     }
 
-    /// resolves `key` in `scope` to its id, taking a slot if nothing holds it yet
+    /// places this node against `target` outside its parent's flow
+    ///
+    /// a target not built before this node places it against its parent. does nothing on the root node
     #[inline]
-    pub fn resolve(&mut self, scope: Scope, key: impl Key) -> Id {
-        let id = self.inner.tree.slots.name(scope.0, key.value());
-        self.inner.tree.slots.keep(id);
-        id
+    pub fn place<P: Place<C>>(self, target: Id, place: P) -> Self {
+        if self.node.index() == 0 {
+            return self;
+        }
+        let tree = &mut *self.tree;
+        let node = self.node;
+        let reference = resolve_target(tree, node, target);
+        let id = PlaceId::new(tree.places.len());
+        tree.places.push(StoredPlace {
+            bump_id: tree.bump.store(place),
+            run: layout::place::<C, P>,
+        });
+        let stored = &mut tree.nodes[node.index()];
+        stored.target = reference.unwrap_or(stored.parent);
+        stored.place = id;
+        stored.place_scope = node;
+        self
     }
 
-    /// a scope for keys of this node and call site, so keys of unrelated code never meet
+    /// sets this node's size limits
+    pub fn constrain(&mut self, limits: Constraints<C::Scalar>) -> &mut Self {
+        assert!(
+            limits.min.width >= C::Scalar::ZERO
+                && limits.min.height >= C::Scalar::ZERO
+                && limits.min.width.is_finite()
+                && limits.min.height.is_finite()
+                && limits.max.width >= limits.min.width
+                && limits.max.height >= limits.min.height,
+            "invalid local bounds"
+        );
+        self.tree.aux_mut(self.node).limits = limits;
+        self
+    }
+
+    /// animates this node's solved position or size across layout changes
+    #[inline]
+    pub fn motion(&mut self, motion: Motion) -> &mut Self {
+        let tree = &mut *self.tree;
+        match tree.aux_mut(self.node).motion.index() {
+            Some(index) => tree.node_motions[index].motion = motion,
+            None => {
+                tree.aux_mut(self.node).motion = NodeMotionId::new(tree.node_motions.len());
+                tree.node_motions.push(NodeMotion {
+                    node: self.node,
+                    motion,
+                });
+            }
+        }
+        self
+    }
+
+    /// selects the parent for stacking, clipping and containing size
     ///
-    /// scopes made at one call site repeat within a build, told apart by their order
-    #[inline(always)]
-    #[track_caller]
-    pub fn scope(&mut self) -> Scope {
-        self.inner.scope(Location::caller())
+    /// positioning stays with its anchor. a target not built before this node leaves its own parent
+    #[inline]
+    pub fn parent(&mut self, target: Id) -> &mut Self {
+        if let Some(parent) = resolve_target(self.tree, self.node, target) {
+            self.tree.aux_mut(self.node).visual_parent = parent;
+            if parent != self.tree.nodes[self.node.index()].parent {
+                self.tree.has_custom_order = true;
+            }
+        }
+        self
+    }
+
+    /// clips drawing and hit testing of this node and its visual descendants to its rounded area
+    #[inline]
+    pub fn clip(&mut self, radius: impl Into<Corners<C::Scalar>>) -> &mut Self {
+        self.tree.aux_mut(self.node).clip = Some(radius.into());
+        self.tree.has_clips = true;
+        self
+    }
+
+    /// sets this node's paint order among its visual siblings
+    #[inline]
+    pub fn z_index(&mut self, z_index: i16) -> &mut Self {
+        self.tree.set_z_index(self.node, z_index);
+        self
+    }
+
+    /// expands this node's hit test area outward on each side
+    #[inline]
+    pub fn hit(&mut self, hit: Sides<C::Scalar>) -> &mut Self {
+        self.tree.aux_mut(self.node).hit = hit;
+        self
     }
 
     /// inserts content into the current node
     #[inline]
-    pub fn insert<W: Widget<C, state::Insert>>(&mut self, widget: W) -> W::Response {
-        widget.build(Ui {
-            inner: self.inner.borrow(self.inner.target),
-            marker: PhantomData,
-        })
+    pub fn insert(&mut self, content: impl Content<C>) {
+        content.insert(self);
     }
 
     /// schedules a deferred paint closure on the current node
@@ -207,7 +139,7 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
     where
         F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,
     {
-        paint::insert_paint(self.inner.tree, self.inner.node, paint);
+        paint::insert_paint(self.tree, self.node, paint);
     }
 
     /// registers a deferred measurement closure on the current node
@@ -220,175 +152,371 @@ impl<'ui, C: Context, S: state::Local> Ui<'ui, C, S> {
         R: Into<Fit<Size<C::Scalar>>>,
         F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
     {
-        paint::insert_measure(self.inner.tree, self.inner.node, measure);
+        paint::insert_measure(self.tree, self.node, measure);
+    }
+
+    /// refers to the node with `id`, which may be built later, and keeps its id through this build
+    #[inline]
+    pub fn node(&mut self, id: Id) -> NodeRef<'_, C> {
+        self.tree.slots.keep(id);
+        NodeRef {
+            tree: self.tree,
+            target: id,
+        }
+    }
+
+    /// resolves `key` in `scope` to its id, taking a slot if nothing holds it yet
+    #[inline]
+    pub fn resolve(&mut self, scope: Scope, key: impl Key) -> Id {
+        let id = self.tree.slots.name(scope.0, key.value());
+        self.tree.slots.keep(id);
+        id
+    }
+
+    /// a scope for keys of this node and call site, so keys of unrelated code never meet
+    ///
+    /// scopes made at one call site repeat within a build, told apart by their order
+    #[inline]
+    #[track_caller]
+    pub fn scope(&mut self) -> Scope {
+        self.scope_at(Location::caller())
+    }
+
+    /// this node's stable id
+    pub fn id(&self) -> Id {
+        self.id
+    }
+
+    /// this node's area from the previous layout
+    #[inline]
+    pub fn area(&self) -> Option<Rect<C::Scalar>> {
+        node_area(self.tree, self.id)
+    }
+
+    /// adds `interaction` to this node and returns its latest response
+    ///
+    /// one interaction of each kind per node, repeated requests share it
+    #[inline]
+    pub fn interact<K: Interact<C>>(&mut self, interaction: K) -> K::Response {
+        let tree = &mut *self.tree;
+        tree.interaction.interact::<C, K>(self.id, interaction, tree.time)
+    }
+
+    /// animates toward `target`, keyed by this node and call site, then by call order within a frame
+    #[inline]
+    #[track_caller]
+    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+        animate_target(
+            self.tree,
+            self.id,
+            target,
+            animation.into(),
+            options,
+            Location::caller(),
+        )
+    }
+
+    /// loops `tween` from 0 to 1, keyed by this node and call site
+    #[inline]
+    #[track_caller]
+    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
+        animate_loop_target(self.tree, self.id, tween, Location::caller())
+    }
+
+    /// fires once, `duration` after this node first calls it from this site or after a reset
+    #[inline]
+    #[track_caller]
+    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
+        timer_target(self.tree, self.id, duration, false, Location::caller())
+    }
+
+    /// fires every `period`, counting from when this node first calls it from this site or from a reset
+    #[inline]
+    #[track_caller]
+    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
+        timer_target(self.tree, self.id, period, true, Location::caller())
+    }
+
+    /// focuses this node from the next build while it requests an interaction
+    pub fn focus(&mut self) {
+        self.tree.focus = FocusRequest::Focus(self.id);
+    }
+
+    /// whether this node holds focus as this build began
+    pub fn focused(&self) -> bool {
+        self.tree.interaction.focused == Some(self.id)
+    }
+
+    /// whether focus changed from the previous build
+    pub fn focus_moved(&self) -> bool {
+        let interaction = &self.tree.interaction;
+        interaction.focused != interaction.focus_seen
+    }
+
+    /// clears focus from the next build
+    pub fn clear_focus(&mut self) {
+        self.tree.focus = FocusRequest::Clear;
     }
 
     /// the focused node, if it was beneath this one in the previous layout
-    #[inline(always)]
+    #[inline]
     pub fn focus_within(&self) -> Option<Id> {
-        self.inner.focus_within()
+        let tree = &*self.tree;
+        let focused = tree.interaction.focused?;
+        let node = tree.slots.old(self.id)?;
+        let inside = tree.slots.old(focused)?;
+        (node < inside && inside <= tree.old_nodes[node].subtree_end as usize).then_some(focused)
     }
 
     /// the id of this node's structural parent, or its own for the root
     pub fn parent_id(&self) -> Id {
-        let nodes = &self.inner.tree.nodes;
-        nodes[nodes[self.inner.node.index()].parent.index()].id
+        let nodes = &self.tree.nodes;
+        nodes[nodes[self.node.index()].parent.index()].id
+    }
+
+    /// the mouse cursor position, independent of touches
+    pub fn mouse_position(&self) -> Option<Point<C::Scalar>> {
+        self.tree.interaction.mouse_position
+    }
+
+    /// the position of a contact in this frame
+    ///
+    /// ended and cancelled contacts remain available until the next build
+    pub fn contact_position(&self, id: ContactId) -> Option<Point<C::Scalar>> {
+        self.tree.interaction.contact_position(id)
+    }
+
+    /// this frame's input regardless of focus or claims
+    ///
+    /// handle keyboard shortcuts through an interaction to respect input routing.
+    pub fn input(&self) -> &Input<C::Scalar> {
+        &self.tree.input
+    }
+
+    /// this frame's root bounds
+    pub fn screen(&self) -> Rect<C::Scalar> {
+        self.tree.screen
+    }
+
+    /// the timestamp of this build
+    pub fn time(&self) -> Duration {
+        self.tree.time
+    }
+
+    /// shared frame context
+    pub fn context(&self) -> &C {
+        self.context
+    }
+
+    /// mutable access to the shared frame context
+    pub fn context_mut(&mut self) -> &mut C {
+        self.context
+    }
+
+    /// schedules another frame to be built
+    pub fn request_frame(&mut self) {
+        self.tree.request_frame();
     }
 
     /// temporary storage that stays usable while building this node
     pub fn scratch(&self) -> &'ui ScratchBuffer {
-        self.inner.scratch
+        self.scratch
     }
 }
 
-impl<'ui, C: Context, S: state::Owned> Ui<'ui, C, S> {
-    /// sets this node's size limits
-    #[inline(always)]
-    pub fn constrain(mut self, limits: Constraints<C::Scalar>) -> Self {
-        self.inner.constrain(limits);
-        self
-    }
-
-    /// creates a child placed against `target` outside its parent's flow
-    ///
-    /// a target not built before this node places it against its parent
-    #[inline]
-    #[track_caller]
-    pub fn place<P: Place<C>>(&mut self, target: Id, place: P) -> Ui<'_, C, state::Build> {
-        let (node, old) = self.inner.child(Location::caller());
-        attach_place(self.inner.tree, node, target, place);
-        Ui::new(self.inner.tree, self.inner.context, self.inner.scratch, node, old)
-    }
-
-    /// creates the child keyed `key` in `scope`, placed against `target` outside its parent's flow
-    ///
-    /// a target not built before this node places it against its parent
-    #[inline]
-    #[track_caller]
-    pub fn place_in<P: Place<C>>(
-        &mut self,
-        scope: Scope,
-        key: impl Key,
-        target: Id,
-        place: P,
-    ) -> Ui<'_, C, state::Build> {
-        let (node, old) = self.inner.child_in(scope.0, key.value(), Location::caller());
-        attach_place(self.inner.tree, node, target, place);
-        Ui::new(self.inner.tree, self.inner.context, self.inner.scratch, node, old)
-    }
-
-    #[inline(always)]
-    pub fn motion(mut self, motion: Motion) -> Self {
-        self.inner.motion(motion);
-        self
-    }
-
-    /// selects the parent for stacking, clipping and containing size
-    ///
-    /// positioning stays with its anchor. a target not built before this node leaves its own parent
-    #[inline(always)]
-    pub fn parent(mut self, target: Id) -> Self {
-        self.inner.parent(target);
-        self
-    }
-
-    /// clips drawing and hit testing of this node and its visual descendants to its rounded area
-    #[inline(always)]
-    pub fn clip(mut self, radius: impl Into<Corners<C::Scalar>>) -> Self {
-        self.inner.clip(radius.into());
-        self
-    }
-
-    /// sets this node's paint order among its visual siblings
-    #[inline(always)]
-    pub fn z_index(mut self, z_index: i16) -> Self {
-        self.inner.z_index(z_index);
-        self
-    }
-
-    #[inline(always)]
-    pub fn hit(mut self, hit: Sides<C::Scalar>) -> Self {
-        self.inner.hit(hit);
-        self
-    }
+/// a laid out node that creates children, returned by [`Ui::layout`]
+///
+/// component functions should take [`Ui`] rather than [`Container`], see [`crate#identity`]
+pub struct Container<'ui, C: Context, L: Layout<C>> {
+    ui: Ui<'ui, C>,
+    layout: PhantomData<L>,
 }
 
-impl<'ui, C: Context, S: state::NoLayout> Ui<'ui, C, S> {
-    /// builds a widget in this node
-    pub fn build<W: Widget<C>>(self, widget: W) -> W::Response {
-        widget.build(Ui {
-            inner: self.inner,
-            marker: PhantomData,
-        })
-    }
-
-    /// establishes the current node's layout
+impl<'ui, C: Context, L: Layout<C>> Container<'ui, C, L> {
+    /// starts building a child node, identified by where `child` is called unless keyed
     #[inline]
-    pub fn layout<L: Layout<C>>(self, layout: L) -> Ui<'ui, C, state::Open<L>> {
-        let Ui { mut inner, .. } = self;
-        let kind = inner.register_layout_kind(TypeId::of::<L>(), layout::fit::<C, L>, layout::distribute::<C, L>);
-        if inner.tree.layout_kinds[kind as usize].default_item.offset().is_none() {
-            inner.tree.layout_kinds[kind as usize].default_item = inner.tree.bump.store(L::Item::default());
-        }
-        let bump_id = inner.tree.bump.store(layout);
-        let node = &mut inner.tree.nodes[inner.node.index()];
-        node.layout = bump_id;
-        node.layout_kind = kind;
-        Ui {
-            inner,
-            marker: PhantomData,
+    #[track_caller]
+    pub fn child(&mut self) -> Child<'_, 'ui, C, L> {
+        Child {
+            parent: &mut self.ui,
+            location: Location::caller(),
+            key: None,
+            item: BumpId::NONE,
+            layout: PhantomData,
         }
     }
-}
 
-impl<'ui, C: Context, I: 'static> Ui<'ui, C, state::Child<I>> {
-    /// sets this child's layout item
+    /// insets this node's children while painted content keeps the full box
     #[inline]
-    pub fn item(self, item: I) -> Ui<'ui, C, state::Build> {
-        let Ui { inner, .. } = self;
-        inner.tree.nodes[inner.node.index()].item = inner.tree.bump.store(item);
-        Ui {
-            inner,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<'ui, C: Context, L: Layout<C>> Ui<'ui, C, state::Open<L>> {
-    /// creates a child identified by where it is built
-    ///
-    /// children built from one place are told apart by the order they are built in
-    #[inline]
-    #[track_caller]
-    pub fn child(&mut self) -> Ui<'_, C, state::Child<L::Item>> {
-        let (node, old) = self.inner.child(Location::caller());
-        Ui::new(self.inner.tree, self.inner.context, self.inner.scratch, node, old)
-    }
-
-    /// creates the child keyed `key` in `scope` rather than one identified by where it is built
-    ///
-    /// it keeps its state as its siblings change or it moves to another parent, as its key stays.
-    /// [`Ui::resolve`] with the same scope and key returns its id before it is built
-    #[inline]
-    #[track_caller]
-    pub fn child_in(&mut self, scope: Scope, key: impl Key) -> Ui<'_, C, state::Child<L::Item>> {
-        let (node, old) = self.inner.child_in(scope.0, key.value(), Location::caller());
-        Ui::new(self.inner.tree, self.inner.context, self.inner.scratch, node, old)
+    pub fn pad(self, padding: impl Into<Sides<C::Scalar>>) -> Self {
+        let padding = padding.into();
+        assert!(
+            [padding.top, padding.right, padding.bottom, padding.left]
+                .iter()
+                .all(|side| *side >= C::Scalar::ZERO && side.is_finite()),
+            "invalid padding"
+        );
+        self.ui.tree.aux_mut(self.ui.node).padding = padding;
+        self
     }
 
     /// lays out a built child now and returns its current animated size under `bounds`
     ///
     /// the layout pass lays it out again with whatever bounds this node's layout gives it
-    #[inline(always)]
+    #[inline]
     pub fn layout_child(&mut self, child: Id, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
-        self.inner.layout_child(child, bounds)
+        self.ui.layout_child_node(child, bounds)
+    }
+}
+
+impl<'ui, C: Context, L: Layout<C>> core::ops::Deref for Container<'ui, C, L> {
+    type Target = Ui<'ui, C>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.ui
+    }
+}
+
+impl<C: Context, L: Layout<C>> core::ops::DerefMut for Container<'_, C, L> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.ui
+    }
+}
+
+/// pending child node returned by [`Container::child`]
+///
+/// nothing is added to the tree until the child is finalized
+#[must_use = "pending child is not added to the tree unless finalized"]
+pub struct Child<'a, 'ui, C: Context, L: Layout<C>> {
+    parent: &'a mut Ui<'ui, C>,
+    location: &'static Location<'static>,
+    key: Option<(Id, u64)>,
+    item: BumpId,
+    layout: PhantomData<L>,
+}
+
+impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
+    /// keys this child in `scope` rather than identifying it by where it is built
+    ///
+    /// it keeps its state as its siblings change or it moves to another parent, as its key stays.
+    /// [`Ui::resolve`] with the same scope and key returns its id before it is built
+    #[inline]
+    pub fn key(mut self, scope: Scope, key: impl Key) -> Self {
+        self.key = Some((scope.0, key.value()));
+        self
     }
 
-    /// insets this node's children while painted content keeps the full box
-    #[inline(always)]
-    pub fn pad(mut self, padding: impl Into<Sides<C::Scalar>>) -> Self {
-        self.inner.pad(padding.into());
+    /// sets this child's layout item
+    #[inline]
+    pub fn item(mut self, item: L::Item) -> Self {
+        self.item = self.parent.tree.bump.store(item);
         self
+    }
+
+    /// adds this child and returns its [`Ui`]
+    #[inline(always)]
+    pub fn ui(self) -> Ui<'a, C> {
+        // always inlined so constant key and item fold into a direct spawn_site or spawn_keyed call
+        let (node, old) = match self.key {
+            Some((scope, key)) => self.parent.spawn_keyed(scope, key, self.location),
+            None => self.parent.spawn_site(self.location),
+        };
+        if self.item.offset().is_some() {
+            self.parent.tree.nodes[node.index()].item = self.item;
+        }
+        Ui::new(self.parent.tree, self.parent.context, self.parent.scratch, node, old)
+    }
+
+    /// see [`Ui::place`]
+    #[inline]
+    pub fn place<P: Place<C>>(self, target: Id, place: P) -> Ui<'a, C> {
+        debug_assert!(self.item.offset().is_none(), "placed nodes do not use a layout item");
+        self.ui().place(target, place)
+    }
+
+    /// see [`Ui::layout`]
+    #[inline]
+    pub fn layout<NL: Layout<C>>(self, layout: NL) -> Container<'a, C, NL> {
+        self.ui().layout(layout)
+    }
+
+    /// see [`Ui::insert`]
+    #[inline]
+    pub fn insert(self, content: impl Content<C>) {
+        self.ui().insert(content);
+    }
+}
+
+/// another node referenced by id through [`Ui::node`], which may be built later
+pub struct NodeRef<'ui, C: Context> {
+    tree: &'ui mut Tree<C>,
+    target: Id,
+}
+
+impl<C: Context> NodeRef<'_, C> {
+    /// see [`Ui::id`]
+    pub fn id(&self) -> Id {
+        self.target
+    }
+
+    /// see [`Ui::area`]
+    #[inline]
+    pub fn area(&self) -> Option<Rect<C::Scalar>> {
+        node_area(self.tree, self.target)
+    }
+
+    /// see [`Ui::interact`]
+    #[inline]
+    pub fn interact<K: Interact<C>>(&mut self, interaction: K) -> K::Response {
+        let tree = &mut *self.tree;
+        tree.interaction.interact::<C, K>(self.target, interaction, tree.time)
+    }
+
+    /// see [`Ui::animate`]
+    #[inline]
+    #[track_caller]
+    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+        animate_target(
+            self.tree,
+            self.target,
+            target,
+            animation.into(),
+            options,
+            Location::caller(),
+        )
+    }
+
+    /// see [`Ui::animate_loop`]
+    #[inline]
+    #[track_caller]
+    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
+        animate_loop_target(self.tree, self.target, tween, Location::caller())
+    }
+
+    /// see [`Ui::timer`]
+    #[inline]
+    #[track_caller]
+    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
+        timer_target(self.tree, self.target, duration, false, Location::caller())
+    }
+
+    /// see [`Ui::interval`]
+    #[inline]
+    #[track_caller]
+    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
+        timer_target(self.tree, self.target, period, true, Location::caller())
+    }
+
+    /// see [`Ui::focus`]
+    pub fn focus(&mut self) {
+        self.tree.focus = FocusRequest::Focus(self.target);
+    }
+
+    /// see [`Ui::focused`]
+    pub fn focused(&self) -> bool {
+        self.tree.interaction.focused == Some(self.target)
     }
 }
 
@@ -403,37 +531,17 @@ pub fn resolve_target<C: Context>(tree: &Tree<C>, node: NodeId, target: Id) -> O
     (target.index() < node.index()).then_some(target)
 }
 
-fn attach_place<C: Context, P: Place<C>>(tree: &mut Tree<C>, node: NodeId, target: Id, place: P) {
-    let reference = resolve_target(tree, node, target);
-    let id = PlaceId::new(tree.places.len());
-    tree.places.push(StoredPlace {
-        bump_id: tree.bump.store(place),
-        run: layout::place::<C, P>,
-    });
-    let stored = &mut tree.nodes[node.index()];
-    stored.target = reference.unwrap_or(stored.target);
-    stored.place = id;
-    stored.place_scope = node;
-}
-
-struct UiInner<'ui, C: Context> {
-    tree: &'ui mut Tree<C>,
-    context: &'ui mut C,
-    scratch: &'ui ScratchBuffer,
-    node: NodeId,
-    // the node this ui acts on, its own unless made by `node`
-    target: Id,
-    // where this node's call sites start in the frame's site stack or Slots::NONE when not owning a node
-    sites: u32,
-    // this node in the previous build, and its child to try next
-    cursor: Cursor,
-}
-
-// methods are here to avoid monomorphizing to type states
-impl<'ui, C: Context> UiInner<'ui, C> {
-    fn new(tree: &'ui mut Tree<C>, context: &'ui mut C, scratch: &'ui ScratchBuffer, node: NodeId, old: u32) -> Self {
+impl<'ui, C: Context> Ui<'ui, C> {
+    #[inline]
+    pub(crate) fn new(
+        tree: &'ui mut Tree<C>,
+        context: &'ui mut C,
+        scratch: &'ui ScratchBuffer,
+        node: NodeId,
+        old: u32,
+    ) -> Self {
         Self {
-            target: tree.nodes[node.index()].id,
+            id: tree.nodes[node.index()].id,
             sites: tree.sites.len() as u32,
             // wraps to zero for a node new to this build, which has no children to try
             cursor: Cursor {
@@ -444,97 +552,28 @@ impl<'ui, C: Context> UiInner<'ui, C> {
             context,
             scratch,
             node,
+            invariant: PhantomData,
         }
     }
 
-    #[inline]
-    fn borrow(&mut self, target: Id) -> UiInner<'_, C> {
-        UiInner {
-            tree: self.tree,
-            context: self.context,
-            scratch: self.scratch,
-            node: self.node,
-            target,
-            sites: Slots::NONE,
-            cursor: Cursor {
-                old: Slots::NONE,
-                next: 0,
-            },
-        }
-    }
-
-    fn area(&self) -> Option<Rect<C::Scalar>> {
-        let tree = &*self.tree;
-        let old = tree.slots.old(self.target)?;
-        tree.old_placements.get(old).copied()
+    fn layout_child_node(&mut self, child: Id, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
+        let tree = &mut *self.tree;
+        let child = tree.slots.node(child).expect("a laid out child must be built first");
+        assert!(
+            tree.nodes[child.index()].place.index().is_none(),
+            "measured widgets must stay in flow"
+        );
+        let mut bump = core::mem::take(&mut tree.bump);
+        bump.storage.prepare();
+        let size = layout::resolve(tree, &bump, self.context, child, bounds, false);
+        tree.bump = bump;
+        size
     }
 
     #[inline(never)]
-    fn animate(
-        &mut self,
-        target: f32,
-        animation: Animation,
-        mut options: AnimationOptions,
-        location: &'static Location<'static>,
-    ) -> f32 {
-        let call = Call::new(self.target, location);
+    fn scope_at(&mut self, location: &'static Location<'static>) -> Scope {
         let tree = &mut *self.tree;
-        // cleared so stored options stay equal across frames and do not retarget
-        let initial = options.initial.take().unwrap_or(target);
-        let state = AnimationState::update(&mut tree.animations, call, initial);
-        match &mut state.playback {
-            Playback::Target(animator) => {
-                animator
-                    .advance([target], [true], animation, options, tree.time, true)
-                    .0[0]
-            }
-            Playback::Loop { value, .. } => {
-                let mut animator = Animator::new([*value], Animation::default());
-                let value = animator
-                    .advance([target], [true], animation, options, tree.time, true)
-                    .0[0];
-                state.playback = Playback::Target(animator);
-                value
-            }
-        }
-    }
-
-    #[inline(never)]
-    fn animate_loop(&mut self, mut tween: Tween, location: &'static Location<'static>) -> f32 {
-        tween.duration = tween.duration.max(0.0);
-        if tween.duration == 0.0 {
-            return self.animate(0.0, Animation::default(), AnimationOptions::default(), location);
-        }
-        let call = Call::new(self.target, location);
-        let tree = &mut *self.tree;
-        let state = AnimationState::update(&mut tree.animations, call, 0.0);
-        let now = tree.time.as_secs_f64();
-        let time = match state.playback {
-            Playback::Loop {
-                tween: previous, time, ..
-            } if previous == tween => time,
-            _ => now,
-        };
-        let progress = (now - time).max(0.0) as f32 / tween.duration;
-        let value = tween.easing.sample(progress % 1.0).0;
-        state.playback = Playback::Loop { tween, time, value };
-        value
-    }
-
-    #[inline(never)]
-    fn timer(&mut self, period: Duration, repeat: bool, location: &'static Location<'static>) -> Timer<'_> {
-        if repeat {
-            assert!(!period.is_zero(), "an interval must be nonzero");
-        }
-        let call = Call::new(self.target, location);
-        let tree = &mut *self.tree;
-        TimerState::update(&mut tree.timers, call, period, repeat, tree.time)
-    }
-
-    #[inline(never)]
-    fn scope(&mut self, location: &'static Location<'static>) -> Scope {
-        let tree = &mut *self.tree;
-        let mut call = Call::new(self.target, location);
+        let mut call = Call::new(self.id, location);
         let index = loop {
             match tree.scopes.binary_search_by_key(&call, |scope| scope.call) {
                 Ok(index) if tree.slots.is_kept(tree.scopes[index].id) => call.repeat += 1,
@@ -549,89 +588,6 @@ impl<'ui, C: Context> UiInner<'ui, C> {
         let id = tree.scopes[index].id;
         tree.slots.keep(id);
         Scope(id)
-    }
-
-    fn focus_within(&self) -> Option<Id> {
-        let tree = &*self.tree;
-        let focused = tree.interaction.focused?;
-        let node = tree.slots.old(self.target)?;
-        let inside = tree.slots.old(focused)?;
-        (node < inside && inside <= tree.old_nodes[node].subtree_end as usize).then_some(focused)
-    }
-
-    #[inline(never)]
-    fn constrain(&mut self, limits: Constraints<C::Scalar>) {
-        assert!(
-            limits.min.width >= C::Scalar::ZERO
-                && limits.min.height >= C::Scalar::ZERO
-                && limits.min.width.is_finite()
-                && limits.min.height.is_finite()
-                && limits.max.width >= limits.min.width
-                && limits.max.height >= limits.min.height,
-            "invalid local bounds"
-        );
-        self.tree.aux_mut(self.node).limits = limits;
-    }
-
-    fn motion(&mut self, motion: Motion) {
-        let tree = &mut *self.tree;
-        match tree.aux_mut(self.node).motion.index() {
-            Some(index) => tree.node_motions[index].motion = motion,
-            None => {
-                tree.aux_mut(self.node).motion = NodeMotionId::new(tree.node_motions.len());
-                tree.node_motions.push(NodeMotion {
-                    node: self.node,
-                    motion,
-                });
-            }
-        }
-    }
-
-    fn parent(&mut self, target: Id) {
-        if let Some(parent) = resolve_target(self.tree, self.node, target) {
-            self.tree.aux_mut(self.node).visual_parent = parent;
-            if parent != self.tree.nodes[self.node.index()].parent {
-                self.tree.has_custom_order = true;
-            }
-        }
-    }
-
-    fn clip(&mut self, radius: Corners<C::Scalar>) {
-        self.tree.aux_mut(self.node).clip = Some(radius);
-        self.tree.has_clips = true;
-    }
-
-    fn z_index(&mut self, z_index: i16) {
-        self.tree.set_z_index(self.node, z_index);
-    }
-
-    fn hit(&mut self, hit: Sides<C::Scalar>) {
-        self.tree.aux_mut(self.node).hit = hit;
-    }
-
-    #[inline(never)]
-    fn pad(&mut self, padding: Sides<C::Scalar>) {
-        assert!(
-            [padding.top, padding.right, padding.bottom, padding.left]
-                .iter()
-                .all(|side| *side >= C::Scalar::ZERO && side.is_finite()),
-            "invalid padding"
-        );
-        self.tree.aux_mut(self.node).padding = padding;
-    }
-
-    fn layout_child(&mut self, child: Id, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
-        let tree = &mut *self.tree;
-        let child = tree.slots.node(child).expect("a laid out child must be built first");
-        assert!(
-            tree.nodes[child.index()].place.index().is_none(),
-            "measured widgets must stay in flow"
-        );
-        let mut bump = core::mem::take(&mut tree.bump);
-        bump.storage.prepare();
-        let size = layout::resolve(tree, &bump, self.context, child, bounds, false);
-        tree.bump = bump;
-        size
     }
 
     #[inline(never)]
@@ -657,9 +613,104 @@ impl<'ui, C: Context> UiInner<'ui, C> {
             });
         u16::try_from(kind).expect("too many layout kinds")
     }
+}
 
+impl<C: Context> Drop for Ui<'_, C> {
+    #[inline]
+    fn drop(&mut self) {
+        self.tree.nodes[self.node.index()].subtree_end = (self.tree.nodes.len() - 1) as u32;
+        // sites nest like open nodes so this node's are always last
+        self.tree.sites.truncate(self.sites as usize);
+    }
+}
+
+#[inline]
+fn node_area<C: Context>(tree: &Tree<C>, target: Id) -> Option<Rect<C::Scalar>> {
+    let old = tree.slots.old(target)?;
+    tree.old_placements.get(old).copied()
+}
+
+#[inline(never)]
+fn animate_target<C: Context>(
+    tree: &mut Tree<C>,
+    target_id: Id,
+    target: f32,
+    animation: Animation,
+    mut options: AnimationOptions,
+    location: &'static Location<'static>,
+) -> f32 {
+    let call = Call::new(target_id, location);
+    // cleared so stored options stay equal across frames and do not retarget
+    let initial = options.initial.take().unwrap_or(target);
+    let state = AnimationState::update(&mut tree.animations, call, initial);
+    match &mut state.playback {
+        Playback::Target(animator) => {
+            animator
+                .advance([target], [true], animation, options, tree.time, true)
+                .0[0]
+        }
+        Playback::Loop { value, .. } => {
+            let mut animator = Animator::new([*value], Animation::default());
+            let value = animator
+                .advance([target], [true], animation, options, tree.time, true)
+                .0[0];
+            state.playback = Playback::Target(animator);
+            value
+        }
+    }
+}
+
+#[inline(never)]
+fn animate_loop_target<C: Context>(
+    tree: &mut Tree<C>,
+    target_id: Id,
+    mut tween: Tween,
+    location: &'static Location<'static>,
+) -> f32 {
+    tween.duration = tween.duration.max(0.0);
+    if tween.duration == 0.0 {
+        return animate_target(
+            tree,
+            target_id,
+            0.0,
+            Animation::default(),
+            AnimationOptions::default(),
+            location,
+        );
+    }
+    let call = Call::new(target_id, location);
+    let state = AnimationState::update(&mut tree.animations, call, 0.0);
+    let now = tree.time.as_secs_f64();
+    let time = match state.playback {
+        Playback::Loop {
+            tween: previous, time, ..
+        } if previous == tween => time,
+        _ => now,
+    };
+    let progress = (now - time).max(0.0) as f32 / tween.duration;
+    let value = tween.easing.sample(progress % 1.0).0;
+    state.playback = Playback::Loop { tween, time, value };
+    value
+}
+
+#[inline(never)]
+fn timer_target<'a, C: Context>(
+    tree: &'a mut Tree<C>,
+    target_id: Id,
+    period: Duration,
+    repeat: bool,
+    location: &'static Location<'static>,
+) -> Timer<'a> {
+    if repeat {
+        assert!(!period.is_zero(), "an interval must be nonzero");
+    }
+    let call = Call::new(target_id, location);
+    TimerState::update(&mut tree.timers, call, period, repeat, tree.time)
+}
+
+impl<C: Context> Ui<'_, C> {
     // children return their node and its match in the previous build, which fit in one register
-    fn child(&mut self, location: &'static Location<'static>) -> (NodeId, u32) {
+    fn spawn_site(&mut self, location: &'static Location<'static>) -> (NodeId, u32) {
         // out of line so the usual match stays small
         #[cold]
         fn search(
@@ -733,7 +784,7 @@ impl<'ui, C: Context> UiInner<'ui, C> {
         (tree.push_node(Some(self.node), id, Mark::Site(location, ordinal)), old)
     }
 
-    fn child_in(&mut self, scope: Id, key: u64, location: &'static Location<'static>) -> (NodeId, u32) {
+    fn spawn_keyed(&mut self, scope: Id, key: u64, location: &'static Location<'static>) -> (NodeId, u32) {
         let tree = &mut *self.tree;
         // a scope is kept by the build that made it, while one held from an older build names alone
         let keyed = tree.slots.is_kept(scope);
@@ -764,31 +815,5 @@ impl<'ui, C: Context> UiInner<'ui, C> {
             mark = Mark::Named;
         }
         (tree.push_node(Some(self.node), id, mark), old)
-    }
-}
-
-impl<'ui, C: Context, S> Ui<'ui, C, S> {
-    pub(crate) fn new(
-        tree: &'ui mut Tree<C>,
-        context: &'ui mut C,
-        scratch: &'ui ScratchBuffer,
-        node: NodeId,
-        old: u32,
-    ) -> Self {
-        Self {
-            inner: UiInner::new(tree, context, scratch, node, old),
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<C: Context> Drop for UiInner<'_, C> {
-    fn drop(&mut self) {
-        if self.sites == Slots::NONE {
-            return;
-        }
-        self.tree.nodes[self.node.index()].subtree_end = (self.tree.nodes.len() - 1) as u32;
-        // sites nest like open nodes so this node's are always last
-        self.tree.sites.truncate(self.sites as usize);
     }
 }

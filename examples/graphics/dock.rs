@@ -17,17 +17,12 @@ impl Default for Dock {
 }
 
 impl Dock {
-    pub fn build<S: blit::state::Owned, W: Widget<DesktopContext>>(
-        &mut self,
-        ui: &mut blit::Ui<'_, DesktopContext, S>,
-        tabs: &[(&str, usize)],
-        controls: impl FnOnce(usize) -> Option<W>,
-    ) {
+    pub fn build(&mut self, mut ui: Ui<'_>, tabs: &[(&str, usize)], controls: impl FnOnce(Ui<'_>, usize)) {
         if self.running {
             self.phase = ui.animate_loop(Tween::new(24.0, Easing::LINEAR));
         }
-        let target = ui.id();
-        let mut toolbar = ui
+        let target = ui.parent_id();
+        let mut shell = ui
             .place(
                 target,
                 absolute::place()
@@ -35,28 +30,30 @@ impl Dock {
                     .child_anchor(Anchor::Bottom)
                     .y(-sz::LG),
             )
+            .layout(());
+        shell
             .z_index(1)
-            .layout(flex::row().gap(sz::SM).align(Align::Center))
-            .motion(Motion::new(Tween::new(0.220, Easing::EASE_IN_OUT)).size())
-            .pad(sz::XS);
-        toolbar.interact(interact::press());
-        toolbar.insert(
+            .motion(blit::Motion::new(Tween::new(0.220, Easing::EASE_IN_OUT)).size());
+        shell.insert(
             blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 88))
                 .radius(BorderRadius::all(16.0))
                 .offset(blit::LogicalPoint::new(0.0, 3.0))
                 .blur(12.0),
         );
+        let mut toolbar = shell.child().layout(flex::row().align(Align::Center)).pad(sz::XS);
+        toolbar.clip(16.0);
+        toolbar.interact(interact::press());
         toolbar.insert(
             Rectangle::new()
                 .background(LinearGradient::new(&colors::BUTTON).angle(90.0))
                 .border(Border::gradient(1.0, LinearGradient::new(&colors::RIM).angle(90.0)))
                 .radius(BorderRadius::all(16.0)),
         );
-        toolbar
-            .child()
-            .item(flex::item().width(40.0).height(40.0))
-            .build(|mut ui: Ui<'_>| {
-                let press = ui.interact(interact::press());
+        {
+            let mut row = toolbar.child().layout(flex::row().gap(sz::SM).align(Align::Center));
+            {
+                let mut button = row.child().item(flex::item().width(40.0).height(40.0)).ui();
+                let press = button.interact(interact::press());
                 if press.clicked {
                     self.running = !self.running;
                 }
@@ -73,7 +70,6 @@ impl Dock {
                         GradientStop::new(1.0, Color::rgb(13, 77, 64)),
                     ]
                 };
-                let mut button = ui.layout(());
                 button.insert(
                     Rectangle::new()
                         .background(LinearGradient::new(&stops).angle(if press.active { 225.0 } else { 45.0 }))
@@ -109,20 +105,18 @@ impl Dock {
                         .paint(area, context);
                     }
                 });
-            });
-        toolbar
-            .child()
-            .item(flex::item().width(1.0).height(24.0))
-            .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));
-        toolbar
-            .child()
-            .build(select(&mut self.selected, tabs, flex::row().gap(sz::XXS), draw_button));
-        if let Some(controls) = controls(self.selected) {
-            toolbar
-                .child()
+            }
+            row.child()
                 .item(flex::item().width(1.0).height(24.0))
                 .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));
-            toolbar.child().build(controls);
+            select(
+                row.child().ui(),
+                &mut self.selected,
+                tabs,
+                flex::row().gap(sz::XXS),
+                draw_button,
+            );
         }
+        controls(toolbar.child().ui(), self.selected);
     }
 }

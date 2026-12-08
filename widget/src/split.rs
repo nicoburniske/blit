@@ -1,7 +1,4 @@
-use blit::{
-    Axis, LayoutCx, Scalar, Scope, Ui,
-    state::{NoLayout, Open},
-};
+use blit::{Axis, Container, LayoutCx, Scalar, Scope, Ui};
 
 use crate::{Context, interact};
 
@@ -34,10 +31,9 @@ blit::builder! {
 }
 
 impl<T: Scalar> Split<'_, T> {
-    pub fn begin<'a, C, S>(self, mut ui: Ui<'a, C, S>) -> SplitFirst<'a, C>
+    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> SplitFirst<'a, C>
     where
         C: Context<Scalar = T>,
-        S: NoLayout,
     {
         let state = self.state;
         let axis = self.axis;
@@ -81,14 +77,14 @@ pub struct SplitFirst<'a, C: Context>(SplitSeparator<'a, C>);
 
 impl<'a, C: Context> SplitFirst<'a, C> {
     pub fn first(mut self, first: impl FnOnce(Ui<'_, C>)) -> SplitSeparator<'a, C> {
-        self.0.panes.child_in(self.0.scope, FIRST).build(first);
+        first(self.0.panes.child().key(self.0.scope, FIRST).ui());
         self.0
     }
 }
 
 #[must_use]
 pub struct SplitSeparator<'a, C: Context> {
-    panes: Ui<'a, C, Open<Layout<C::Scalar>>>,
+    panes: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
     divider: SplitDivider,
 }
@@ -96,21 +92,19 @@ pub struct SplitSeparator<'a, C: Context> {
 impl<'a, C: Context> SplitSeparator<'a, C> {
     pub fn divider(mut self, divider: impl FnOnce(Ui<'_, C>, SplitDivider)) -> SplitSecond<'a, C> {
         let state = self.divider;
-        self.panes
-            .child_in(self.scope, DIVIDER)
-            .build(|ui: Ui<'_, C>| divider(ui, state));
+        divider(self.panes.child().key(self.scope, DIVIDER).ui(), state);
         SplitSecond { panes: self.panes }
     }
 }
 
 #[must_use]
 pub struct SplitSecond<'a, C: Context> {
-    panes: Ui<'a, C, Open<Layout<C::Scalar>>>,
+    panes: Container<'a, C, Layout<C::Scalar>>,
 }
 
 impl<C: Context> SplitSecond<'_, C> {
     pub fn second(mut self, second: impl FnOnce(Ui<'_, C>)) {
-        self.panes.child().build(second);
+        second(self.panes.child().ui());
     }
 }
 

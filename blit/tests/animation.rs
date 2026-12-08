@@ -16,13 +16,12 @@ fn motions() {
             let build = |ui: Ui<'_>| {
                 let mut column = ui.layout(Column);
                 let child = if named {
-                    column.child_in(Scope::ROOT, motion)
+                    column.child().key(Scope::ROOT, motion)
                 } else {
                     column.child()
                 };
-                let child = child
-                    .item(gap)
-                    .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height().y());
+                let mut child = child.item(gap).ui();
+                child.motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height().y());
                 let node = child.id();
                 child.layout(()).child().insert(Fill('X', Size::new(1.0, extent)));
                 let measured = column.layout_child(
@@ -273,7 +272,6 @@ fn delay_holds_before_moving() {
 #[test]
 fn retargeted_motion_measurement() {
     let (mut tree, mut context) = tree(Size::uniform(100.0));
-    let id = 1100;
     for (extent, millis, expected) in [
         (1.0, 0, 1.0),
         (3.0, 0, 1.0),
@@ -283,16 +281,15 @@ fn retargeted_motion_measurement() {
         (5.0, 1500, 5.0),
         (5.0, 1500, 5.0),
     ] {
-        render_inputs(
+        let node = render_inputs(
             &mut tree,
             &mut context,
             Duration::from_millis(millis),
             [],
             |ui: Ui<'_>| {
                 let mut column = ui.layout(Column);
-                let mut child = column
-                    .child_in(Scope::ROOT, id)
-                    .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height());
+                let mut child = column.child().ui();
+                child.motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height());
                 let node = child.id();
                 child.insert(Fill('X', Size::new(1.0, extent)));
                 drop(child);
@@ -302,10 +299,7 @@ fn retargeted_motion_measurement() {
                 node
             },
         );
-        assert_eq!(
-            tree.find(Scope::ROOT, id).and_then(|id| tree.area(id)).unwrap().height,
-            expected
-        );
+        assert_eq!(tree.area(node).unwrap().height, expected);
         assert_eq!(
             context.commands.last(),
             Some(&Paint('Y', Rect::new(0.0, expected, 1.0, 1.0)))
@@ -565,7 +559,8 @@ fn spring_motion_measurement_and_settling() {
         let time = Duration::from_millis(millis);
         let (node, measured) = render_inputs(&mut tree, &mut context, time, [], |ui: Ui<'_>| {
             let mut column = ui.layout(Column);
-            let mut child = column.child_in(Scope::ROOT, id).motion(Motion::new(spring).height());
+            let mut child = column.child().key(Scope::ROOT, id).ui();
+            child.motion(Motion::new(spring).height());
             let node = child.id();
             child.insert(Fill('X', Size::new(1.0, extent)));
             drop(child);
@@ -587,7 +582,9 @@ fn spring_motion_measurement_and_settling() {
     }
     render_inputs(&mut tree, &mut context, Duration::from_secs(10), [], |ui: Ui<'_>| {
         ui.layout(Column)
-            .child_in(Scope::ROOT, id)
+            .child()
+            .key(Scope::ROOT, id)
+            .ui()
             .motion(Motion::new(spring).height())
             .insert(Fill('X', Size::new(1.0, 3.0)));
     });
@@ -636,13 +633,11 @@ fn easing_curves() {
 #[test]
 fn spring_sizes_stay_nonnegative_and_resize_snaps() {
     let (mut tree, mut context) = tree(Size::uniform(100.0));
-    let id = 1102;
     let build = |extent| {
         move |ui: Ui<'_>| {
             let mut column = ui.layout(Column);
-            let mut child = column
-                .child_in(Scope::ROOT, id)
-                .motion(Motion::new(Spring::new(0.250, 0.4)).size());
+            let mut child = column.child().ui();
+            child.motion(Motion::new(Spring::new(0.250, 0.4)).size());
             let id = child.id();
             child.insert(Fill('X', Size::uniform(extent)));
             id
@@ -682,7 +677,9 @@ fn reparented_motion_continues_from_its_screen_position() {
                         .layout(Fixed(Size::uniform(10.0)));
                     if index == column {
                         parent
-                            .child_in(scope, card)
+                            .child()
+                            .key(scope, card)
+                            .ui()
                             .motion(motion)
                             .insert(Fill('C', Size::uniform(2.0)));
                     }
@@ -751,7 +748,9 @@ fn lifted_motion_paints_above_while_moving() {
                     }
                     if index == column {
                         parent
-                            .child_in(scope, card)
+                            .child()
+                            .key(scope, card)
+                            .ui()
                             .motion(motion)
                             .insert(Fill('C', Size::uniform(2.0)));
                     }
@@ -794,6 +793,7 @@ fn motion_within_a_parent_does_not_lift() {
                     .layout(Column)
                     .child()
                     .item(gap)
+                    .ui()
                     .motion(motion)
                     .insert(Fill('C', Size::uniform(2.0)));
                 board

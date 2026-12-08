@@ -26,7 +26,7 @@ fn selection_ignores_other_contacts() {
             input,
             |mut ui: Ui<'_>| {
                 ui.focus();
-                ui.build(TextInput::new(&mut state));
+                TextInput::new(&mut state).build(ui);
             },
         );
         tree.layout(&mut context);
@@ -69,7 +69,7 @@ fn line_moves_follow_visual_lines() {
             input,
             |mut ui: Ui<'_>| {
                 ui.focus();
-                ui.build(TextInput::new(state).multiline(true));
+                TextInput::new(state).multiline(true).build(ui);
             },
         );
         tree.layout(&mut context);
@@ -110,7 +110,7 @@ fn single_line_scroll_clamps_to_text() {
             input,
             |mut ui: Ui<'_>| {
                 ui.focus();
-                ui.build(TextInput::new(state));
+                TextInput::new(state).build(ui);
             },
         );
         tree.layout(&mut context);

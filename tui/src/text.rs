@@ -1,6 +1,6 @@
 use std::ops::{BitOr, BitOrAssign, Range};
 
-use blit::{Paint, PhysicalPoint, StrSource, Widget, state};
+use blit::{Content, Paint, PhysicalPoint, StrSource};
 
 use crate::{TuiContext, color::Color};
 
@@ -20,13 +20,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Text<'_>
+impl<C> Content<C> for Text<'_>
 where
     C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
         let run = ui.context_mut().as_mut().renderer.text_run(&text);
         ui.insert(
@@ -51,13 +49,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for RichText<'_>
+impl<C> Content<C> for RichText<'_>
 where
     C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let run = ui.context_mut().as_mut().renderer.rich_text(self.text, self.spans);
         ui.insert(
             FrameText::new(run)
@@ -85,13 +81,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for FrameText
+impl<C> Content<C> for FrameText
 where
     C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;
         let options = self.options;
         ui.measure(move |cx, constraints| {

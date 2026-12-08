@@ -9,7 +9,7 @@ use blit::{
     Animation, AnimationOptions, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit,
     FrameInfo, Id, Interact, InteractCx, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
-    Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween, Widget,
+    Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween,
     input::{
         Input, Modifiers, MouseButton, ScrollPhase, TouchPhase,
         TouchPhase::{Cancel, Down, Move, Up},
@@ -21,7 +21,7 @@ mod bump;
 mod interact;
 mod tree;
 
-type Ui<'a, S = blit::state::Build> = blit::Ui<'a, TestContext, S>;
+type Ui<'a> = blit::Ui<'a, TestContext>;
 
 struct TestContext {
     info: FrameInfo<f32>,
@@ -130,10 +130,8 @@ fn render_inputs<O>(
 
 struct Fill(char, Size<f32>);
 
-impl Widget<TestContext, blit::state::Insert> for Fill {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, blit::state::Insert>) {
+impl blit::Content<TestContext> for Fill {
+    fn insert(self, ui: &mut Ui<'_>) {
         ui.measure(move |_, bounds| bounds.constrain(self.1));
         ui.paint(move |cx, area| {
             cx.context_mut().commands.push(Command::Paint(self.0, area));
@@ -264,9 +262,8 @@ impl Layout<TestContext> for Rects {
 
 struct Content(&'static str, Size<f32>);
 
-impl Widget<TestContext, blit::state::Insert> for Content {
-    type Response = ();
-    fn build(self, mut ui: Ui<'_, blit::state::Insert>) {
+impl blit::Content<TestContext> for Content {
+    fn insert(self, ui: &mut Ui<'_>) {
         for glyph in self.0.chars() {
             ui.context_mut().prepared += 1;
             ui.insert(Fill(glyph, self.1));
@@ -293,10 +290,8 @@ impl Layout<TestContext> for Probe {
     fn distribute(&self, _: &mut LayoutCx<'_, TestContext>, _: Axis, _: f32) {}
 }
 
-impl Widget<TestContext, blit::state::Insert> for Probe {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, blit::state::Insert>) {
+impl blit::Content<TestContext> for Probe {
+    fn insert(self, ui: &mut Ui<'_>) {
         ui.measure(|_, bounds| bounds.constrain(Size::uniform(1.0)));
         ui.paint(move |cx, area| {
             let mut result = self.result.get();

@@ -29,6 +29,7 @@ fn flex_layout(bencher: divan::Bencher, sizing: &str) {
                 };
                 root.child()
                     .item(flex::item().width(width))
+                    .ui()
                     .measure(|_, bounds| bounds.constrain(Size::new(8.0, 2.0)));
             }
         },

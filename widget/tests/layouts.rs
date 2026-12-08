@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use blit::{
-    Constraints, Context, Easing, FrameInfo, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui, Widget,
-    input::Input, state,
+    Constraints, Content, Context, Easing, FrameInfo, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
+    input::Input,
 };
 use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap};
 
@@ -23,13 +23,13 @@ fn area<C: Context>(tree: &Tree<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
     tree.find(Scope::ROOT, key).and_then(|id| tree.area(id))
 }
 
-fn layout_frame<C: Context, W: Widget<C>>(
+fn layout_frame<C: Context, R>(
     tree: &mut Tree<C>,
     context: &mut C,
     info: FrameInfo<C::Scalar>,
-    widget: W,
-) -> W::Response {
-    let output = tree.build(context, info, Duration::ZERO, Input::None, widget);
+    build: impl FnOnce(Ui<'_, C>) -> R,
+) -> R {
+    let output = tree.build(context, info, Duration::ZERO, Input::None, build);
     tree.layout(context);
     output
 }
@@ -37,10 +37,8 @@ fn layout_frame<C: Context, W: Widget<C>>(
 #[derive(Clone, Copy)]
 struct BoxContent<T>(Size<T>);
 
-impl<C: Context<Scalar = T>, T: Scalar> Widget<C, state::Insert> for BoxContent<T> {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+impl<C: Context<Scalar = T>, T: Scalar> Content<C> for BoxContent<T> {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.measure(move |_, constraints| constraints.constrain(self.0));
     }
 }
@@ -48,10 +46,8 @@ impl<C: Context<Scalar = T>, T: Scalar> Widget<C, state::Insert> for BoxContent<
 #[derive(Clone, Copy)]
 struct ResponsiveContent;
 
-impl<C: Context> Widget<C, state::Insert> for ResponsiveContent {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+impl<C: Context> Content<C> for ResponsiveContent {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.measure(|_, constraints| {
             let narrow = constraints.max.width < C::Scalar::from_f32(10.0);
             let min = constraints.constrain(Size::new(
@@ -82,19 +78,20 @@ fn absolute_percentages_use_the_target() {
                 top: 1.0,
                 bottom: 1.0,
             });
-            let mut target = root.child_in(Scope::ROOT, 1);
+            let mut target = root.child().key(Scope::ROOT, 1).ui();
             let target_id = target.id();
             target.insert(BoxContent(Size::new(6.0, 2.0)));
             drop(target);
-            root.place_in(
-                Scope::ROOT,
-                id,
-                target_id,
-                absolute::place()
-                    .target_anchor(Anchor::BottomRight)
-                    .width(absolute::Sizing::percent(0.5))
-                    .height(absolute::Sizing::full()),
-            );
+            root.child()
+                .key(Scope::ROOT, id)
+                .place(
+                    target_id,
+                    absolute::place()
+                        .target_anchor(Anchor::BottomRight)
+                        .width(absolute::Sizing::percent(0.5))
+                        .height(absolute::Sizing::full()),
+                )
+                .insert(());
         },
     );
     assert_eq!(area(&tree, id), Some(Rect::new(8.0, 3.0, 3.0, 2.0)));
@@ -110,23 +107,24 @@ fn absolute_flips_then_clamps_into_the_screen() {
         FrameInfo::new(Size::new(20, 10)),
         |ui: Ui<'_, Cells>| {
             let mut root = ui.layout(flex::column().justify(Justify::End));
-            let mut target = root.child_in(Scope::ROOT, 1);
+            let mut target = root.child().key(Scope::ROOT, 1).ui();
             let target_id = target.id();
             target.insert(BoxContent(Size::new(6, 2)));
             drop(target);
             // flips above and clamps x
-            root.place_in(
-                Scope::ROOT,
-                popup,
-                target_id,
-                absolute::place()
-                    .target_anchor(Anchor::BottomLeft)
-                    .x(18)
-                    .width(4)
-                    .height(4)
-                    .flip(true)
-                    .clamp(true),
-            );
+            root.child()
+                .key(Scope::ROOT, popup)
+                .place(
+                    target_id,
+                    absolute::place()
+                        .target_anchor(Anchor::BottomLeft)
+                        .x(18)
+                        .width(4)
+                        .height(4)
+                        .flip(true)
+                        .clamp(true),
+                )
+                .insert(());
         },
     );
     assert_eq!(area(&tree, popup), Some(Rect::new(16, 4, 4, 4)));
@@ -143,7 +141,8 @@ fn flex_remeasures_constraint_dependent_content() {
         FrameInfo::new(Size::new(5.0, 10.0)),
         |ui: Ui<'_, TestContext>| {
             let mut row = ui.layout(flex::row().align(Align::Start));
-            row.child_in(Scope::ROOT, child)
+            row.child()
+                .key(Scope::ROOT, child)
                 .item(flex::item().width(Sizing::grow()))
                 .insert(ResponsiveContent);
         },
@@ -169,36 +168,42 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
             |ui: Ui<'_, TestContext>| {
                 if wrapping {
                     let mut row = ui.layout(wrap::horizontal());
-                    row.child_in(Scope::ROOT, inherited)
+                    row.child()
+                        .key(Scope::ROOT, inherited)
                         .item(wrap::item().width(Sizing::grow()))
-                        .constrain(height)
-                        .layout(());
-                    row.child_in(Scope::ROOT, fixed)
-                        .item(wrap::item().width(20.0).height(9.0))
-                        .constrain(height)
-                        .layout(());
-                    row.child_in(Scope::ROOT, fit)
-                        .item(wrap::item().width(Sizing::fit()))
-                        .constrain(height)
                         .layout(())
+                        .constrain(height);
+                    row.child()
+                        .key(Scope::ROOT, fixed)
+                        .item(wrap::item().width(20.0).height(9.0))
+                        .layout(())
+                        .constrain(height);
+                    let mut c = row
                         .child()
-                        .insert(BoxContent(Size::uniform(10.0)));
+                        .key(Scope::ROOT, fit)
+                        .item(wrap::item().width(Sizing::fit()))
+                        .layout(());
+                    c.constrain(height);
+                    c.child().insert(BoxContent(Size::uniform(10.0)));
                 } else {
                     let mut row = ui.layout(flex::row());
-                    row.child_in(Scope::ROOT, inherited)
+                    row.child()
+                        .key(Scope::ROOT, inherited)
                         .item(flex::item().weight(2.0).width(Sizing::grow()))
-                        .constrain(height)
-                        .layout(());
-                    row.child_in(Scope::ROOT, fixed)
-                        .item(flex::item().width(20.0).height(9.0))
-                        .constrain(height)
-                        .layout(());
-                    row.child_in(Scope::ROOT, fit)
-                        .item(flex::item().width(Sizing::fit()))
-                        .constrain(height)
                         .layout(())
+                        .constrain(height);
+                    row.child()
+                        .key(Scope::ROOT, fixed)
+                        .item(flex::item().width(20.0).height(9.0))
+                        .layout(())
+                        .constrain(height);
+                    let mut c = row
                         .child()
-                        .insert(BoxContent(Size::uniform(10.0)));
+                        .key(Scope::ROOT, fit)
+                        .item(flex::item().width(Sizing::fit()))
+                        .layout(());
+                    c.constrain(height);
+                    c.child().insert(BoxContent(Size::uniform(10.0)));
                 }
             },
         );
@@ -231,10 +236,11 @@ fn explicit_items_and_grid_accept_custom_layouts() {
             FrameInfo::new(Size::uniform(100.0)),
             |ui: Ui<'_, TestContext>| {
                 if use_grid {
-                    ui.layout(grid::new(1)).child_in(Scope::ROOT, child).layout(Plain);
+                    ui.layout(grid::new(1)).child().key(Scope::ROOT, child).layout(Plain);
                 } else {
                     ui.layout(flex::row())
-                        .child_in(Scope::ROOT, child)
+                        .child()
+                        .key(Scope::ROOT, child)
                         .item(flex::item().width(10.0).height(10.0))
                         .layout(Plain);
                 }
@@ -258,15 +264,16 @@ fn flex_cross_grow_uses_fit_siblings_under_loose_constraints() {
         FrameInfo::new(Size::new(100.0, 100.0)),
         |ui: Ui<'_, TestContext>| {
             let mut column = ui.layout(flex::column().align(Align::Stretch));
-            column.child_in(Scope::ROOT, header).build(|ui: Ui<'_, TestContext>| {
-                let mut row = ui.layout(flex::row());
+            {
+                let mut row = column.child().key(Scope::ROOT, header).layout(flex::row());
                 row.child()
                     .item(flex::item().grow())
                     .insert(BoxContent(Size::uniform(10.0)));
                 row.child().insert(BoxContent(Size::uniform(10.0)));
-            });
+            }
             column
-                .child_in(Scope::ROOT, body)
+                .child()
+                .key(Scope::ROOT, body)
                 .item(flex::item().height(Sizing::grow()))
                 .insert(BoxContent(Size::ZERO));
         },
@@ -333,7 +340,8 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                     };
                     {
                         let mut branch = root
-                            .child_in(Scope::ROOT, branch_id)
+                            .child()
+                            .key(Scope::ROOT, branch_id)
                             .item(grow_item)
                             .layout(CountedFlex(flex::layout(axis), 1))
                             .pad(1.0);
@@ -346,7 +354,8 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                             ))
                             .pad(1.0);
                         nested
-                            .child_in(Scope::ROOT, leaf)
+                            .child()
+                            .key(Scope::ROOT, leaf)
                             .insert(BoxContent(Size::uniform(10.0)));
                     }
                     let cross = if cross_fixed {
@@ -358,7 +367,8 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                         Axis::Horizontal => flex::item().width(10.0).height(cross),
                         Axis::Vertical => flex::item().width(cross).height(10.0),
                     };
-                    root.child_in(Scope::ROOT, sibling)
+                    root.child()
+                        .key(Scope::ROOT, sibling)
                         .item(item)
                         .insert(BoxContent(Size::ZERO));
                 },
@@ -440,7 +450,8 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                                     Axis::Horizontal => flex::item().width(main).height(sizing),
                                     Axis::Vertical => flex::item().width(sizing).height(main),
                                 };
-                                flex.child_in(Scope::ROOT, id)
+                                flex.child()
+                                    .key(Scope::ROOT, id)
                                     .item(item)
                                     .insert(BoxContent(Size::uniform(50.0)));
                             }
@@ -468,10 +479,12 @@ fn flex_distributes_growing_space() {
         FrameInfo::new(Size::new(100.0, 20.0)),
         |ui: Ui<'_, TestContext>| {
             let mut row = ui.layout(flex::row().gap(4.0));
-            row.child_in(Scope::ROOT, fixed)
+            row.child()
+                .key(Scope::ROOT, fixed)
                 .item(flex::item().width(20.0))
                 .insert(BoxContent(Size::new(1.0, 10.0)));
-            row.child_in(Scope::ROOT, grow)
+            row.child()
+                .key(Scope::ROOT, grow)
                 .item(flex::item().width(Sizing::grow()))
                 .insert(BoxContent(Size::new(1.0, 10.0)));
         },
@@ -496,7 +509,8 @@ fn flex_respects_growth_caps() {
                 Sizing::grow(),
             ];
             for (id, sizing) in ids.into_iter().zip(sizing) {
-                row.child_in(Scope::ROOT, id)
+                row.child()
+                    .key(Scope::ROOT, id)
                     .item(flex::item().width(sizing))
                     .insert(BoxContent(Size::uniform(1.0)));
             }
@@ -518,11 +532,14 @@ fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
             Input::None,
             |ui: Ui<'_, TestContext>| {
                 let mut row = ui.layout(flex::row());
-                row.child_in(Scope::ROOT, animated)
+                row.child()
+                    .key(Scope::ROOT, animated)
                     .item(flex::item().width(extent).height(extent))
+                    .ui()
                     .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size())
                     .insert(BoxContent(Size::ZERO));
-                row.child_in(Scope::ROOT, sibling)
+                row.child()
+                    .key(Scope::ROOT, sibling)
                     .item(flex::item().width(1.0).height(1.0))
                     .insert(BoxContent(Size::ZERO));
             },
@@ -548,11 +565,12 @@ fn empty_layouts_keep_padding() {
         |ui: Ui<'_, Cells>| {
             let mut root = ui.layout(flex::row().align(Align::Start));
             let padding = Sides::all(2);
-            root.child_in(Scope::ROOT, ids[0]).layout(flex::row()).pad(padding);
-            root.child_in(Scope::ROOT, ids[1])
+            root.child().key(Scope::ROOT, ids[0]).layout(flex::row()).pad(padding);
+            root.child()
+                .key(Scope::ROOT, ids[1])
                 .layout(wrap::horizontal())
                 .pad(padding);
-            root.child_in(Scope::ROOT, ids[2]).layout(grid::new(2)).pad(padding);
+            root.child().key(Scope::ROOT, ids[2]).layout(grid::new(2)).pad(padding);
         },
     );
     assert_eq!(ids.map(|id| area(&tree, id).unwrap().size()), [Size::uniform(4); 3]);
@@ -571,7 +589,7 @@ fn wrap_uses_exact_cell_boundaries() {
             for _ in 0..4096 {
                 wrap.child().insert(BoxContent(Size::uniform(1)));
             }
-            wrap.child_in(Scope::ROOT, last).insert(BoxContent(Size::uniform(1)));
+            wrap.child().key(Scope::ROOT, last).insert(BoxContent(Size::uniform(1)));
         },
     );
     assert_eq!(area(&tree, last), Some(Rect::new(0, 1, 1, 1)));
@@ -589,16 +607,20 @@ fn wrap_grows_each_run_and_stretches_cross_grow() {
         |ui: Ui<'_, TestContext>| {
             let mut root = ui.layout(flex::row().align(Align::Start));
             let mut wrap = root
-                .child_in(Scope::ROOT, wrap_id)
+                .child()
+                .key(Scope::ROOT, wrap_id)
                 .item(flex::item().width(11.0))
                 .layout(wrap::horizontal().align(Align::Start));
-            wrap.child_in(Scope::ROOT, ids[0])
+            wrap.child()
+                .key(Scope::ROOT, ids[0])
                 .item(wrap::item().width(Sizing::grow_range(0.0, 5.0)).height(Sizing::grow()))
                 .insert(BoxContent(Size::new(4.0, 1.0)));
-            wrap.child_in(Scope::ROOT, ids[1])
+            wrap.child()
+                .key(Scope::ROOT, ids[1])
                 .item(wrap::item().width(Sizing::grow()))
                 .insert(BoxContent(Size::new(4.0, 3.0)));
-            wrap.child_in(Scope::ROOT, ids[2])
+            wrap.child()
+                .key(Scope::ROOT, ids[2])
                 .item(wrap::item().width(Sizing::grow()))
                 .insert(ResponsiveContent);
         },
@@ -622,8 +644,10 @@ fn wrap_keeps_target_runs_during_size_motions() {
             |ui: Ui<'_, Cells>| {
                 let mut wrap = ui.layout(wrap::horizontal().gap(1)).pad(1);
                 for id in ids {
-                    wrap.child_in(Scope::ROOT, id)
+                    wrap.child()
+                        .key(Scope::ROOT, id)
                         .item(wrap::item().width(Sizing::grow_range(2, i32::MAX)))
+                        .ui()
                         .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size())
                         .insert(BoxContent(Size::uniform(1)));
                 }
@@ -651,10 +675,12 @@ fn wrap_shrinkwraps_animated_target_runs() {
             Input::None,
             |ui: Ui<'_, TestContext>| {
                 let mut root = ui.layout(flex::column().align(Align::Start));
-                let mut wrap = root.child_in(Scope::ROOT, wrap_id).layout(wrap::horizontal());
+                let mut wrap = root.child().key(Scope::ROOT, wrap_id).layout(wrap::horizontal());
                 for id in child_ids {
-                    wrap.child_in(Scope::ROOT, id)
+                    wrap.child()
+                        .key(Scope::ROOT, id)
                         .item(wrap::item().width(extent).height(1.0))
+                        .ui()
                         .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size())
                         .insert(BoxContent(Size::ZERO));
                 }
@@ -685,7 +711,8 @@ fn percentage_children_share_rounded_space() {
             {
                 let mut row = column.child().layout(flex::row().align(Align::Start));
                 for id in &ids[..2] {
-                    row.child_in(Scope::ROOT, *id)
+                    row.child()
+                        .key(Scope::ROOT, *id)
                         .item(flex::item().width(Sizing::percent(0.5)).height(if *id == ids[0] {
                             Sizing::grow()
                         } else {
@@ -696,7 +723,8 @@ fn percentage_children_share_rounded_space() {
             }
             let mut row = column.child().layout(wrap::horizontal());
             for id in &ids[2..] {
-                row.child_in(Scope::ROOT, *id)
+                row.child()
+                    .key(Scope::ROOT, *id)
                     .item(wrap::item().width(Sizing::percent(0.5)))
                     .insert(BoxContent(Size::uniform(1)));
             }
@@ -719,11 +747,13 @@ fn parent_percentages_apply_once_before_padding() {
         |ui: Ui<'_, TestContext>| {
             let mut outer = ui.layout(flex::row());
             let mut fit = outer
-                .child_in(Scope::ROOT, container)
+                .child()
+                .key(Scope::ROOT, container)
                 .item(flex::item().width(Sizing::percent(0.5)).height(Sizing::percent(0.5)))
                 .layout(())
                 .pad(1.0);
-            fit.child_in(Scope::ROOT, percent)
+            fit.child()
+                .key(Scope::ROOT, percent)
                 .insert(BoxContent(Size::new(4.0, 2.0)));
         },
     );
@@ -742,7 +772,8 @@ fn spanning_grid_sizes_spanning_items() {
         FrameInfo::new(Size::new(100.0, 40.0)),
         |ui: Ui<'_, TestContext>| {
             let mut grid = ui.layout(layout);
-            grid.child_in(Scope::ROOT, wide)
+            grid.child()
+                .key(Scope::ROOT, wide)
                 .item(grid::item().column_span(2).height(12.0))
                 .insert(BoxContent(Size::new(20.0, 10.0)));
             grid.child().insert(BoxContent(Size::uniform(10.0)));
@@ -763,13 +794,14 @@ fn grid_intrinsic_width_preserves_integer_spans() {
             FrameInfo::new(Size::new(100, 20)),
             |ui: Ui<'_, Cells>| {
                 let mut root = ui.layout(flex::column().align(Align::Start));
-                let mut grid = root.child_in(Scope::ROOT, grid_id).layout(grid::new(columns));
+                let mut grid = root.child().key(Scope::ROOT, grid_id).layout(grid::new(columns));
                 if start != 0 {
                     grid.child()
                         .item(grid::item().column_span(start))
                         .insert(BoxContent(Size::new(0, 1)));
                 }
-                grid.child_in(Scope::ROOT, child)
+                grid.child()
+                    .key(Scope::ROOT, child)
                     .item(grid::item().column_span(span))
                     .insert(BoxContent(Size::new(width, 1)));
             },
@@ -793,7 +825,7 @@ fn spanning_grid_fills_available_cell() {
                 .item(grid::item().row_span(2).column_span(2))
                 .insert(BoxContent(Size::new(20, 2)));
             grid.child().insert(ResponsiveContent);
-            grid.child_in(Scope::ROOT, hole).insert(ResponsiveContent);
+            grid.child().key(Scope::ROOT, hole).insert(ResponsiveContent);
         },
     );
     assert_eq!(area(&tree, hole), Some(Rect::new(19, 2, 9, 2)));
@@ -811,7 +843,9 @@ fn grid_preserves_an_animated_child_extent_with_a_larger_sibling() {
             Input::None,
             |ui: Ui<'_, Cells>| {
                 let mut grid = ui.layout(grid::new(2));
-                grid.child_in(Scope::ROOT, id)
+                grid.child()
+                    .key(Scope::ROOT, id)
+                    .ui()
                     .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height())
                     .insert(BoxContent(Size::new(1, extent)));
                 grid.child().insert(BoxContent(Size::new(1, extent)));
@@ -840,7 +874,8 @@ fn vertical_wrap_relayouts_in_one_frame() {
                 let mut col = ui.layout(flex::column());
                 col.child().insert(BoxContent(Size::new(10.0, 30.0)));
                 let mut wrap = col
-                    .child_in(Scope::ROOT, vwrap)
+                    .child()
+                    .key(Scope::ROOT, vwrap)
                     .item(flex::item().height(Sizing::grow()))
                     .layout(wrap::vertical());
                 for _ in 0..4 {
@@ -857,16 +892,13 @@ fn vertical_wrap_relayouts_in_one_frame() {
 
 #[test]
 fn deep_nesting_and_nested_grids_stay_linear() {
-    fn build_nested_grid(ui: Ui<'_, TestContext>, depth: usize) {
+    fn build_nested_grid(mut ui: Ui<'_, TestContext>, depth: usize) {
         if depth == 0 {
-            ui.build(|mut ui: Ui<'_, TestContext>| {
-                ui.insert(BoxContent(Size::new(10.0, 10.0)));
-            });
+            ui.insert(BoxContent(Size::new(10.0, 10.0)));
             return;
         }
         let mut grid = ui.layout(grid::new(2));
-        grid.child()
-            .build(|ui: Ui<'_, TestContext>| build_nested_grid(ui, depth - 1));
+        build_nested_grid(grid.child().ui(), depth - 1);
         grid.child().insert(BoxContent(Size::new(10.0, 20.0)));
     }
 
@@ -883,10 +915,8 @@ fn deep_nesting_and_nested_grids_stay_linear() {
 #[derive(Clone, Copy)]
 struct ShrinkContent<T>(Size<T>, Size<T>);
 
-impl<C: Context<Scalar = T>, T: Scalar> Widget<C, state::Insert> for ShrinkContent<T> {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+impl<C: Context<Scalar = T>, T: Scalar> Content<C> for ShrinkContent<T> {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.measure(move |_, _| blit::Fit::new(self.0, self.1));
     }
 }
@@ -901,12 +931,19 @@ fn flex_shrink_grow_and_clip_minimums() {
         FrameInfo::new(Size::new(300.0, 40.0)),
         |ui: Ui<'_, TestContext>| {
             let mut row = ui.layout(flex::row());
-            row.child_in(Scope::ROOT, 1)
+            row.child()
+                .key(Scope::ROOT, 1)
                 .insert(ShrinkContent(Size::new(40.0, 10.0), Size::new(200.0, 10.0)));
-            row.child_in(Scope::ROOT, 2)
+            row.child()
+                .key(Scope::ROOT, 2)
                 .insert(ShrinkContent(Size::new(60.0, 10.0), Size::new(160.0, 10.0)));
-            row.child_in(Scope::ROOT, 3).insert(BoxContent(Size::new(40.0, 10.0)));
-            row.child_in(Scope::ROOT, 4).item(flex::item().width(60.0)).insert(());
+            row.child()
+                .key(Scope::ROOT, 3)
+                .insert(BoxContent(Size::new(40.0, 10.0)));
+            row.child()
+                .key(Scope::ROOT, 4)
+                .item(flex::item().width(60.0))
+                .insert(());
         },
     );
     assert_eq!(area(&tree, 1).unwrap().width, 100.0);
@@ -922,9 +959,11 @@ fn flex_shrink_grow_and_clip_minimums() {
         FrameInfo::new(Size::new(11, 2)),
         |ui: Ui<'_, Cells>| {
             let mut row = ui.layout(flex::row());
-            row.child_in(Scope::ROOT, 1)
+            row.child()
+                .key(Scope::ROOT, 1)
                 .insert(ShrinkContent(Size::new(0, 1), Size::new(10, 1)));
-            row.child_in(Scope::ROOT, 2)
+            row.child()
+                .key(Scope::ROOT, 2)
                 .insert(ShrinkContent(Size::new(0, 1), Size::new(10, 1)));
         },
     );
@@ -938,10 +977,12 @@ fn flex_shrink_grow_and_clip_minimums() {
             FrameInfo::new(Size::new(width, 40.0)),
             |ui: Ui<'_, TestContext>| {
                 let mut row = ui.layout(flex::row());
-                row.child_in(Scope::ROOT, 1)
+                row.child()
+                    .key(Scope::ROOT, 1)
                     .item(flex::item().width(Sizing::grow()))
                     .insert(ShrinkContent(Size::new(20.0, 10.0), Size::new(20.0, 10.0)));
-                row.child_in(Scope::ROOT, 2)
+                row.child()
+                    .key(Scope::ROOT, 2)
                     .item(flex::item().width(Sizing::grow()))
                     .insert(ShrinkContent(Size::new(50.0, 10.0), Size::new(250.0, 10.0)));
             },
@@ -956,13 +997,18 @@ fn flex_shrink_grow_and_clip_minimums() {
         FrameInfo::new(Size::new(200.0, 40.0)),
         |ui: Ui<'_, TestContext>| {
             let mut row = ui.layout(flex::row());
-            row.child_in(Scope::ROOT, 1)
-                .item(flex::item().width(Sizing::grow()))
-                .clip(0.0)
-                .layout(flex::row())
-                .child()
-                .insert(BoxContent(Size::new(180.0, 10.0)));
-            row.child_in(Scope::ROOT, 2).insert(BoxContent(Size::new(80.0, 10.0)));
+            {
+                let mut inner = row
+                    .child()
+                    .key(Scope::ROOT, 1)
+                    .item(flex::item().width(Sizing::grow()))
+                    .layout(flex::row());
+                inner.clip(0.0);
+                inner.child().insert(BoxContent(Size::new(180.0, 10.0)));
+            }
+            row.child()
+                .key(Scope::ROOT, 2)
+                .insert(BoxContent(Size::new(80.0, 10.0)));
         },
     );
     assert_eq!(area(&tree, 1).unwrap().width, 120.0);

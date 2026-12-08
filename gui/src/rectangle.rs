@@ -1,6 +1,6 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{FrameSlice, HasFrameStore, LogicalRect, Paint, Ui, Widget, state};
+use blit::{Content, FrameSlice, HasFrameStore, LogicalRect, Paint, Ui};
 
 use crate::{
     color::Color,
@@ -20,13 +20,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Rectangle<'_>
+impl<C> Content<C> for Rectangle<'_>
 where
     C: HasFrameStore + Paint<FrameRectangle, Scalar = f32>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         if self.background == Fill::Solid(Color::TRANSPARENT) && self.border.width <= 0.0 {
             return;
         }

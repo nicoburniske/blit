@@ -1,13 +1,13 @@
 use std::{io::Error as IoError, sync::Arc, time::Instant};
 
 use blit::{LogicalRect, Paint};
-use blit_wgpu::Renderer;
 use blit_gui::{
     image::{ImageData, ImageHandle},
     style::BorderRadius,
     text::TextSystem,
 };
 use blit_profile::{FrameProfiler, StageId};
+use blit_wgpu::Renderer;
 use wgpu::{CurrentSurfaceTexture, SurfaceConfiguration};
 use winit::{dpi::PhysicalSize, window::Window};
 

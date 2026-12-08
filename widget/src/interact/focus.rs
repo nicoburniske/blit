@@ -53,7 +53,11 @@ mod tests {
                 ui.clear_focus();
             }
             let mut ui = ui.layout(rect::new());
-            let mut left = ui.child_in(Scope::ROOT, left).item(Rect::new(0.0, 0.0, 100.0, 200.0));
+            let mut left = ui
+                .child()
+                .key(Scope::ROOT, left)
+                .item(Rect::new(0.0, 0.0, 100.0, 200.0))
+                .ui();
             let left_focused = left.interact(interact::focus());
             if change_focus.replace(false) {
                 let target = left.resolve(Scope::ROOT, right);
@@ -61,8 +65,10 @@ mod tests {
             }
             drop(left);
             let mut right = ui
-                .child_in(Scope::ROOT, right)
-                .item(Rect::new(100.0, 0.0, 100.0, 200.0));
+                .child()
+                .key(Scope::ROOT, right)
+                .item(Rect::new(100.0, 0.0, 100.0, 200.0))
+                .ui();
             (left_focused, right.interact(interact::focus()))
         };
         let mut next = |input| step(&mut tree, input, build);
