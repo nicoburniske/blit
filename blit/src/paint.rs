@@ -2,7 +2,7 @@ use crate::*;
 
 /// context resources and temporary storage for painting
 pub struct PaintCx<'a, C: Context> {
-    bump: &'a BumpArena,
+    scratch: &'a ScratchBuffer,
     context: &'a mut C,
 }
 
@@ -16,7 +16,7 @@ impl<'a, C: Context> PaintCx<'a, C> {
     }
 
     pub fn scratch(&self) -> &'a ScratchBuffer {
-        &self.bump.storage
+        self.scratch
     }
 }
 
@@ -57,11 +57,16 @@ pub fn insert_paint<C: Context, F>(tree: &mut Tree<C>, node: NodeId, paint: F)
 where
     F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,
 {
-    fn run<C: Context, F>(bump: &BumpArena, id: BumpId, context: &mut C, area: Rect<C::Scalar>)
-    where
+    fn run<C: Context, F>(
+        bump: &BumpArena,
+        scratch: &ScratchBuffer,
+        id: BumpId,
+        context: &mut C,
+        area: Rect<C::Scalar>,
+    ) where
         F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,
     {
-        (bump.load::<F>(id))(&mut PaintCx { bump, context }, area);
+        (bump.load::<F>(id))(&mut PaintCx { scratch, context }, area);
     }
 
     let id = StoredPaintId::new(tree.paints.len());
@@ -83,7 +88,7 @@ where
     node.last_paint = id;
 }
 
-pub fn resolve_order<C: Context>(tree: &mut Tree<C>, bump: &BumpArena) {
+pub fn resolve_order<C: Context>(tree: &mut Tree<C>, scratch: &ScratchBuffer) {
     tree.paint_order.clear();
     if !tree.has_custom_order {
         return;
@@ -100,7 +105,7 @@ pub fn resolve_order<C: Context>(tree: &mut Tree<C>, bump: &BumpArena) {
         return;
     }
 
-    let mut scratch = bump.storage.alloc(count);
+    let mut scratch = scratch.alloc(count);
     scratch.resize(count, PaintLinks::default());
     let links = &mut scratch[..count];
     // zero marks the end of a child list since the root has no parent
@@ -183,12 +188,13 @@ pub fn resolve_clips<C: Context>(tree: &mut Tree<C>) {
 pub fn paint<C: Context>(
     tree: &Tree<C>,
     bump: &BumpArena,
+    scratch: &ScratchBuffer,
     context: &mut C,
     mut push_clip: impl FnMut(&mut C, Rect<C::Scalar>, Corners<C::Scalar>),
     mut pop_clip: impl FnMut(&mut C),
 ) {
     // the clips applied to the context, at most every clip deep
-    let mut active = bump.storage.alloc::<ResolvedClipId>(tree.interaction.clips.len());
+    let mut active = scratch.alloc::<ResolvedClipId>(tree.interaction.clips.len());
     let mut set = |context: &mut C, target: ResolvedClipId| {
         if active.last().map_or(u32::MAX, |clip| clip.0) == target.0 {
             return;
@@ -248,7 +254,7 @@ pub fn paint<C: Context>(
         let mut index = tree.paints[last].next.0 as usize;
         loop {
             let stored = tree.paints[index];
-            (stored.run)(bump, stored.bump_id, context, area);
+            (stored.run)(bump, scratch, stored.bump_id, context, area);
             if index == last {
                 break;
             }

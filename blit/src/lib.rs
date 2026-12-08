@@ -243,14 +243,21 @@ impl<C: Context> Content<C> for () {
     fn insert(self, _: &mut Ui<'_, C>) {}
 }
 
+// repr(C) locks field order so the hot build fields stay packed at the front
+#[repr(C)]
 pub struct Tree<C: Context> {
     //
-    // current build
+    // build
     //
     nodes: Vec<StoredNode>,
+    old_nodes: Vec<StoredNode>,
     // how each node was told apart from its siblings, kept apart so nodes fit one cache line
     marks: Vec<Mark>,
+    old_marks: Vec<Mark>,
+    /// call sites of children under the open nodes
+    sites: Vec<Site>,
     placements: Vec<Rect<C::Scalar>>,
+    old_placements: Vec<Rect<C::Scalar>>,
     // sparse paint order offsets, empty when all zero
     z_indices: Vec<i16>,
     // each node's clip, resolved after layout, empty when no clips
@@ -262,19 +269,6 @@ pub struct Tree<C: Context> {
     node_motions: Vec<NodeMotion>,
     /// nodes in paint order, empty when tree order
     paint_order: Vec<NodeId>,
-    /// call sites of children under the open nodes
-    sites: Vec<Site>,
-    bump: BumpArena,
-    scratch: ScratchBuffer,
-    has_custom_order: bool,
-    has_clips: bool,
-
-    //
-    // latest layout
-    //
-    old_nodes: Vec<StoredNode>,
-    old_marks: Vec<Mark>,
-    old_placements: Vec<Rect<C::Scalar>>,
 
     //
     // retained state
@@ -290,9 +284,11 @@ pub struct Tree<C: Context> {
     focus: FocusRequest,
 
     //
-    // node kinds
+    // node kinds & storage
     //
     layout_kinds: Vec<LayoutKind<C>>,
+    bump: BumpArena,
+    scratch: ScratchBuffer,
 
     //
     // frame inputs
@@ -300,6 +296,12 @@ pub struct Tree<C: Context> {
     input: Input<C::Scalar>,
     time: Duration,
     screen: Rect<C::Scalar>,
+
+    //
+    // flags, grouped at the end to avoid padding under repr(C)
+    //
+    has_custom_order: bool,
+    has_clips: bool,
     resized: bool,
     frame_requested: bool,
     /// the next frame updates interactions against this layout
@@ -310,8 +312,12 @@ impl<C: Context> Default for Tree<C> {
     fn default() -> Self {
         Self {
             nodes: Vec::new(),
+            old_nodes: Vec::new(),
             marks: Vec::new(),
+            old_marks: Vec::new(),
+            sites: Vec::new(),
             placements: Vec::new(),
+            old_placements: Vec::new(),
             z_indices: Vec::new(),
             resolved_clips: Vec::new(),
             measures: Vec::new(),
@@ -320,15 +326,6 @@ impl<C: Context> Default for Tree<C> {
             places: Vec::new(),
             node_motions: Vec::new(),
             paint_order: Vec::new(),
-            sites: Vec::new(),
-            bump: BumpArena::default(),
-            scratch: ScratchBuffer::default(),
-            has_custom_order: false,
-            has_clips: false,
-
-            old_nodes: Vec::new(),
-            old_marks: Vec::new(),
-            old_placements: Vec::new(),
 
             slots: Slots::default(),
             interaction: InteractionState::default(),
@@ -339,10 +336,15 @@ impl<C: Context> Default for Tree<C> {
             focus: FocusRequest::Keep,
 
             layout_kinds: Vec::new(),
+            bump: BumpArena::default(),
+            scratch: ScratchBuffer::default(),
 
             input: Input::None,
             time: Duration::ZERO,
             screen: Rect::default(),
+
+            has_custom_order: false,
+            has_clips: false,
             resized: false,
             frame_requested: true,
             settle: false,
@@ -416,10 +418,9 @@ impl<C: Context> Tree<C> {
 
         let root = self.push_node(None, Id::ROOT, Mark::Named);
         let mut scratch = core::mem::take(&mut self.scratch);
-        scratch.prepare();
         let old = self.slots.old(Id::ROOT).map_or(Slots::NONE, |node| node as u32);
         let output = build(Ui::new(self, context, &scratch, root, old));
-        scratch.prepare();
+        scratch.reset();
         self.scratch = scratch;
         // a scope this build did not make dies with the next one
         let slots = &self.slots;
@@ -434,11 +435,12 @@ impl<C: Context> Tree<C> {
 
     /// resolves layout, positioning, clipping and interaction for the built tree
     pub fn layout(&mut self, context: &mut C) {
-        let mut bump = core::mem::take(&mut self.bump);
-        bump.storage.prepare();
+        let bump = core::mem::take(&mut self.bump);
+        let mut scratch = core::mem::take(&mut self.scratch);
         layout::resolve(
             self,
             &bump,
+            &scratch,
             context,
             NodeId::new(0),
             Constraints::tight(self.screen.size()),
@@ -469,14 +471,15 @@ impl<C: Context> Tree<C> {
                 self.has_custom_order = true;
             }
         }
-        paint::resolve_order(self, &bump);
+        paint::resolve_order(self, &scratch);
         paint::resolve_clips(self);
         // interactions bind against this build
         interact::resolve(self);
         self.animations.retain(|animation| animation.seen);
         self.motions.retain(|state| state.seen);
         self.timers.retain(|timer| timer.seen);
-        bump.storage.prepare();
+        scratch.reset();
+        self.scratch = scratch;
         self.bump = bump;
     }
 
@@ -488,7 +491,10 @@ impl<C: Context> Tree<C> {
         pop_clip: impl FnMut(&mut C),
     ) {
         let mut bump = core::mem::take(&mut self.bump);
-        paint::paint(self, &bump, context, push_clip, pop_clip);
+        let mut scratch = core::mem::take(&mut self.scratch);
+        paint::paint(self, &bump, &scratch, context, push_clip, pop_clip);
+        scratch.reset();
+        self.scratch = scratch;
         bump.clear();
         self.bump = bump;
     }

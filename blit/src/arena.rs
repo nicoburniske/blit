@@ -14,12 +14,12 @@ impl BumpId {
 
 #[derive(Default)]
 pub struct BumpArena {
-    pub storage: ScratchBuffer,
+    bump: Bump,
 }
 
 impl BumpArena {
     pub fn store<T: 'static>(&mut self, value: T) -> BumpId {
-        let id = BumpId(self.storage.bump.push(value).byte());
+        let id = BumpId(self.bump.push(value).byte());
         assert!(id.0 < u32::MAX, "too much frame data");
         id
     }
@@ -30,7 +30,7 @@ impl BumpArena {
     }
 
     pub fn clear(&mut self) {
-        self.storage.bump.clear();
+        self.bump.clear();
     }
 }
 
@@ -40,12 +40,12 @@ impl BumpArena {
         assert!(
             offset
                 .checked_add(size_of::<T>())
-                .is_some_and(|end| end <= self.storage.bump.used())
+                .is_some_and(|end| end <= self.bump.used())
         );
         if size_of::<T>() == 0 {
             return core::ptr::NonNull::<T>::dangling().as_ptr();
         }
         // safety: the offset is within the arena and shared writes use disjoint reserved ranges
-        unsafe { self.storage.bump.as_ptr().add(offset).cast::<T>() }
+        unsafe { self.bump.as_ptr().add(offset).cast::<T>() }
     }
 }

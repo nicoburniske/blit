@@ -95,7 +95,7 @@ impl<C: Context> Clone for StoredMeasure<C> {
 impl<C: Context> Copy for StoredMeasure<C> {}
 
 pub struct StoredPaint<C: Context> {
-    pub run: fn(&BumpArena, BumpId, &mut C, Rect<C::Scalar>),
+    pub run: fn(&BumpArena, &ScratchBuffer, BumpId, &mut C, Rect<C::Scalar>),
     pub bump_id: BumpId,
     pub next: StoredPaintId,
 }

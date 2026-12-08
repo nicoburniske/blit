@@ -272,7 +272,7 @@ impl TextRenderer {
     pub fn finish_frame(&mut self) {
         self.prepared.clear();
         self.runs.clear();
-        self.scratch.prepare();
+        self.scratch.reset();
         self.glyphs.trim_to_weight();
         self.system.finish_frame();
     }

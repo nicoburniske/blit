@@ -569,9 +569,8 @@ impl<'ui, C: Context> Ui<'ui, C> {
             tree.nodes[child.index()].place.index().is_none(),
             "measured widgets must stay in flow"
         );
-        let mut bump = core::mem::take(&mut tree.bump);
-        bump.storage.prepare();
-        let size = layout::resolve(tree, &bump, self.context, child, bounds, false);
+        let bump = core::mem::take(&mut tree.bump);
+        let size = layout::resolve(tree, &bump, self.scratch, self.context, child, bounds, false);
         tree.bump = bump;
         size
     }
