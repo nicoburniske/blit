@@ -444,6 +444,10 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 self.window.request_redraw();
                 self.inputs.push(Input::MouseLeave);
             }
+            WindowEvent::Focused(true) => {
+                self.tree.request_frame();
+                self.window.request_redraw();
+            }
             WindowEvent::Focused(false) => {
                 self.window.request_redraw();
                 self.cancel_inputs();
