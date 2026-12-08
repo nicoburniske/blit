@@ -26,13 +26,6 @@ desktop + GPU:
 nix develop --command cargo run -p blit-demo --no-default-features --features wgpu --release --example desktop-demo
 ```
 
-windows (no nix): point `BLIT_TEST_FONT` at a monospace font at build time. the demo loads every font in that file's folder, and the tests need a monospace font.
-
-```powershell
-$env:BLIT_TEST_FONT = "C:\fonts\mononoki-Regular.otf"
-cargo run --release --example desktop-demo
-```
-
 ## example
 
 each frame, blit:
@@ -122,8 +115,8 @@ cargo add blit-desktop --features cpu
 
 - `blit-ui`: the core
 - `blit-widget`: layouts, widgets and interactions
-- `blit-tui`: runs blit in a terminal (unix)
-- `blit-desktop`: runs blit in a native window (macos + wayland + windows)
+- `blit-tui`: runs blit in a terminal
+- `blit-desktop`: runs blit in a native window (macos + wayland)
 
 for custom backends:
 
