@@ -55,7 +55,7 @@ impl<'state, T: Scalar> Scroll<'state, T> {
             }
         };
         let offset = state.offset;
-        ui.clip(T::ZERO);
+        ui.clip();
         let viewport = ui.layout(ScrollLayout {
             axis,
             offset,

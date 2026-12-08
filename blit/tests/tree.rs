@@ -63,7 +63,7 @@ fn layout_and_paint() {
         }
         {
             let mut panel = column.child().item(1.0).layout(Overlay);
-            panel.clip(0.0);
+            panel.clip();
             panel.child().insert(Fill('b', Size::new(5.0, 3.0)));
             panel.child().insert(Fill('C', Size::uniform(1.0)));
         }
@@ -171,7 +171,7 @@ fn owned_values_and_culling() {
                 result: results[0].clone(),
             });
         let mut clipped = root.child().layout(Fixed(Size::ZERO));
-        clipped.clip(0.0);
+        clipped.clip();
         clipped.child().insert(Probe {
             result: results[1].clone(),
         });
@@ -210,7 +210,7 @@ fn anchors_and_clip_parents() {
             let mut root = ui.layout(Overlay);
             let mut panel = root.child().layout(Fixed(Size::uniform(3.0)));
             let panel_id = panel.id();
-            panel.clip(0.0).insert(Fill('p', Size::ZERO));
+            panel.clip().insert(Fill('p', Size::ZERO));
             panel
                 .child()
                 .ui()
@@ -252,13 +252,13 @@ fn visual_parent_and_hit_order() {
                     .child()
                     .place(Id::ROOT, At(|_| Point::new(1.0, 0.0)))
                     .layout(Fixed(Size::uniform(5.0)));
-                outer.clip(0.0);
+                outer.clip();
                 let outer_id = outer.id();
                 let mut inner = outer
                     .child()
                     .place(outer_id, At(|_| Point::new(2.0, 2.0)))
                     .layout(Fixed(Size::uniform(1.0)));
-                inner.clip(0.0);
+                inner.clip();
                 let inner_id = inner.id();
                 inner
                     .child()

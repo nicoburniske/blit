@@ -15,7 +15,7 @@ pub struct View {
 impl View {
     pub fn build(&mut self, ui: Ui<'_>) {
         let mut stage = ui.layout(());
-        stage.clip(0.0);
+        stage.clip();
         stage.insert(Rectangle::new().background(colors::TRACK));
         self.dock.build(
             stage.child().ui(),

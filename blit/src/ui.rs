@@ -105,9 +105,15 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self
     }
 
+    /// clips drawing and hit testing of this node and its visual descendants to its area
+    #[inline]
+    pub fn clip(&mut self) -> &mut Self {
+        self.clip_rounded(C::Scalar::ZERO)
+    }
+
     /// clips drawing and hit testing of this node and its visual descendants to its rounded area
     #[inline]
-    pub fn clip(&mut self, radius: impl Into<Corners<C::Scalar>>) -> &mut Self {
+    pub fn clip_rounded(&mut self, radius: impl Into<Corners<C::Scalar>>) -> &mut Self {
         self.tree.aux_mut(self.node).clip = Some(radius.into());
         self.tree.has_clips = true;
         self

@@ -163,7 +163,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
         let width = (cross.extent(size) - gutter).max(T::ZERO);
         cross.set_extent(&mut bounds.min, width);
         cross.set_extent(&mut bounds.max, width);
-        ui.clip(T::ZERO);
+        ui.clip();
         let content = ui.layout(VirtualLayout {
             axis,
             anchor,

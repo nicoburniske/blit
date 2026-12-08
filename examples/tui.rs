@@ -565,7 +565,7 @@ impl LayoutPage {
                 let mut preview = ui.layout(flex::column()).pad(1);
                 preview.insert(panel(colors::SURFACE, " preview "));
                 let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(1);
-                viewport.clip(0);
+                viewport.clip();
                 viewport.insert(Block::new().background(colors::TRACK));
                 Resize::new(resize)
                     .begin(viewport.child().ui())
@@ -756,7 +756,7 @@ impl TextPage {
                     let mut resizable = preview.child().item(flex::item().grow()).layout(()).pad(1);
                     resizable.insert(panel(colors::SURFACE, " text "));
                     let mut viewport = resizable.child().layout(flex::column());
-                    viewport.clip(0);
+                    viewport.clip();
                     viewport.insert(Block::new().background(colors::TRACK));
                     let mut options = TextOptions::new()
                         .wrap(*text_wrap)
@@ -770,7 +770,7 @@ impl TextPage {
                         .begin(viewport.child().ui())
                         .content(|ui| {
                             let mut paragraph = ui.layout(flex::column()).pad(1);
-                            paragraph.clip(0);
+                            paragraph.clip();
                             paragraph.insert(
                                 Block::new()
                                     .background(colors::CANVAS)
@@ -1047,7 +1047,7 @@ fn canvas_view(mut ui: Ui<'_>, config: CanvasConfig) {
     let item_sizing = |index| config.item_sizing(index, unit);
     // items keep one key across layouts so they animate between them
     let items = ui.scope();
-    ui.clip(0);
+    ui.clip();
     ui.insert(background);
     match config.layout {
         CanvasLayout::Flex => {

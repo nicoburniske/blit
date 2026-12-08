@@ -106,7 +106,7 @@ impl View {
                 )
                 .layout(flex::column().justify(Justify::End))
                 .pad(sz::LG);
-            panel.clip(0.0);
+            panel.clip();
             panel.insert(blit_gui::blur::BackdropBlur::new(5.0));
             panel.insert(Rectangle::new().border(Border::solid(1.0, colors::TEXT_DIM)));
             panel

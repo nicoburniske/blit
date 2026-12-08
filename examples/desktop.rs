@@ -567,7 +567,7 @@ impl TextPage {
                         .build(field);
                 }
                 let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(sz::SM);
-                viewport.clip(0.0);
+                viewport.clip();
                 viewport.insert(
                     Rectangle::new()
                         .background(colors::TRACK)
@@ -578,7 +578,7 @@ impl TextPage {
                     .begin(viewport.child().ui())
                     .content(|ui| {
                         let mut paragraph = ui.layout(()).pad(sz::LG);
-                        paragraph.clip(0.0);
+                        paragraph.clip();
                         paragraph.insert(
                             Rectangle::new()
                                 .background(colors::CANVAS)
@@ -730,7 +730,7 @@ impl LayoutPage {
                     .child()
                     .insert(Text::new("LIVE VIEW").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
                 let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(sz::SM);
-                viewport.clip(0.0);
+                viewport.clip();
                 viewport.insert(
                     Rectangle::new()
                         .background(colors::TRACK)
@@ -834,12 +834,12 @@ impl ScrollPage {
             .divider(split_divider)
             .second(|ui| {
                 let mut frame = ui.layout(flex::column()).pad(sz::BORDER);
-                frame.clip(2.0);
+                frame.clip_rounded(2.0);
                 frame.insert(panel(colors::BACKGROUND));
                 let horizontal = self.demo.axis == Axis::Horizontal;
                 let animation = self.demo.animation();
                 let mut inner = frame.child().item(flex::item().grow()).layout(());
-                inner.clip(1.0);
+                inner.clip_rounded(1.0);
                 let mut rows = ScrollList::new(&mut self.demo.list)
                     .axis(self.demo.axis)
                     .count(self.demo.count)
@@ -1007,7 +1007,7 @@ fn canvas_view(mut ui: Ui<'_>, config: CanvasConfig, unit: Size<f32>) {
     // items keep one key across layouts so they animate between them
     let items = ui.scope();
     let padding = config.padding(unit);
-    ui.clip(0.0);
+    ui.clip();
     ui.insert(background);
     match config.layout {
         CanvasLayout::Flex => {

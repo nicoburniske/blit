@@ -410,7 +410,7 @@ fn clipping() {
     let build = |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
         let mut outer = root.child().layout(Fixed(Size::new(3.0, 1.0)));
-        outer.clip(0.0);
+        outer.clip();
         let mut child = outer.child().ui();
         let seen = child.interact(WATCH)[0].is_some();
         let wheel = child.interact(Wheel);
@@ -453,9 +453,9 @@ fn rounded_clip() {
     for (radius, square) in [(Corners::all(2.0), false), (Corners::new().top_left(2.0), true)] {
         let build = |ui: Ui<'_>| {
             let mut root = ui.layout(Rects);
-            root.clip(radius);
+            root.clip_rounded(radius);
             let mut child = root.child().item(child).ui();
-            child.clip(0.0).insert(Fill('C', Size::uniform(1.0)));
+            child.clip().insert(Fill('C', Size::uniform(1.0)));
             child.interact(WATCH)[0].is_some()
         };
         render(&mut tree, &mut context, &build);

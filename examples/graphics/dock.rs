@@ -41,7 +41,7 @@ impl Dock {
                 .blur(12.0),
         );
         let mut toolbar = shell.child().layout(flex::row().align(Align::Center)).pad(sz::XS);
-        toolbar.clip(16.0);
+        toolbar.clip_rounded(16.0);
         toolbar.interact(interact::press());
         toolbar.insert(
             Rectangle::new()

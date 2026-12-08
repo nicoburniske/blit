@@ -679,7 +679,7 @@ fn widgets_record_into_the_renderer_context() {
             Duration::ZERO,
             Input::None,
             |mut panel: blit::Ui<'_, _>| {
-                panel.clip(0.0);
+                panel.clip();
                 panel.insert(Rectangle::new().background(Color::WHITE));
                 panel.insert(Shadow::new(Color::BLACK).blur(4.0).inset(true));
                 panel.insert(blit_gui::blur::BackdropBlur::new(2.0));

@@ -1003,7 +1003,7 @@ fn flex_shrink_grow_and_clip_minimums() {
                     .key(Scope::ROOT, 1)
                     .item(flex::item().width(Sizing::grow()))
                     .layout(flex::row());
-                inner.clip(0.0);
+                inner.clip();
                 inner.child().insert(BoxContent(Size::new(180.0, 10.0)));
             }
             row.child()
