@@ -25,6 +25,8 @@ blit-wgpu = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 bytemuck = { version = "1", features = ["derive"], optional = true }
 blit-text-parley.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 blit-tui = { path = "../tui" }
 
 [[example]]

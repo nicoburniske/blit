@@ -17,6 +17,8 @@ use crate::{GraphicsBackend, GraphicsError};
 const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN;
 #[cfg(target_os = "macos")]
 const BACKENDS: wgpu::Backends = wgpu::Backends::METAL;
+#[cfg(target_os = "windows")]
+const BACKENDS: wgpu::Backends = wgpu::Backends::DX12;
 
 pub use blit_wgpu::RendererConfig as Config;
 

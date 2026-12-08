@@ -1,4 +1,4 @@
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
 use std::{sync::mpsc, time::Duration};
 
@@ -25,6 +25,8 @@ fn renders_primitives_and_rebuilds_frames() {
     let backends = wgpu::Backends::VULKAN;
     #[cfg(target_os = "macos")]
     let backends = wgpu::Backends::METAL;
+    #[cfg(target_os = "windows")]
+    let backends = wgpu::Backends::DX12;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
@@ -378,6 +380,8 @@ fn profiles_gpu_pass_timestamps() {
     let backends = wgpu::Backends::VULKAN;
     #[cfg(target_os = "macos")]
     let backends = wgpu::Backends::METAL;
+    #[cfg(target_os = "windows")]
+    let backends = wgpu::Backends::DX12;
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
