@@ -1,7 +1,6 @@
 use core::{
     mem::MaybeUninit,
     ops::{Deref, DerefMut},
-    sync::atomic::{AtomicU32, Ordering},
 };
 
 use crate::internal::bump::{Bump, Offset, Slice};
@@ -26,13 +25,8 @@ impl<'a> FrameStoreMut<'a> {
     /// reserves uninitialized drawing inputs until this storage is cleared
     pub fn slice<T: Copy + 'static>(self, capacity: usize) -> FrameSliceBuilder<'a, T> {
         u32::try_from(capacity).expect("too much frame data");
-        static NEXT_EPOCH: AtomicU32 = AtomicU32::new(1);
         if self.0.epoch == 0 {
-            let mut epoch = NEXT_EPOCH.fetch_add(1, Ordering::Relaxed);
-            if epoch == 0 {
-                epoch = NEXT_EPOCH.fetch_add(1, Ordering::Relaxed);
-            }
-            self.0.epoch = epoch;
+            self.0.epoch = next_epoch();
         }
         let offset = self.0.data.allocate::<T>(capacity);
         // safety: allocate reserves aligned storage and this borrow prevents growth or clearing
@@ -191,4 +185,45 @@ impl<T: Copy> DerefMut for FrameSliceBuilder<'_, T> {
         // safety: the initialized prefix is exclusively borrowed
         unsafe { self.values[..self.slice.len as usize].assume_init_mut() }
     }
+}
+
+/// provides the epoch source for [`FrameStore`]
+///
+/// only relevant for targets without 32 bit atomics
+///
+/// # Safety
+/// the function must be race free and return a unique value on each call
+#[macro_export]
+macro_rules! frame_epoch {
+    (unsafe $next:expr) => {
+        #[unsafe(no_mangle)]
+        fn _blit_next_epoch() -> u32 {
+            let next: fn() -> u32 = $next;
+            next()
+        }
+    };
+}
+
+#[cold]
+fn next_epoch() -> u32 {
+    #[cfg(target_has_atomic = "32")]
+    fn next() -> u32 {
+        use core::sync::atomic::{AtomicU32, Ordering};
+        static NEXT_EPOCH: AtomicU32 = AtomicU32::new(1);
+        NEXT_EPOCH.fetch_add(1, Ordering::Relaxed)
+    }
+    #[cfg(not(target_has_atomic = "32"))]
+    fn next() -> u32 {
+        unsafe extern "Rust" {
+            fn _blit_next_epoch() -> u32;
+        }
+        // safety: the binary provides a unique epoch counter on targets without 32 bit atomics
+        unsafe { _blit_next_epoch() }
+    }
+    let mut epoch = next();
+    if epoch == 0 {
+        epoch = next();
+    }
+    assert!(epoch != 0, "epoch source returned zero");
+    epoch
 }

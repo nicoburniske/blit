@@ -99,6 +99,13 @@
 //!   - [`PaintCx::scratch`]
 //! - [`FrameSlice`] lasts the whole frame. use it for data a draw command reads later
 //!   - [`HasFrameStore`]
+//!
+//! # no_std
+//!
+//! blit is `no_std` and requires `alloc`.
+//!
+//! on targets without 32 bit atomics the binary must register an epoch source with
+//! [`frame_epoch!`] for [`FrameStore`]
 
 #![no_std]
 
