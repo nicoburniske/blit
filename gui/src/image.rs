@@ -3,7 +3,7 @@
 use alloc::{boxed::Box, rc::Rc};
 use core::hash::{Hash, Hasher};
 
-use blit::{LogicalRect, Paint, PhysicalRect, Rect, Scale2, Size, Ui, Widget, state};
+use blit::{Content, LogicalRect, Paint, PhysicalRect, Rect, Scale2, Size, Ui};
 
 use crate::color::Color;
 
@@ -24,13 +24,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Image
+impl<C> Content<C> for Image
 where
     C: Paint<Self, Scalar = f32>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();
         let intrinsic = self.intrinsic;
         let contain = self.fit == ImageFit::Contain

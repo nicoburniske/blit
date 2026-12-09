@@ -3,7 +3,6 @@
 use std::{sync::mpsc, time::Duration};
 
 use blit::{HasFrameStore, LogicalRect, Paint, Rect, Size};
-use blit_wgpu::{Renderer, RendererConfig};
 use blit_gui::{
     Context,
     color::Color,
@@ -18,6 +17,7 @@ use blit_text_parley::parley::{
     FontContext, FontFamilyName,
     fontique::{Blob, Collection, CollectionOptions, SourceCache},
 };
+use blit_wgpu::{Renderer, RendererConfig};
 
 #[test]
 fn renders_primitives_and_rebuilds_frames() {

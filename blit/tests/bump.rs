@@ -21,7 +21,7 @@ fn scratch_preserves_live_buffers_and_reuses_storage() {
         drop(text);
         drop(second);
         drop(third);
-        buffer.prepare();
+        buffer.reset();
     }
 }
 
@@ -43,7 +43,7 @@ fn scratch_grows_in_place_or_spills_without_clobbering() {
         assert_eq!(&*second, &[7]);
         drop(second);
         drop(first);
-        buffer.prepare();
+        buffer.reset();
     }
 }
 

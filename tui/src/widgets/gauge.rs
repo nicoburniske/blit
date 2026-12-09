@@ -1,4 +1,4 @@
-use blit::{Paint, PhysicalRect, Size, StrSource, Ui, Widget, state};
+use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
     TuiContext,
@@ -19,13 +19,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Gauge<'_>
+impl<C> Content<C> for Gauge<'_>
 where
     C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         let ratio = self.ratio.clamp(0.0, 1.0);
         let label = {
             let text = ui.scratch().str(self.label);

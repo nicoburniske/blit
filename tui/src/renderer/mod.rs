@@ -276,8 +276,8 @@ impl TuiRenderer {
             width: layout.width as i32,
             height: layout.lines.len() as i32,
         };
-        let ellipsis_shrink =
-            options.overflow == TextOverflow::Ellipsis && (options.wrap == TextWrap::None || options.max_lines == Some(1));
+        let ellipsis_shrink = options.overflow == TextOverflow::Ellipsis
+            && (options.wrap == TextWrap::None || options.max_lines == Some(1));
         let min_width = if ellipsis_shrink {
             0
         } else {
@@ -825,7 +825,11 @@ impl TuiRenderer {
                 }
             }
             let width = lines.iter().map(|line| line.width).max().unwrap_or(0);
-            let min_width = if options.wrap == TextWrap::None { width } else { min_width };
+            let min_width = if options.wrap == TextWrap::None {
+                width
+            } else {
+                min_width
+            };
             (
                 key,
                 TextLayout {

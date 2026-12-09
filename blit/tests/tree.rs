@@ -6,13 +6,17 @@ fn local_bounds_apply_to_content_and_layouts() {
     for with_layout in [false, true] {
         let measured = render(&mut tree, &mut context, |ui: Ui<'_>| {
             let mut root = ui.layout(());
-            let child = root.child().constrain(Constraints::tight(Size::new(7.0, 2.0)));
-            let node = child.id();
-            if with_layout {
-                child.layout(()).insert(Fill('L', Size::uniform(1.0)));
-            } else {
-                child.build(|mut ui: Ui<'_>| ui.insert(Fill('A', Size::uniform(1.0))));
-            }
+            let node = {
+                let mut child = root.child().ui();
+                child.constrain(Constraints::tight(Size::new(7.0, 2.0)));
+                let node = child.id();
+                if with_layout {
+                    child.layout(()).insert(Fill('L', Size::uniform(1.0)));
+                } else {
+                    child.insert(Fill('A', Size::uniform(1.0)));
+                }
+                node
+            };
             root.layout_child(node, Constraints::loose(Size::new(5.0, 6.0)))
         });
         assert_eq!(measured, Size::new(7.0, 2.0));
@@ -37,7 +41,7 @@ fn local_bounds_reject_invalid_ranges() {
     ] {
         assert!(
             catch_unwind(AssertUnwindSafe(|| {
-                render(&mut tree, &mut context, |ui: Ui<'_>| {
+                render(&mut tree, &mut context, |mut ui: Ui<'_>| {
                     ui.constrain(bounds);
                 });
             }))
@@ -57,13 +61,14 @@ fn layout_and_paint() {
             transparent.child().insert(Fill('A', Size::new(3.0, 1.0)));
             transparent.child().insert(Fill('A', Size::new(2.0, 1.0)));
         }
-        column.child().item(1.0).build(|ui: Ui<'_>| {
-            let mut panel = ui.layout(Overlay).clip(0.0);
+        {
+            let mut panel = column.child().item(1.0).layout(Overlay);
+            panel.clip();
             panel.child().insert(Fill('b', Size::new(5.0, 3.0)));
             panel.child().insert(Fill('C', Size::uniform(1.0)));
-        });
-        column.child();
-        column.place(Id::ROOT, At(|_| Point::ZERO));
+        }
+        column.child().insert(());
+        column.child().place(Id::ROOT, At(|_| Point::ZERO)).insert(());
     });
     assert_eq!(
         context.commands,
@@ -83,11 +88,11 @@ fn layout_and_paint() {
 fn content_and_paint_order() {
     let (mut tree, mut context) = tree(Size::new(5.0, 4.0));
     render(&mut tree, &mut context, |ui: Ui<'_>| {
-        ui.layout(Overlay).child().build(|mut ui: Ui<'_>| {
-            ui.insert(Content("AC", Size::new(3.0, 1.0)));
-            ui.insert(Fill('B', Size::new(1.0, 2.0)));
-            ui.layout(()).child();
-        });
+        let mut root = ui.layout(Overlay);
+        let mut child = root.child().ui();
+        child.insert(Content("AC", Size::new(3.0, 1.0)));
+        child.insert(Fill('B', Size::new(1.0, 2.0)));
+        child.layout(()).child().insert(());
     });
     assert_eq!(context.prepared, 2);
     let area = Rect::new(1.0, 1.0, 3.0, 2.0);
@@ -106,15 +111,17 @@ fn scratch_and_default_items() {
             [],
             |ui: Ui<'_>| {
                 let mut root = ui.layout(SharedItems(3));
-                root.child_in(Scope::ROOT, id)
-                    .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size())
-                    .layout(Temporary)
-                    .child()
-                    .layout(Temporary)
-                    .child()
-                    .insert(Fill('X', Size::uniform(extent)));
-                root.child().layout(SharedItems(1)).child();
-                root.child();
+                {
+                    let mut moved = root.child().key(Scope::ROOT, id).layout(Temporary);
+                    moved.motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size());
+                    moved
+                        .child()
+                        .layout(Temporary)
+                        .child()
+                        .insert(Fill('X', Size::uniform(extent)));
+                }
+                root.child().layout(SharedItems(1)).child().insert(());
+                root.child().insert(());
             },
         );
         assert_eq!(
@@ -158,10 +165,14 @@ fn owned_values_and_culling() {
     context.info = FrameInfo::new(Size::new(3.0, 1.0));
     render(&mut tree, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        root.place(Id::ROOT, At(|_| Point::new(4.0, 0.0))).insert(Probe {
-            result: results[0].clone(),
-        });
-        root.child().layout(Fixed(Size::ZERO)).clip(0.0).child().insert(Probe {
+        root.child()
+            .place(Id::ROOT, At(|_| Point::new(4.0, 0.0)))
+            .insert(Probe {
+                result: results[0].clone(),
+            });
+        let mut clipped = root.child().layout(Fixed(Size::ZERO));
+        clipped.clip();
+        clipped.child().insert(Probe {
             result: results[1].clone(),
         });
     });
@@ -175,16 +186,15 @@ fn owned_values_and_culling() {
 
 #[test]
 fn anchors_and_clip_parents() {
-    let anchor = 1000;
-    let panel_key = 1001;
     let (mut tree, mut context) = tree(Size::new(8.0, 5.0));
     render(&mut tree, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        let mut target = root.child_in(Scope::ROOT, anchor);
+        let mut target = root.child().ui();
         let anchor_id = target.id();
         target.insert(Fill('T', Size::uniform(2.0)));
         drop(target);
-        root.place(anchor_id, At(|size| Point::new(size.width, size.height)))
+        root.child()
+            .place(anchor_id, At(|size| Point::new(size.width, size.height)))
             .insert(Fill('A', Size::uniform(1.0)));
     });
     assert_eq!(
@@ -198,14 +208,12 @@ fn anchors_and_clip_parents() {
     for escape in [true, false] {
         render(&mut tree, &mut context, |ui: Ui<'_>| {
             let mut root = ui.layout(Overlay);
-            let mut panel = root
-                .child_in(Scope::ROOT, panel_key)
-                .layout(Fixed(Size::uniform(3.0)))
-                .clip(0.0);
+            let mut panel = root.child().layout(Fixed(Size::uniform(3.0)));
             let panel_id = panel.id();
-            panel.insert(Fill('p', Size::ZERO));
+            panel.clip().insert(Fill('p', Size::ZERO));
             panel
                 .child()
+                .ui()
                 .parent(if escape { Id::ROOT } else { panel_id })
                 .insert(Fill('L', Size::uniform(3.0)));
         });
@@ -233,26 +241,33 @@ fn visual_parent_and_hit_order() {
             let responses = [popup, modal_id].map(|id| ui.node(id).interact(WATCH)[0].is_some());
             let mut root = ui.layout(Overlay);
             if open {
-                root.place_in(Scope::ROOT, modal, Id::ROOT, Full(|_| Point::ZERO))
+                root.child()
+                    .key(Scope::ROOT, modal)
+                    .place(Id::ROOT, Full(|_| Point::ZERO))
                     .z_index(1)
                     .insert(Fill('M', Size::ZERO));
             }
-            root.place(Id::ROOT, At(|_| Point::new(1.0, 0.0)))
-                .clip(0.0)
-                .build(|ui: Ui<'_>| {
-                    let outer = ui.id();
-                    ui.layout(Fixed(Size::uniform(5.0)))
-                        .place(outer, At(|_| Point::new(2.0, 2.0)))
-                        .clip(0.0)
-                        .build(|ui: Ui<'_>| {
-                            let inner = ui.id();
-                            ui.layout(Fixed(Size::uniform(1.0)))
-                                .place_in(Scope::ROOT, popup_key, inner, Full(|_| Point::new(-2.0, -2.0)))
-                                .parent(outer)
-                                .z_index(i16::MAX)
-                                .insert(Fill('P', Size::ZERO));
-                        });
-                });
+            {
+                let mut outer = root
+                    .child()
+                    .place(Id::ROOT, At(|_| Point::new(1.0, 0.0)))
+                    .layout(Fixed(Size::uniform(5.0)));
+                outer.clip();
+                let outer_id = outer.id();
+                let mut inner = outer
+                    .child()
+                    .place(outer_id, At(|_| Point::new(2.0, 2.0)))
+                    .layout(Fixed(Size::uniform(1.0)));
+                inner.clip();
+                let inner_id = inner.id();
+                inner
+                    .child()
+                    .key(Scope::ROOT, popup_key)
+                    .place(inner_id, Full(|_| Point::new(-2.0, -2.0)))
+                    .parent(outer_id)
+                    .z_index(i16::MAX)
+                    .insert(Fill('P', Size::ZERO));
+            }
             responses
         };
         render(&mut tree, &mut context, &build);
@@ -298,44 +313,38 @@ fn visual_parent_and_hit_order() {
 fn unbuilt_targets_keep_their_own_parent() {
     const TARGET: u32 = 1004;
     let cases: &[fn(Ui<'_>)] = &[
-        |ui| {
+        |mut ui| {
             let id = ui.id();
             ui.parent(id).insert(());
         },
         |ui| {
             let mut root = ui.layout(Overlay);
-            let child = root.child().build(|ui: Ui<'_>| ui.id());
-            root.parent(child).insert(());
+            let child = root.child().ui().id();
+            root.parent(child);
         },
         |ui| {
             let mut root = ui.layout(Overlay);
             let target = root.resolve(Scope::ROOT, TARGET);
-            root.child().parent(target).insert(());
-            root.child_in(Scope::ROOT, TARGET).insert(());
+            root.child().ui().parent(target).insert(());
+            root.child().key(Scope::ROOT, TARGET).insert(());
         },
         |ui| {
             let mut root = ui.layout(Overlay);
             let target = root.resolve(Scope::ROOT, TARGET);
-            root.place(target, At(|_| Point::ZERO)).insert(());
-            root.child_in(Scope::ROOT, TARGET).insert(());
+            root.child().place(target, At(|_| Point::ZERO)).insert(());
+            root.child().key(Scope::ROOT, TARGET).insert(());
         },
         |ui| {
             let mut root = ui.layout(Overlay);
             let target = root.resolve(Scope::ROOT, TARGET);
-            root.child_in(Scope::ROOT, TARGET).parent(target).insert(());
-        },
-        |ui| {
-            let mut root = ui.layout(Overlay);
-            let target = root.resolve(Scope::ROOT, TARGET);
-            root.child_in(Scope::ROOT, TARGET).insert(());
-            root.parent(target).insert(());
+            root.child().key(Scope::ROOT, TARGET).ui().parent(target).insert(());
         },
     ];
     for build in cases {
         let (mut tree, mut context) = tree(Size::uniform(1.0));
         // a previous build must not satisfy a current reference
         render(&mut tree, &mut context, |ui: Ui<'_>| {
-            ui.layout(Overlay).child_in(Scope::ROOT, TARGET).insert(())
+            ui.layout(Overlay).child().key(Scope::ROOT, TARGET).insert(())
         });
         render(&mut tree, &mut context, build);
     }
@@ -347,14 +356,15 @@ fn duplicate_keys_are_reported() {
     let cases: &[fn(Ui<'_>) -> u32] = &[
         |ui| {
             let mut root = ui.layout(Overlay);
-            root.child_in(Scope::ROOT, TARGET).insert(());
-            root.child_in(Scope::ROOT, TARGET).insert(());
+            root.child().key(Scope::ROOT, TARGET).insert(());
+            root.child().key(Scope::ROOT, TARGET).insert(());
             line!() - 1
         },
         |ui| {
             let mut root = ui.layout(Overlay);
-            root.child_in(Scope::ROOT, TARGET).insert(());
-            root.child().layout(Overlay).child_in(Scope::ROOT, TARGET).insert(());
+            root.child().key(Scope::ROOT, TARGET).insert(());
+            let mut nested = root.child().layout(Overlay);
+            nested.child().key(Scope::ROOT, TARGET).insert(());
             line!() - 1
         },
     ];
@@ -394,9 +404,9 @@ fn bindings_and_geometry() {
                 root.child().insert(());
             }
             if count != 0 {
-                root.child_in(Scope::ROOT, b).insert(());
-                root.child_in(Scope::ROOT, a).parent(b_id).insert(());
-                root.place(a_id, At(|_| Point::ZERO)).insert(());
+                root.child().key(Scope::ROOT, b).insert(());
+                root.child().key(Scope::ROOT, a).ui().parent(b_id).insert(());
+                root.child().place(a_id, At(|_| Point::ZERO)).insert(());
             }
         });
         assert_eq!(
@@ -414,10 +424,9 @@ fn bindings_and_geometry() {
 #[test]
 fn padding_insets_children_while_content_keeps_the_full_box() {
     let (mut tree, mut context) = tree(Size::new(7.0, 5.0));
-    let node = 1103;
     let padded_id = render(&mut tree, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
-        let mut padded = root.child_in(Scope::ROOT, node).layout(()).pad(2.0);
+        let mut padded = root.child().layout(()).pad(2.0);
         let id = padded.id();
         padded.insert(Fill('B', Size::ZERO));
         padded.child().insert(Fill('C', Size::new(3.0, 1.0)));
@@ -443,12 +452,12 @@ fn call_sites_identify_children() {
         let fired = render_inputs(&mut tree, &mut context, time, [], |ui: Ui<'_>| {
             let mut root = ui.layout(Overlay);
             if extra {
-                assert!(!root.child().timer(period).fired());
+                assert!(!root.child().ui().timer(period).fired());
             }
             let mut fired = [false; 4];
             for pair in fired.chunks_mut(2) {
-                pair[0] = root.child().timer(period).fired();
-                pair[1] = root.child().timer(period).fired();
+                pair[0] = root.child().ui().timer(period).fired();
+                pair[1] = root.child().ui().timer(period).fired();
             }
             fired
         });
@@ -471,13 +480,14 @@ fn keyed_children_resolve_ahead_and_keep_state_across_parents() {
             let child = ui.node(child_id).area();
             let card = ui.node(card_id).area();
             let mut root = ui.layout(Overlay);
-            root.child_in(Scope::ROOT, child_key)
+            root.child()
+                .key(Scope::ROOT, child_key)
                 .insert(Fill('A', Size::uniform(10.0)));
             let mut fired = false;
             for index in 0..2 {
                 let mut parent = root.child().layout(Overlay);
                 if index == column {
-                    let mut card = parent.child_in(scope, card_key);
+                    let mut card = parent.child().key(scope, card_key).ui();
                     fired = card.timer(Duration::from_millis(500)).fired();
                     card.insert(Fill('B', Size::uniform(10.0)));
                 }
@@ -497,8 +507,8 @@ fn ids_follow_their_node() {
             if extra {
                 root.child().insert(());
             }
-            let site = root.child().id();
-            (site, keys.map(|key| root.child_in(Scope::ROOT, key).id()))
+            let site = root.child().ui().id();
+            (site, keys.map(|key| root.child().key(Scope::ROOT, key).ui().id()))
         })
     };
     let (site, [a, b]) = build(false, [1, 2]);

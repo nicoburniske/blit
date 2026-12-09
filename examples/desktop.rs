@@ -1,4 +1,4 @@
-use blit::{Axis, Constraints, Easing, LogicalRect, Motion, Sides, Size, StrSource, Tween, Widget};
+use blit::{Axis, Constraints, Easing, LogicalRect, Sides, Size, StrSource, Tween};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "wgpu"))]
 use blit_desktop::cpu;
@@ -28,8 +28,6 @@ use blit_gui_widget::{
     text_input::{TextInput, TextInputState},
 };
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
-
-// the canvas is named in the root scope
 
 fn main() {
     let mut text = blit_text_parley::Backend::default();
@@ -123,7 +121,9 @@ impl Application for App {
     fn input(&mut self, _: Self::Input) {}
 
     fn build(&mut self, ui: Ui<'_>) {
-        let mut root = ui.layout(flex::column().gap(sz::SM).align(Align::Stretch)).pad(sz::XL);
+        let mut root = ui
+            .layout(flex::column().gap(sz::SM).align(Align::Stretch))
+            .pad(sz::XL);
         root.insert(Rectangle::new().background(colors::BACKGROUND));
         {
             let mut masthead = root.child().layout(flex::row().gap(3.0).align(Align::Start));
@@ -145,7 +145,8 @@ impl Application for App {
                 .layout(flex::row().gap(sz::XS).align(Align::Center))
                 .pad(sz::XXS);
             header.insert(panel(colors::SURFACE));
-            header.child().build(select(
+            select(
+                header.child().ui(),
                 &mut self.page,
                 &[
                     ("01 layout", Page::Layout),
@@ -156,7 +157,7 @@ impl Application for App {
                 ],
                 flex::row().gap(sz::XS),
                 draw_button,
-            ));
+            );
             header.child().item(flex::item().grow()).insert(());
             Popover::new(&mut self.settings)
                 .target_anchor(Anchor::BottomRight)
@@ -164,7 +165,7 @@ impl Application for App {
                 .y(sz::XXS)
                 .open_on_hover(true)
                 .close(PopoverClose::Exit)
-                .begin(header.child())
+                .begin(header.child().ui())
                 .trigger(|ui, press, open| draw_button(ui, "settings", open, press))
                 .content(|ui| {
                     let mut popup = ui.layout(flex::column().gap(sz::SM)).pad(sz::MD);
@@ -174,48 +175,44 @@ impl Application for App {
                             .border(Border::solid(sz::BORDER, colors::ACCENT))
                             .radius(BorderRadius::all(sz::XS)),
                     );
-                    if popup
-                        .child()
-                        .build(Button::new("Show performance", self.show_performance))
-                    {
+                    if button(popup.child().ui(), "Show performance", self.show_performance) {
                         self.show_performance = !self.show_performance;
                     }
-                    if popup.child().build(Button::new("Reset", false)) {
+                    if button(popup.child().ui(), "Reset", false) {
                         *self = Self::default();
                     }
-                    if popup.child().build(Button::new("Quit", false)) {
+                    if button(popup.child().ui(), "Quit", false) {
                         popup.context_mut().quit = true;
                     }
                 });
         }
         match self.page {
-            Page::Layout => root.child().item(flex::item().grow()).build(&mut self.layout),
-            Page::Text => root.child().item(flex::item().grow()).build(&mut self.text),
-            Page::Scroll => root.child().item(flex::item().grow()).build(&mut self.scroll),
-            Page::Graphics => root.child().item(flex::item().grow()).build(&mut self.graphics),
-            Page::Drag => root.child().item(flex::item().grow()).build(&mut self.drag),
-        };
+            Page::Layout => self.layout.build(root.child().item(flex::item().grow()).ui()),
+            Page::Text => self.text.build(root.child().item(flex::item().grow()).ui()),
+            Page::Scroll => self.scroll.build(root.child().item(flex::item().grow()).ui()),
+            Page::Graphics => self.graphics.build(root.child().item(flex::item().grow()).ui()),
+            Page::Drag => self.drag.build(root.child().item(flex::item().grow()).ui()),
+        }
         root.context_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let border = Border::solid(1.0, colors::BORDER);
             let radius = BorderRadius::all(2.0);
             let text_style = TextStyle::new().size(14.0);
-            let mut overlay = root
-                .place(
-                    blit::Id::ROOT,
-                    absolute::place()
-                        .target_anchor(Anchor::BottomRight)
-                        .child_anchor(Anchor::BottomRight)
-                        .x(-sz::LG)
-                        .y(-sz::LG),
-                )
-                .layout(());
             Popover::new(&mut self.performance)
                 .target_anchor(Anchor::TopRight)
                 .child_anchor(Anchor::BottomRight)
                 .y(-8.0)
                 .close(PopoverClose::Manual)
-                .begin(overlay.child())
+                .begin(
+                    root.child().place(
+                        blit::Id::ROOT,
+                        absolute::place()
+                            .target_anchor(Anchor::BottomRight)
+                            .child_anchor(Anchor::BottomRight)
+                            .x(-sz::LG)
+                            .y(-sz::LG),
+                    ),
+                )
                 .trigger(|ui, press, open| {
                     let fps = ui.context().profiler.fps();
                     let latest = ui.context().profiler.total().latest;
@@ -345,13 +342,12 @@ impl Default for DragPage {
     }
 }
 
-impl Widget<DesktopContext> for &mut DragPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
+impl DragPage {
+    fn build(&mut self, ui: Ui<'_>) {
         let mut body = ui.layout(flex::column()).pad(sz::LG);
         body.insert(panel(colors::SURFACE));
-        body.child().item(flex::item().grow()).build(board(
+        board(
+            body.child().item(flex::item().grow()).ui(),
             &mut self.columns,
             56.0,
             sz::SM,
@@ -379,7 +375,7 @@ impl Widget<DesktopContext> for &mut DragPage {
                     Text::new(format_args!("card {card}")).style(TextStyle::new().size(sz::MD).color(Color::WHITE)),
                 );
             },
-        ));
+        );
     }
 }
 
@@ -451,10 +447,8 @@ impl Default for TextPage {
     }
 }
 
-impl Widget<DesktopContext> for &mut TextPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
+impl TextPage {
+    fn build(&mut self, ui: Ui<'_>) {
         let TextPage {
             input,
             area,
@@ -468,67 +462,56 @@ impl Widget<DesktopContext> for &mut TextPage {
             max_lines,
             split: split_state,
         } = self;
-        let mut body = ui.layout(flex::row());
         split(split_state)
-            .begin(body.child().item(flex::item().grow()))
+            .begin(ui)
             .first(|ui| {
                 let mut controls = ui.layout(flex::column().gap(sz::LG)).pad(sz::LG);
                 controls.insert(panel(colors::SURFACE));
                 controls
                     .child()
                     .insert(Text::new("PARAMETERS").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "wrap",
-                        wrap,
-                        &[
-                            ("None", TextWrap::None),
-                            ("Word", TextWrap::Word),
-                            ("Character", TextWrap::Character),
-                        ],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "overflow",
-                        overflow,
-                        &[("Clip", TextOverflow::Clip), ("Ellipsis", TextOverflow::Ellipsis)],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "horizontal",
-                        horizontal,
-                        &[
-                            ("Left", HorizontalAlign::Left),
-                            ("Center", HorizontalAlign::Center),
-                            ("Right", HorizontalAlign::Right),
-                        ],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "vertical",
-                        vertical,
-                        &[
-                            ("Top", VerticalAlign::Top),
-                            ("Center", VerticalAlign::Center),
-                            ("Bottom", VerticalAlign::Bottom),
-                        ],
-                    );
-                });
-                controls.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "max lines",
-                        max_lines,
-                        &[("All", None), ("3", Some(3)), ("6", Some(6))],
-                    );
-                });
+                choices(
+                    controls.child().ui(),
+                    "wrap",
+                    wrap,
+                    &[
+                        ("None", TextWrap::None),
+                        ("Word", TextWrap::Word),
+                        ("Character", TextWrap::Character),
+                    ],
+                );
+                choices(
+                    controls.child().ui(),
+                    "overflow",
+                    overflow,
+                    &[("Clip", TextOverflow::Clip), ("Ellipsis", TextOverflow::Ellipsis)],
+                );
+                choices(
+                    controls.child().ui(),
+                    "horizontal",
+                    horizontal,
+                    &[
+                        ("Left", HorizontalAlign::Left),
+                        ("Center", HorizontalAlign::Center),
+                        ("Right", HorizontalAlign::Right),
+                    ],
+                );
+                choices(
+                    controls.child().ui(),
+                    "vertical",
+                    vertical,
+                    &[
+                        ("Top", VerticalAlign::Top),
+                        ("Center", VerticalAlign::Center),
+                        ("Bottom", VerticalAlign::Bottom),
+                    ],
+                );
+                choices(
+                    controls.child().ui(),
+                    "max lines",
+                    max_lines,
+                    &[("All", None), ("3", Some(3)), ("6", Some(6))],
+                );
             })
             .divider(split_divider)
             .second(|ui| {
@@ -550,71 +533,69 @@ impl Widget<DesktopContext> for &mut TextPage {
                     (input, false, 40.0, "Type here"),
                     (area, true, 120.0, "Type a few lines"),
                 ] {
-                    preview
+                    let mut field = preview
                         .child()
                         .item(flex::item().width(Sizing::grow()).height(height))
-                        .build(|mut field: Ui<'_>| {
-                            let focused = field.interact(interact::focus());
-                            let hovered = field.interact(interact::press()).hovered;
-                            let border = if focused {
-                                Border::solid(sz::BORDER, colors::ACCENT_DARK)
-                            } else if hovered {
-                                Border::solid(sz::BORDER, colors::CANVAS_BORDER)
-                            } else {
-                                Border::solid(sz::BORDER, colors::BORDER)
-                            };
-                            field.insert(
-                                Rectangle::new()
-                                    .background(LinearGradient::new(&colors::INPUT).angle(90.0))
-                                    .border(border)
-                                    .radius(BorderRadius::all(6.0)),
-                            );
-                            field.build(
-                                TextInput::new(state)
-                                    .multiline(multiline)
-                                    .style(TextStyle {
-                                        size: sz::MD,
-                                        color: colors::TEXT,
-                                        ..TextStyle::default()
-                                    })
-                                    .padding(Sides::xy(sz::SM, 10.0))
-                                    .placeholder(placeholder)
-                                    .placeholder_color(colors::TEXT_MUTED)
-                                    .selection_background(colors::ACCENT_DARK)
-                                    .cursor_background(colors::ACCENT),
-                            )
-                        });
-                }
-                preview.child().item(flex::item().grow()).build(|ui: Ui<'_>| {
-                    let mut viewport = ui.layout(flex::column()).clip(0.0).pad(sz::SM);
-                    viewport.insert(
+                        .ui();
+                    let focused = field.interact(interact::focus());
+                    let hovered = field.interact(interact::press()).hovered;
+                    let border = if focused {
+                        Border::solid(sz::BORDER, colors::ACCENT_DARK)
+                    } else if hovered {
+                        Border::solid(sz::BORDER, colors::CANVAS_BORDER)
+                    } else {
+                        Border::solid(sz::BORDER, colors::BORDER)
+                    };
+                    field.insert(
                         Rectangle::new()
-                            .background(colors::TRACK)
-                            .radius(BorderRadius::all(sz::XS)),
+                            .background(LinearGradient::new(&colors::INPUT).angle(90.0))
+                            .border(border)
+                            .radius(BorderRadius::all(6.0)),
                     );
-                    Resize::new(resize)
-                        .grip_size(Size::uniform(sz::MD))
-                        .begin(viewport.child())
-                        .content(|ui| {
-                            let mut paragraph = ui.layout(()).clip(0.0).pad(sz::LG);
-                            paragraph.insert(
-                                Rectangle::new()
-                                    .background(colors::CANVAS)
-                                    .border(Border::solid(sz::BORDER, colors::CANVAS_BORDER))
-                                    .radius(BorderRadius::all(sz::XS)),
-                            );
-                            paragraph.child().insert(
-                                RichText::new(text, spans)
-                                    .style(TextStyle {
-                                        size: sz::LG,
-                                        color: colors::TEXT_MUTED,
-                                        ..TextStyle::default()
-                                    })
-                                    .options(options),
-                            );
+                    TextInput::new(state)
+                        .multiline(multiline)
+                        .style(TextStyle {
+                            size: sz::MD,
+                            color: colors::TEXT,
+                            ..TextStyle::default()
                         })
-                        .grip(draw_grip);
-                });
+                        .padding(Sides::xy(sz::SM, 10.0))
+                        .placeholder(placeholder)
+                        .placeholder_color(colors::TEXT_MUTED)
+                        .selection_background(colors::ACCENT_DARK)
+                        .cursor_background(colors::ACCENT)
+                        .build(field);
+                }
+                let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(sz::SM);
+                viewport.clip();
+                viewport.insert(
+                    Rectangle::new()
+                        .background(colors::TRACK)
+                        .radius(BorderRadius::all(sz::XS)),
+                );
+                Resize::new(resize)
+                    .grip_size(Size::uniform(sz::MD))
+                    .begin(viewport.child().ui())
+                    .content(|ui| {
+                        let mut paragraph = ui.layout(()).pad(sz::LG);
+                        paragraph.clip();
+                        paragraph.insert(
+                            Rectangle::new()
+                                .background(colors::CANVAS)
+                                .border(Border::solid(sz::BORDER, colors::CANVAS_BORDER))
+                                .radius(BorderRadius::all(sz::XS)),
+                        );
+                        paragraph.child().insert(
+                            RichText::new(text, spans)
+                                .style(TextStyle {
+                                    size: sz::LG,
+                                    color: colors::TEXT_MUTED,
+                                    ..TextStyle::default()
+                                })
+                                .options(options),
+                        );
+                    })
+                    .grip(draw_grip);
             });
     }
 }
@@ -637,10 +618,8 @@ impl Default for LayoutPage {
     }
 }
 
-impl Widget<DesktopContext> for &mut LayoutPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
+impl LayoutPage {
+    fn build(&mut self, ui: Ui<'_>) {
         let LayoutPage {
             canvas,
             resize,
@@ -648,9 +627,8 @@ impl Widget<DesktopContext> for &mut LayoutPage {
             split: split_state,
         } = self;
         let unit = Size::uniform(sz::SM);
-        let mut body = ui.layout(flex::row());
         split(split_state)
-            .begin(body.child().item(flex::item().grow()))
+            .begin(ui)
             .first(|ui| {
                 let mut sidebar = ui.layout(flex::column().gap(sz::XS)).pad(sz::LG);
                 sidebar.insert(panel(colors::SURFACE));
@@ -658,107 +636,89 @@ impl Widget<DesktopContext> for &mut LayoutPage {
                     .child()
                     .insert(Text::new("PARAMETERS").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
                 scroll_area(controls_scroll)
-                    .begin(sidebar.child().item(flex::item().grow()))
+                    .begin(sidebar.child().item(flex::item().grow()).ui())
                     .content(|ui| {
                         let mut controls = ui.layout(flex::column().gap(sz::LG));
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "layout",
-                                &mut canvas.layout,
-                                &[
-                                    ("Flex", CanvasLayout::Flex),
-                                    ("Wrap", CanvasLayout::Wrap),
-                                    ("Grid", CanvasLayout::Grid),
-                                ],
-                            );
-                        });
+                        choices(
+                            controls.child().ui(),
+                            "layout",
+                            &mut canvas.layout,
+                            &[
+                                ("Flex", CanvasLayout::Flex),
+                                ("Wrap", CanvasLayout::Wrap),
+                                ("Grid", CanvasLayout::Grid),
+                            ],
+                        );
                         if matches!(canvas.layout, CanvasLayout::Flex | CanvasLayout::Wrap) {
-                            controls.child().build(|ui: Ui<'_>| {
-                                choices(
-                                    ui,
-                                    "axis",
-                                    &mut canvas.axis,
-                                    &[("Horizontal", Axis::Horizontal), ("Vertical", Axis::Vertical)],
-                                );
-                            });
-                            controls.child().build(|ui: Ui<'_>| {
-                                choices(
-                                    ui,
-                                    "justify",
-                                    &mut canvas.justify,
-                                    &[
-                                        ("Start", Justify::Start),
-                                        ("Center", Justify::Center),
-                                        ("End", Justify::End),
-                                        ("Between", Justify::SpaceBetween),
-                                        ("Around", Justify::SpaceAround),
-                                        ("Evenly", Justify::SpaceEvenly),
-                                    ],
-                                );
-                            });
-                            controls.child().build(|ui: Ui<'_>| {
-                                choices(
-                                    ui,
-                                    "align",
-                                    &mut canvas.align,
-                                    &[
-                                        ("Start", Align::Start),
-                                        ("Center", Align::Center),
-                                        ("End", Align::End),
-                                        ("Stretch", Align::Stretch),
-                                    ],
-                                );
-                            });
-                            controls.child().build(|ui: Ui<'_>| {
-                                choices(
-                                    ui,
-                                    "sizing",
-                                    &mut canvas.sizing,
-                                    &[
-                                        ("Fixed", ItemSizing::Fixed),
-                                        ("Fit", ItemSizing::Fit),
-                                        ("Grow", ItemSizing::Grow),
-                                    ],
-                                );
-                            });
-                        }
-                        controls.child().build(|ui: Ui<'_>| {
                             choices(
-                                ui,
-                                "zoom",
-                                &mut canvas.zoom,
-                                &[("75%", 0.75), ("100%", 1.0), ("125%", 1.25)],
+                                controls.child().ui(),
+                                "axis",
+                                &mut canvas.axis,
+                                &[("Horizontal", Axis::Horizontal), ("Vertical", Axis::Vertical)],
                             );
-                        });
-                        controls.child().build(|ui: Ui<'_>| {
                             choices(
-                                ui,
-                                "gap",
-                                &mut canvas.gap_steps,
-                                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
-                            );
-                        });
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "padding",
-                                &mut canvas.padding_steps,
-                                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
-                            );
-                        });
-                        controls.child().build(|ui: Ui<'_>| {
-                            choices(
-                                ui,
-                                "transition",
-                                &mut canvas.transition,
+                                controls.child().ui(),
+                                "justify",
+                                &mut canvas.justify,
                                 &[
-                                    ("Off", Transition::Off),
-                                    ("Spring", Transition::Spring),
-                                    ("Tween", Transition::Tween),
+                                    ("Start", Justify::Start),
+                                    ("Center", Justify::Center),
+                                    ("End", Justify::End),
+                                    ("Between", Justify::SpaceBetween),
+                                    ("Around", Justify::SpaceAround),
+                                    ("Evenly", Justify::SpaceEvenly),
                                 ],
                             );
-                        });
+                            choices(
+                                controls.child().ui(),
+                                "align",
+                                &mut canvas.align,
+                                &[
+                                    ("Start", Align::Start),
+                                    ("Center", Align::Center),
+                                    ("End", Align::End),
+                                    ("Stretch", Align::Stretch),
+                                ],
+                            );
+                            choices(
+                                controls.child().ui(),
+                                "sizing",
+                                &mut canvas.sizing,
+                                &[
+                                    ("Fixed", ItemSizing::Fixed),
+                                    ("Fit", ItemSizing::Fit),
+                                    ("Grow", ItemSizing::Grow),
+                                ],
+                            );
+                        }
+                        choices(
+                            controls.child().ui(),
+                            "zoom",
+                            &mut canvas.zoom,
+                            &[("75%", 0.75), ("100%", 1.0), ("125%", 1.25)],
+                        );
+                        choices(
+                            controls.child().ui(),
+                            "gap",
+                            &mut canvas.gap_steps,
+                            &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
+                        );
+                        choices(
+                            controls.child().ui(),
+                            "padding",
+                            &mut canvas.padding_steps,
+                            &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
+                        );
+                        choices(
+                            controls.child().ui(),
+                            "transition",
+                            &mut canvas.transition,
+                            &[
+                                ("Off", Transition::Off),
+                                ("Spring", Transition::Spring),
+                                ("Tween", Transition::Tween),
+                            ],
+                        );
                     })
                     .scrollbar(scroll_track, scroll_thumb);
             })
@@ -769,19 +729,18 @@ impl Widget<DesktopContext> for &mut LayoutPage {
                 preview
                     .child()
                     .insert(Text::new("LIVE VIEW").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
-                preview.child().item(flex::item().grow()).build(|ui: Ui<'_>| {
-                    let mut viewport = ui.layout(flex::column()).clip(0.0).pad(sz::SM);
-                    viewport.insert(
-                        Rectangle::new()
-                            .background(colors::TRACK)
-                            .radius(BorderRadius::all(sz::XS)),
-                    );
-                    Resize::new(resize)
-                        .grip_size(Size::uniform(sz::MD))
-                        .begin(viewport.child())
-                        .content(|ui| ui.build(Canvas { config: *canvas, unit }))
-                        .grip(draw_grip);
-                });
+                let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(sz::SM);
+                viewport.clip();
+                viewport.insert(
+                    Rectangle::new()
+                        .background(colors::TRACK)
+                        .radius(BorderRadius::all(sz::XS)),
+                );
+                Resize::new(resize)
+                    .grip_size(Size::uniform(sz::MD))
+                    .begin(viewport.child().ui())
+                    .content(|ui| canvas_view(ui, *canvas, unit))
+                    .grip(draw_grip);
             });
     }
 }
@@ -800,10 +759,8 @@ impl Default for ScrollPage {
     }
 }
 
-impl Widget<DesktopContext> for &mut ScrollPage {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
+impl ScrollPage {
+    fn build(&mut self, ui: Ui<'_>) {
         split(&mut self.split)
             .begin(ui)
             .first(|ui| {
@@ -815,39 +772,33 @@ impl Widget<DesktopContext> for &mut ScrollPage {
                 sidebar
                     .child()
                     .insert(Text::new("SCROLL").style(TextStyle::new().size(sz::MD).color(colors::ACCENT)));
-                sidebar.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "axis",
-                        &mut self.demo.axis,
-                        &[("Vertical", Axis::Vertical), ("Horizontal", Axis::Horizontal)],
-                    );
-                });
-                sidebar.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "count",
-                        &mut self.demo.count,
-                        &[
-                            ("100", Some(100)),
-                            ("1k", Some(1_000)),
-                            ("100k", Some(100_000)),
-                            ("Infinite", None),
-                        ],
-                    );
-                });
-                sidebar.child().build(|ui: Ui<'_>| {
-                    choices(
-                        ui,
-                        "animation",
-                        &mut self.demo.transition,
-                        &[
-                            ("Off", Transition::Off),
-                            ("Spring", Transition::Spring),
-                            ("Tween", Transition::Tween),
-                        ],
-                    );
-                });
+                choices(
+                    sidebar.child().ui(),
+                    "axis",
+                    &mut self.demo.axis,
+                    &[("Vertical", Axis::Vertical), ("Horizontal", Axis::Horizontal)],
+                );
+                choices(
+                    sidebar.child().ui(),
+                    "count",
+                    &mut self.demo.count,
+                    &[
+                        ("100", Some(100)),
+                        ("1k", Some(1_000)),
+                        ("100k", Some(100_000)),
+                        ("Infinite", None),
+                    ],
+                );
+                choices(
+                    sidebar.child().ui(),
+                    "animation",
+                    &mut self.demo.transition,
+                    &[
+                        ("Off", Transition::Off),
+                        ("Spring", Transition::Spring),
+                        ("Tween", Transition::Tween),
+                    ],
+                );
                 if (self.demo.axis, self.demo.count) != previous {
                     self.demo.list = ScrollListState::default();
                 }
@@ -859,19 +810,19 @@ impl Widget<DesktopContext> for &mut ScrollPage {
                     let mut actions = group
                         .child()
                         .layout(wrap::horizontal().item_gap(sz::XXS).run_gap(sz::XXS));
-                    if actions.child().build(Button::new("Top", false)) {
+                    if button(actions.child().ui(), "Top", false) {
                         self.demo.list.scroll_to(0, 0.0);
                     }
-                    if actions.child().build(Button::new("-5", false)) {
+                    if button(actions.child().ui(), "-5", false) {
                         self.demo.list.scroll_to(current.saturating_sub(5), 0.0);
                     }
-                    if actions.child().build(Button::new("+5", false)) {
+                    if button(actions.child().ui(), "+5", false) {
                         self.demo.list.scroll_to(current + 5, 0.0);
                     }
-                    if actions.child().build(Button::new(far_label, false)) {
+                    if button(actions.child().ui(), far_label, false) {
                         self.demo.list.scroll_to(far_target, 0.0);
                     }
-                    if actions.child().build(Button::new("Jump 0", false)) {
+                    if button(actions.child().ui(), "Jump 0", false) {
                         self.demo.list.jump_to(0, 0.0);
                     }
                 }
@@ -882,11 +833,13 @@ impl Widget<DesktopContext> for &mut ScrollPage {
             })
             .divider(split_divider)
             .second(|ui| {
-                let mut frame = ui.layout(flex::column()).clip(2.0).pad(sz::BORDER);
+                let mut frame = ui.layout(flex::column()).pad(sz::BORDER);
+                frame.clip_rounded(2.0);
                 frame.insert(panel(colors::BACKGROUND));
                 let horizontal = self.demo.axis == Axis::Horizontal;
                 let animation = self.demo.animation();
-                let mut inner = frame.child().item(flex::item().grow()).clip(1.0).layout(());
+                let mut inner = frame.child().item(flex::item().grow()).layout(());
+                inner.clip_rounded(1.0);
                 let mut rows = ScrollList::new(&mut self.demo.list)
                     .axis(self.demo.axis)
                     .count(self.demo.count)
@@ -895,17 +848,15 @@ impl Widget<DesktopContext> for &mut ScrollPage {
                     .inertia_friction(3.0)
                     .minimum_thumb_extent(sz::XXL)
                     .floating(true)
-                    .begin(inner.child());
+                    .begin(inner.child().ui());
                 while let Some((index, ui)) = rows.next() {
                     let accent = colors::ITEMS[index % colors::ITEMS.len()];
                     if horizontal {
-                        let mut cell = ui
-                            .constrain(Constraints {
-                                min: Size::new(sz::SCROLL_ITEM_WIDTH, 0.0),
-                                max: Size::new(sz::SCROLL_ITEM_WIDTH, f32::INFINITY),
-                            })
-                            .layout(flex::column())
-                            .pad(Sides::xy(sz::XXS, sz::SM));
+                        let mut cell = ui.layout(flex::column()).pad(Sides::xy(sz::XXS, sz::SM));
+                        cell.constrain(Constraints {
+                            min: Size::new(sz::SCROLL_ITEM_WIDTH, 0.0),
+                            max: Size::new(sz::SCROLL_ITEM_WIDTH, f32::INFINITY),
+                        });
                         let mut card = cell
                             .child()
                             .item(flex::item().grow())
@@ -995,25 +946,10 @@ fn draw_grip(ui: Ui<'_>, grip: ResizeGrip) {
         );
 }
 
-struct Button<'a> {
-    label: &'a str,
-    selected: bool,
-}
-
-impl<'a> Button<'a> {
-    fn new(label: &'a str, selected: bool) -> Self {
-        Self { label, selected }
-    }
-}
-
-impl Widget<DesktopContext> for Button<'_> {
-    type Response = bool;
-
-    fn build(self, mut ui: Ui<'_>) -> bool {
-        let press = ui.interact(interact::press());
-        draw_button(ui, self.label, self.selected, press);
-        press.clicked
-    }
+fn button(mut ui: Ui<'_>, label: &str, selected: bool) -> bool {
+    let press = ui.interact(interact::press());
+    draw_button(ui, label, selected, press);
+    press.clicked
 }
 
 fn draw_button<'a>(ui: Ui<'_>, label: impl Into<StrSource<'a>>, selected: bool, press: interact::press::Response) {
@@ -1054,97 +990,96 @@ fn choices<T: Copy + PartialEq>(ui: Ui<'_>, label: &str, selected: &mut T, optio
     group
         .child()
         .insert(Text::new(label).style(TextStyle::new().size(sz::MD).color(colors::TEXT_MUTED)));
-    group.child().build(select(
+    select(
+        group.child().ui(),
         selected,
         options,
         wrap::horizontal().item_gap(sz::XXS).run_gap(sz::XXS),
         draw_button,
-    ));
+    );
 }
 
-#[derive(Clone, Copy)]
-struct Canvas {
-    config: CanvasConfig,
-    unit: Size<f32>,
-}
-
-impl Widget<DesktopContext> for Canvas {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_>) {
-        let background = Rectangle::new()
-            .background(colors::CANVAS)
-            .border(Border::solid(sz::BORDER_STRONG, colors::CANVAS_BORDER))
-            .radius(BorderRadius::all(sz::XS));
-        // items keep one key across layouts so they animate between them
-        let items = ui.scope();
-        match self.config.layout {
-            CanvasLayout::Flex => {
-                let mut canvas = ui
-                    .layout(
-                        flex::layout(self.config.axis)
-                            .gap(self.config.gap(self.config.axis, self.unit))
-                            .align(self.config.align)
-                            .justify(self.config.justify),
-                    )
-                    .clip(0.0)
-                    .pad(self.config.padding(self.unit));
-                canvas.insert(background);
-                for (index, spec) in ITEMS.into_iter().enumerate() {
-                    let (width, height) = self.config.item_sizing(index, self.unit);
+fn canvas_view(mut ui: Ui<'_>, config: CanvasConfig, unit: Size<f32>) {
+    let background = Rectangle::new()
+        .background(colors::CANVAS)
+        .border(Border::solid(sz::BORDER_STRONG, colors::CANVAS_BORDER))
+        .radius(BorderRadius::all(sz::XS));
+    // items keep one key across layouts so they animate between them
+    let items = ui.scope();
+    let padding = config.padding(unit);
+    ui.clip();
+    ui.insert(background);
+    match config.layout {
+        CanvasLayout::Flex => {
+            let mut canvas = ui.layout(
+                flex::layout(config.axis)
+                    .gap(config.gap(config.axis, unit))
+                    .align(config.align)
+                    .justify(config.justify),
+            )
+            .pad(padding);
+            for (index, spec) in ITEMS.into_iter().enumerate() {
+                let (width, height) = config.item_sizing(index, unit);
+                canvas_item(
                     canvas
-                        .child_in(items, index)
+                        .child()
+                        .key(items, index)
                         .item(flex::item().width(width).height(height))
-                        .build(|ui: Ui<'_>| {
-                            canvas_item(ui, index, spec, self.config);
-                        });
-                }
+                        .ui(),
+                    index,
+                    spec,
+                    config,
+                );
             }
-            CanvasLayout::Wrap => {
-                let cross = match self.config.axis {
-                    Axis::Horizontal => Axis::Vertical,
-                    Axis::Vertical => Axis::Horizontal,
-                };
-                let mut canvas = ui
-                    .layout(
-                        wrap::new(self.config.axis)
-                            .item_gap(self.config.gap(self.config.axis, self.unit))
-                            .run_gap(self.config.gap(cross, self.unit))
-                            .align(self.config.align)
-                            .justify(self.config.justify),
-                    )
-                    .clip(0.0)
-                    .pad(self.config.padding(self.unit));
-                canvas.insert(background);
-                for (index, spec) in ITEMS.into_iter().enumerate() {
-                    let (width, height) = self.config.item_sizing(index, self.unit);
+        }
+        CanvasLayout::Wrap => {
+            let cross = match config.axis {
+                Axis::Horizontal => Axis::Vertical,
+                Axis::Vertical => Axis::Horizontal,
+            };
+            let mut canvas = ui.layout(
+                wrap::new(config.axis)
+                    .item_gap(config.gap(config.axis, unit))
+                    .run_gap(config.gap(cross, unit))
+                    .align(config.align)
+                    .justify(config.justify),
+            )
+            .pad(padding);
+            for (index, spec) in ITEMS.into_iter().enumerate() {
+                let (width, height) = config.item_sizing(index, unit);
+                canvas_item(
                     canvas
-                        .child_in(items, index)
+                        .child()
+                        .key(items, index)
                         .item(wrap::item().width(width).height(height))
-                        .build(|ui: Ui<'_>| {
-                            canvas_item(ui, index, spec, self.config);
-                        });
-                }
+                        .ui(),
+                    index,
+                    spec,
+                    config,
+                );
             }
-            CanvasLayout::Grid => {
-                let grid = grid::new(5)
-                    .column_gap(self.config.gap(Axis::Horizontal, self.unit))
-                    .row_gap(self.config.gap(Axis::Vertical, self.unit));
-                let mut canvas = ui.layout(grid).clip(0.0).pad(self.config.padding(self.unit));
-                canvas.insert(background);
-                for (index, spec) in ITEMS.into_iter().enumerate() {
+        }
+        CanvasLayout::Grid => {
+            let grid = grid::new(5)
+                .column_gap(config.gap(Axis::Horizontal, unit))
+                .row_gap(config.gap(Axis::Vertical, unit));
+            let mut canvas = ui.layout(grid).pad(padding);
+            for (index, spec) in ITEMS.into_iter().enumerate() {
+                canvas_item(
                     canvas
-                        .child_in(items, index)
+                        .child()
+                        .key(items, index)
                         .item(
                             grid::item()
                                 .row_span(spec.rows)
                                 .column_span(spec.columns)
-                                .height(5.0 * self.unit.height * self.config.zoom),
+                                .height(5.0 * unit.height * config.zoom),
                         )
-                        .build(|ui: Ui<'_>| {
-                            canvas_item(ui, index, spec, self.config);
-                        });
-                }
+                        .ui(),
+                    index,
+                    spec,
+                    config,
+                );
             }
         }
     }
@@ -1171,20 +1106,21 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
         ),
     ];
     let mut item = ui.layout(flex::column().align(Align::Center).justify(Justify::Center));
+    if let Some(motion) = config.transition.motion() {
+        item.motion(motion);
+    }
     item.insert(
         Rectangle::new()
             .background(LinearGradient::new(&stops).angle(45.0))
             .radius(BorderRadius::all(sz::XXS)),
     );
-    if let Some(motion) = config.transition.motion() {
-        item = item.motion(motion);
-    }
     item.child()
         .insert(Text::new(spec.label).style(TextStyle::new().size(sz::MD * config.zoom).color(Color::WHITE)));
     if let Some(anchor) = spec.badge {
         let canvas = item.parent_id();
         let item_id = item.id();
         let mut badge = item
+            .child()
             .place(
                 item_id,
                 absolute::place()
@@ -1193,9 +1129,8 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
                     .width(sz::BADGE_WIDTH * config.zoom)
                     .height(sz::LG * config.zoom),
             )
-            .parent(canvas)
-            .z_index(1)
             .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        badge.parent(canvas).z_index(1);
         badge.insert(
             Rectangle::new()
                 .background(colors::BACKGROUND)
@@ -1221,7 +1156,7 @@ fn scroll_area(state: &mut ScrollState) -> Scroll<'_, f32> {
 }
 
 // its minimum size is the scrollbar thickness
-fn scroll_track(ui: Ui<'_>) {
+fn scroll_track(mut ui: Ui<'_>) {
     ui.constrain(Constraints {
         min: Size::uniform(10.0),
         max: Size::uniform(f32::INFINITY),
@@ -1229,7 +1164,8 @@ fn scroll_track(ui: Ui<'_>) {
 }
 
 fn scroll_thumb(ui: Ui<'_>, active: bool) {
-    ui.layout(()).pad(2.0).child().insert(
+    let mut thumb = ui.layout(()).pad(2.0);
+    thumb.child().insert(
         Rectangle::new()
             .background(if active { colors::TEXT_DIM } else { colors::BORDER })
             .radius(BorderRadius::all(3.0)),

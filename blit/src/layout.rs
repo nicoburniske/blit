@@ -243,7 +243,7 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     }
 
     pub fn scratch(&self) -> &'a ScratchBuffer {
-        &self.inner.bump.storage
+        self.inner.scratch
     }
 
     #[inline(always)]
@@ -256,6 +256,7 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
 pub struct PlaceCx<'a, C: Context> {
     tree: &'a Tree<C>,
     bump: &'a BumpArena,
+    scratch: &'a ScratchBuffer,
     placements: &'a mut [Rect<C::Scalar>],
     z_indices: &'a mut Vec<i16>,
     has_custom_order: &'a mut bool,
@@ -285,6 +286,7 @@ impl<C: Context> PlaceCx<'_, C> {
         solve_subtree(
             self.tree,
             self.bump,
+            self.scratch,
             self.placements,
             self.z_indices,
             self.has_custom_order,
@@ -340,6 +342,7 @@ impl Iterator for Children<'_> {
 struct LayoutCxInner<'a, C: Context> {
     tree: &'a Tree<C>,
     bump: &'a BumpArena,
+    scratch: &'a ScratchBuffer,
     placements: &'a mut [Rect<C::Scalar>],
     z_indices: &'a mut Vec<i16>,
     has_custom_order: &'a mut bool,
@@ -551,6 +554,7 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
 pub fn resolve<C: Context>(
     tree: &mut Tree<C>,
     bump: &BumpArena,
+    scratch: &ScratchBuffer,
     context: &mut C,
     root: NodeId,
     bounds: Constraints<C::Scalar>,
@@ -558,7 +562,7 @@ pub fn resolve<C: Context>(
 ) -> Size<C::Scalar> {
     // placements start here rather than with each node as building never reads them
     tree.placements.resize(tree.nodes.len(), Rect::default());
-    let mut size = arrange(tree, bump, context, root, bounds, &[]);
+    let mut size = arrange(tree, bump, scratch, context, root, bounds, &[]);
     if tree.node_motions.is_empty() {
         return size;
     }
@@ -606,7 +610,7 @@ pub fn resolve<C: Context>(
         let properties = animated.intersection(MotionProps::SIZE);
         if !properties.is_empty() {
             let sizes = sizes.get_or_insert_with(|| {
-                let mut sizes = bump.storage.alloc(end);
+                let mut sizes = scratch.alloc(end);
                 sizes.resize(end, MotionProps::NONE);
                 sizes
             });
@@ -626,7 +630,7 @@ pub fn resolve<C: Context>(
         }
     }
     if let Some(sizes) = &sizes {
-        size = arrange(tree, bump, context, root, bounds, sizes);
+        size = arrange(tree, bump, scratch, context, root, bounds, sizes);
     }
     // settled position channels still override reflow from animated sizes
     if commit {
@@ -715,6 +719,7 @@ pub fn place<C: Context, P: Place<C>>(
 fn arrange<C: Context>(
     tree: &mut Tree<C>,
     bump: &BumpArena,
+    scratch: &ScratchBuffer,
     context: &mut C,
     node: NodeId,
     bounds: Constraints<C::Scalar>,
@@ -727,6 +732,7 @@ fn arrange<C: Context>(
     let size = solve_subtree(
         tree,
         bump,
+        scratch,
         &mut placements,
         &mut z_indices,
         &mut has_custom_order,
@@ -761,6 +767,7 @@ fn arrange<C: Context>(
             let mut place_cx = PlaceCx {
                 tree,
                 bump,
+                scratch,
                 placements: &mut placements,
                 z_indices: &mut z_indices,
                 has_custom_order: &mut has_custom_order,
@@ -788,6 +795,7 @@ fn arrange<C: Context>(
 fn solve_subtree<C: Context>(
     tree: &Tree<C>,
     bump: &BumpArena,
+    scratch: &ScratchBuffer,
     placements: &mut [Rect<C::Scalar>],
     z_indices: &mut Vec<i16>,
     has_custom_order: &mut bool,
@@ -802,12 +810,13 @@ fn solve_subtree<C: Context>(
     let len = end - start;
     let root_scope = tree.nodes[start].place_scope;
 
-    let mut fits = bump.storage.alloc(len);
+    let mut fits = scratch.alloc(len);
     fits.resize(len, Size::new(Fit::ZERO, Fit::ZERO));
-    let mut containers = bump.storage.alloc(0);
+    let mut containers = scratch.alloc(0);
     let mut cx = LayoutCxInner {
         tree,
         bump,
+        scratch,
         placements,
         z_indices,
         has_custom_order,

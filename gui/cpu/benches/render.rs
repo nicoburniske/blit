@@ -89,7 +89,8 @@ fn text_scroll_churn(bencher: divan::Bencher) {
                     .insert(Text::new("activity log: hot chrome header").style(header));
                 for row in 0..36 {
                     let index = (offset + row) % pool.len();
-                    root.child_in(Scope::ROOT, index)
+                    root.child()
+                        .key(Scope::ROOT, index)
                         .insert(Text::new(&pool[index]).style(body));
                 }
             },

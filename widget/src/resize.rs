@@ -1,7 +1,4 @@
-use blit::{
-    Axis, LayoutCx, Scalar, Scope, Size, Ui,
-    state::{NoLayout, Open},
-};
+use blit::{Axis, Container, LayoutCx, Scalar, Scope, Size, Ui};
 
 use crate::{Context, interact};
 
@@ -38,10 +35,9 @@ blit::builder! {
 }
 
 impl<T: Scalar> Resize<'_, T> {
-    pub fn begin<'a, C, S>(self, mut ui: Ui<'a, C, S>) -> ResizeContent<'a, C>
+    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> ResizeContent<'a, C>
     where
         C: Context<Scalar = T>,
-        S: NoLayout,
     {
         let state = self.state;
         let previous = ui.area();
@@ -83,14 +79,14 @@ pub struct ResizeContent<'a, C: Context>(ResizeGrips<'a, C>);
 
 impl<'a, C: Context> ResizeContent<'a, C> {
     pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ResizeGrips<'a, C> {
-        self.0.shell.child().item(Item::Content).build(content);
+        content(self.0.shell.child().item(Item::Content).ui());
         self.0
     }
 }
 
 #[must_use]
 pub struct ResizeGrips<'a, C: Context> {
-    shell: Ui<'a, C, Open<Layout<C::Scalar>>>,
+    shell: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
     grips: [ResizeGrip; 3],
 }
@@ -102,10 +98,7 @@ impl<C: Context> ResizeGrips<'_, C> {
             (Item::Bottom, 2, self.grips[1]),
             (Item::Corner, 3, self.grips[2]),
         ] {
-            self.shell
-                .child_in(self.scope, grip_id)
-                .item(item)
-                .build(|ui: Ui<'_, C>| grip(ui, handle));
+            grip(self.shell.child().key(self.scope, grip_id).item(item).ui(), handle);
         }
     }
 }

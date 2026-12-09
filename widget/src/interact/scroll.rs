@@ -96,8 +96,10 @@ mod tests {
             });
             let mut root = ui.layout(rect::new());
             for id in order.get() {
-                root.child_in(Scope::ROOT, id)
-                    .item(Rect::new(id as f32 * 100.0, 0.0, 100.0, 200.0));
+                root.child()
+                    .key(Scope::ROOT, id)
+                    .item(Rect::new(id as f32 * 100.0, 0.0, 100.0, 200.0))
+                    .insert(());
             }
             responses
         };
@@ -132,8 +134,10 @@ mod tests {
             });
             let mut root = ui.layout(rect::new());
             for id in [0, 1] {
-                root.child_in(Scope::ROOT, id)
-                    .item(Rect::new(id as f32 * 100.0, 0.0, 100.0, 200.0));
+                root.child()
+                    .key(Scope::ROOT, id)
+                    .item(Rect::new(id as f32 * 100.0, 0.0, 100.0, 200.0))
+                    .insert(());
             }
             responses
         };
@@ -168,7 +172,7 @@ mod tests {
                 let response = ui.node(owner_id).interact(interact::scroll());
                 let mut root = ui.layout(());
                 if mounted.get() {
-                    root.child_in(Scope::ROOT, owner).build(|_: Ui<'_, TestContext>| {});
+                    root.child().key(Scope::ROOT, owner).insert(());
                 }
                 response
             };
@@ -290,7 +294,8 @@ mod tests {
             let carousel = ui
                 .layout(())
                 .child()
-                .build(|mut ui: Ui<'_, TestContext>| ui.interact(interact::scroll().axis(Axis::Horizontal)));
+                .ui()
+                .interact(interact::scroll().axis(Axis::Horizontal));
             (list, carousel)
         };
         step(&mut tree, Input::None, build);

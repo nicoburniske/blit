@@ -5,8 +5,8 @@ use core::{
 };
 
 use blit::{
-    Fit, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer, StrSource,
-    Widget, state,
+    Content, Fit, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer,
+    StrSource,
 };
 
 use crate::{
@@ -138,13 +138,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Text<'_>
+impl<C> Content<C> for Text<'_>
 where
     C: Context + Paint<FrameText>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
         let run = ui.context_mut().text().text_run(&text, self.style);
         let colors = ui.context_mut().store_mut().slice_from(&[self.style.color]);
@@ -163,13 +161,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for RichText<'_>
+impl<C> Content<C> for RichText<'_>
 where
     C: Context + Paint<FrameText>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let run = ui.context_mut().text().rich_text(self.text, self.spans, self.style);
         // empty spans lay out as one span in the base color
         let mut colors = ui.context_mut().store_mut().slice(self.spans.len().max(1));
@@ -202,13 +198,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for FrameText
+impl<C> Content<C> for FrameText
 where
     C: Context + Paint<Self>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: blit::Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;
         let options = self.options;
         ui.measure(move |cx, constraints| {

@@ -11,7 +11,7 @@ use crate::internal::bump::Bump;
 /// reusable storage for temporary slices and formatted text
 #[derive(Default)]
 pub struct ScratchBuffer {
-    pub(crate) bump: Bump,
+    bump: Bump,
     used: Cell<usize>,
     peak: Cell<usize>,
     live: Cell<usize>,
@@ -27,7 +27,7 @@ impl ScratchBuffer {
                 "scratch alignment exceeds arena alignment"
             );
         }
-        let start = self.used.get().max(self.bump.used());
+        let start = self.used.get();
         let offset = start.next_multiple_of(align_of::<T>());
         let end = size_of::<T>()
             .checked_mul(capacity)
@@ -96,10 +96,10 @@ impl ScratchBuffer {
         }
     }
 
-    /// retains enough storage for the previous peak once no guards are borrowed
-    pub fn prepare(&mut self) {
+    /// reserves enough storage for the previous peak and resets the cursor
+    pub fn reset(&mut self) {
         self.bump.reserve(self.peak.get());
-        self.used.set(self.bump.used());
+        self.used.set(0);
         self.live.set(0);
     }
 }
@@ -173,7 +173,7 @@ impl<T: Copy> Drop for Scratch<'_, T> {
         self.buffer.live.set(live);
         // gaps from guards dropped out of order remain until the last guard drops
         if live == 0 {
-            self.buffer.used.set(self.buffer.bump.used());
+            self.buffer.used.set(0);
         } else if matches!(self.inner, ScratchInner::Ref(_)) && self.buffer.used.get() == self.end {
             self.buffer.used.set(self.start);
         }

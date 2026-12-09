@@ -1,4 +1,4 @@
-use blit::{Ui, Widget, state};
+use blit::{Content, Ui};
 
 use crate::TuiContext;
 
@@ -12,13 +12,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Tint
+impl<C> Content<C> for Tint
 where
     C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
             cx.context_mut()
                 .as_mut()

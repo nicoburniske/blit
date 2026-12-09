@@ -1,4 +1,4 @@
-use blit::{Animation, Axis, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween, Ui, Widget, state::Open};
+use blit::{Animation, Axis, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween, Ui};
 use blit_widget::{
     Context, interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex},
@@ -7,117 +7,108 @@ use blit_widget::{
 
 /// applies selection changes before building any option's visuals
 pub fn select<'a, C: Context, T: Copy + PartialEq, D>(
-    selected: &'a mut T,
+    mut ui: Ui<'_, C>,
+    selected: &mut T,
     options: &'a [(D, T)],
     layout: impl Layout<C>,
     mut render: impl FnMut(Ui<'_, C>, &'a D, bool, interact::press::Response),
-) -> impl Widget<C, Response = bool> {
-    move |mut ui: Ui<'_, C>| {
-        let mut clicked = false;
-        let items = ui.scope();
-        for (index, (_, value)) in options.iter().enumerate() {
-            let item = ui.resolve(items, index);
-            let press = ui.node(item).interact(interact::press());
-            if press.clicked {
-                *selected = *value;
-                clicked = true;
-            }
+) -> bool {
+    let mut clicked = false;
+    let items = ui.scope();
+    for (index, (_, value)) in options.iter().enumerate() {
+        let item = ui.resolve(items, index);
+        let press = ui.node(item).interact(interact::press());
+        if press.clicked {
+            *selected = *value;
+            clicked = true;
         }
-        let mut group = ui.layout(layout);
-        for (index, (data, value)) in options.iter().enumerate() {
-            group.child_in(items, index).build(|mut ui: Ui<'_, C>| {
-                let press = ui.interact(interact::press());
-                render(ui, data, *selected == *value, press);
-            });
-        }
-        clicked
     }
+    let mut group = ui.layout(layout);
+    for (index, (data, value)) in options.iter().enumerate() {
+        let mut ui = group.child().key(items, index).ui();
+        let press = ui.interact(interact::press());
+        render(ui, data, *selected == *value, press);
+    }
+    clicked
 }
 
 /// named columns of cards that move by drag and drop
-pub fn board<'a, C: Context>(
-    columns: &'a mut [(&'static str, Vec<u32>)],
+pub fn board<C: Context>(
+    mut ui: Ui<'_, C>,
+    columns: &mut [(&'static str, Vec<u32>)],
     height: C::Scalar,
     gap: C::Scalar,
-    mut decorate: impl FnMut(&mut Ui<'_, C, Open<flex::Layout<C::Scalar>>>, &str) + 'a,
-    mut card: impl FnMut(Ui<'_, C>, Option<u32>, bool) + 'a,
-) -> impl Widget<C> + 'a {
-    move |mut ui: Ui<'_, C>| {
-        let spring = Spring::new(0.350, 0.15);
-        let item = || flex::item().height(height);
-        // cards are keyed in the board rather than their column so they keep their state across columns
-        let (lanes, tiles) = (ui.scope(), ui.scope());
-        let mut board = ui.layout(flex::row().gap(gap).align(Align::Stretch));
-        let mut dragged = None;
-        for (index, (name, cards)) in columns.iter().enumerate() {
-            let mut column = board
-                .child_in(lanes, index)
-                .item(flex::item().grow())
-                .layout(flex::column().gap(gap).align(Align::Stretch))
-                .pad(gap);
-            decorate(&mut column, name);
-            for &id in cards {
-                let node_id = column.resolve(tiles, id);
-                let response = column.node(node_id).interact(interact::drag());
-                if response.active {
-                    dragged = Some((id, response.position));
-                }
-                // it stays lifted on the release frame and lands from there the next
-                let Some(area) = (response.active || response.released)
-                    .then(|| column.node(node_id).area())
-                    .flatten()
-                else {
-                    column
-                        .child_in(tiles, id)
-                        .item(item())
-                        .motion(Motion::new(spring).position().lift(Id::ROOT))
-                        .build(|ui: Ui<'_, C>| card(ui, Some(id), false));
-                    continue;
-                };
-                column
-                    .place_in(
-                        tiles,
-                        id,
-                        Id::ROOT,
-                        absolute::place()
-                            .x(area.x + response.delta.x)
-                            .y(area.y + response.delta.y)
-                            .width(area.width)
-                            .height(area.height),
-                    )
-                    .parent(Id::ROOT)
-                    .z_index(1)
-                    // no properties so it follows the pointer exactly and keeps its motion state
-                    .motion(Motion::new(spring))
-                    .build(|ui: Ui<'_, C>| card(ui, Some(id), true));
-                // the gap where it lands
-                column.child().item(item()).build(|ui: Ui<'_, C>| card(ui, None, false));
+    mut decorate: impl FnMut(&mut Ui<'_, C>, &str),
+    mut card: impl FnMut(Ui<'_, C>, Option<u32>, bool),
+) {
+    let spring = Spring::new(0.350, 0.15);
+    let item = || flex::item().height(height);
+    // cards are keyed in the board rather than their column so they keep their state across columns
+    let (lanes, tiles) = (ui.scope(), ui.scope());
+    let mut board = ui.layout(flex::row().gap(gap).align(Align::Stretch));
+    let mut dragged = None;
+    for (index, (name, cards)) in columns.iter().enumerate() {
+        let mut column = board
+            .child()
+            .key(lanes, index)
+            .item(flex::item().grow())
+            .layout(flex::column().gap(gap).align(Align::Stretch))
+            .pad(gap);
+        decorate(&mut column, name);
+        for &id in cards {
+            let node_id = column.resolve(tiles, id);
+            let response = column.node(node_id).interact(interact::drag());
+            if response.active {
+                dragged = Some((id, response.position));
             }
+            // it stays lifted on the release frame and lands from there the next
+            let Some(area) = (response.active || response.released)
+                .then(|| column.node(node_id).area())
+                .flatten()
+            else {
+                let mut ui = column.child().key(tiles, id).item(item()).ui();
+                ui.motion(Motion::new(spring).position().lift(Id::ROOT));
+                card(ui, Some(id), false);
+                continue;
+            };
+            let mut ui = column.child().key(tiles, id).place(
+                Id::ROOT,
+                absolute::place()
+                    .x(area.x + response.delta.x)
+                    .y(area.y + response.delta.y)
+                    .width(area.width)
+                    .height(area.height),
+            );
+            // no properties so it follows the pointer exactly and keeps its motion state
+            ui.parent(Id::ROOT).z_index(1).motion(Motion::new(spring));
+            card(ui, Some(id), true);
+            // the gap where it lands
+            card(column.child().item(item()).ui(), None, false);
         }
-        // the dragged card moves to the column under the pointer after the other cards above the pointer
-        if let Some((id, pointer)) = dragged
-            && let Some(column) = (0..columns.len()).position(|index| {
-                let lane = board.resolve(lanes, index);
-                board.node(lane).area().is_some_and(|area| area.contains(pointer))
+    }
+    // the dragged card moves to the column under the pointer after the other cards above the pointer
+    if let Some((id, pointer)) = dragged
+        && let Some(column) = (0..columns.len()).position(|index| {
+            let lane = board.resolve(lanes, index);
+            board.node(lane).area().is_some_and(|area| area.contains(pointer))
+        })
+    {
+        let row = columns[column]
+            .1
+            .iter()
+            .filter(|&&other| other != id)
+            .filter(|&&other| {
+                let tile = board.resolve(tiles, other);
+                board
+                    .node(tile)
+                    .area()
+                    .is_some_and(|area| area.y.lerp(area.y + area.height, 0.5) < pointer.y)
             })
-        {
-            let row = columns[column]
-                .1
-                .iter()
-                .filter(|&&other| other != id)
-                .filter(|&&other| {
-                    let tile = board.resolve(tiles, other);
-                    board
-                        .node(tile)
-                        .area()
-                        .is_some_and(|area| area.y.lerp(area.y + area.height, 0.5) < pointer.y)
-                })
-                .count();
-            for (_, cards) in columns.iter_mut() {
-                cards.retain(|&other| other != id);
-            }
-            columns[column].1.insert(row, id);
+            .count();
+        for (_, cards) in columns.iter_mut() {
+            cards.retain(|&other| other != id);
         }
+        columns[column].1.insert(row, id);
     }
 }
 

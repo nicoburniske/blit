@@ -1,4 +1,4 @@
-use blit::{Paint, PhysicalRect, Size, StrSource, Ui, Widget, state};
+use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
     TuiContext,
@@ -28,16 +28,14 @@ struct FrameBar {
     label: TextRun,
 }
 
-impl<'a, C, I, L> Widget<C, state::Insert> for BarChart<I>
+impl<'a, C, I, L> Content<C> for BarChart<I>
 where
     C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
     I: IntoIterator<Item = (L, u64)>,
     I::IntoIter: ExactSizeIterator,
     L: Into<StrSource<'a>>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         let bars = self.bars.into_iter();
         let len = bars.len();
         let width = len.saturating_mul(self.bar_width + self.gap).saturating_sub(self.gap) as i32;

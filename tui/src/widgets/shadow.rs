@@ -1,4 +1,4 @@
-use blit::{PhysicalPoint, PhysicalRect, Ui, Widget, state};
+use blit::{Content, PhysicalPoint, PhysicalRect, Ui};
 
 use crate::{
     TuiContext,
@@ -14,13 +14,11 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C, state::Insert> for Shadow
+impl<C> Content<C> for Shadow
 where
     C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
 {
-    type Response = ();
-
-    fn build(self, mut ui: Ui<'_, C, state::Insert>) {
+    fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
             let shifted = PhysicalRect {
                 x: area.x + self.offset.x,

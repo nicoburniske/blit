@@ -813,7 +813,7 @@ impl Renderer {
         self.calls.clear();
         self.paint_clip = 0;
         self.paint_clips.clear();
-        self.scratch.prepare();
+        self.scratch.reset();
         self.text.finish_frame();
         self.images.retain(|image| !image.handle.is_uniquely_owned());
     }

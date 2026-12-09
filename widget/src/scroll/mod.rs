@@ -10,7 +10,7 @@ use core::time::Duration;
 
 use blit::{
     Animation, AnimationOptions, Axis, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Ui,
-    internal::animator::Animator, state::Local,
+    internal::animator::Animator,
 };
 
 use crate::{Context, interact};
@@ -254,9 +254,9 @@ impl<T: Scalar> Scrollbar<T> {
 
 /// updates scroll input and motion returning thumb activity and viewport availability
 /// uses the content and thumb children for geometry when present
-fn update<C: Context, S: Local>(
+fn update<C: Context>(
     state: &mut ScrollState<C::Scalar>,
-    ui: &mut Ui<'_, C, S>,
+    ui: &mut Ui<'_, C>,
     parts: Scope,
     axis: Axis,
     scroll_speed: f32,
@@ -302,9 +302,9 @@ enum ScrollbarInput {
     Idle,
 }
 
-fn scrollbar_input<C: Context, S: Local>(
+fn scrollbar_input<C: Context>(
     state: &mut Inertia,
-    ui: &mut Ui<'_, C, S>,
+    ui: &mut Ui<'_, C>,
     scroll: Scope,
     axis: Axis,
     viewport_extent: C::Scalar,
@@ -374,7 +374,7 @@ fn scrollbar_input<C: Context, S: Local>(
 }
 
 /// wheel scrolling and touch panning over the content
-fn content_input<C: Context, S: Local>(ui: &mut Ui<'_, C, S>, axis: Axis) -> interact::scroll::Response {
+fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis) -> interact::scroll::Response {
     let scroll = ui.interact(interact::scroll().axis(axis));
     let pan = ui.interact(interact::drag().axis(axis).touch_only(true));
     if !pan.active && !pan.deactivated {
@@ -391,9 +391,9 @@ fn content_input<C: Context, S: Local>(ui: &mut Ui<'_, C, S>, axis: Axis) -> int
     }
 }
 
-fn content_motion<C: Context, S: Local>(
+fn content_motion<C: Context>(
     state: &mut Inertia,
-    ui: &mut Ui<'_, C, S>,
+    ui: &mut Ui<'_, C>,
     axis: Axis,
     scroll_speed: f32,
     inertia_friction: f32,
@@ -471,9 +471,9 @@ fn content_motion<C: Context, S: Local>(
     direct_delta
 }
 
-fn animate<C: Context, S: Local>(
+fn animate<C: Context>(
     state: &mut ScrollState<C::Scalar>,
-    ui: &mut Ui<'_, C, S>,
+    ui: &mut Ui<'_, C>,
     animation: Animation,
     viewport_known: bool,
 ) {
@@ -641,7 +641,7 @@ mod tests {
                             ui.measure(move |_, bounds| Size::new(bounds.max.width, height))
                         })
                         .scrollbar(
-                            |ui| {
+                            |mut ui| {
                                 track.set(ui.area());
                                 ui.constrain(Constraints {
                                     min: Size::uniform(1.0),
@@ -675,7 +675,7 @@ mod tests {
                         .content(|ui| {
                             let mut rows = ui.layout(crate::layout::flex::column());
                             for index in 10..20u8 {
-                                let mut row = rows.child_in(Scope::ROOT, index);
+                                let mut row = rows.child().key(Scope::ROOT, index).ui();
                                 if index == 17 {
                                     target.set(Some(row.id()));
                                 }

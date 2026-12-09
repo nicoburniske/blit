@@ -1,5 +1,5 @@
 use ::wgpu;
-use blit::{LogicalRect, Paint, Widget};
+use blit::{LogicalRect, Paint};
 use blit_wgpu::{PrepareContext, Render, RenderContext, Renderer};
 use bytemuck::{Pod, Zeroable};
 
@@ -12,25 +12,24 @@ pub struct View {
     tiles: tiles::View,
 }
 
-impl Widget<DesktopContext> for &mut View {
-    type Response = ();
-
-    fn build(self, ui: Ui<'_>) {
-        let mut stage = ui.layout(()).clip(0.0);
+impl View {
+    pub fn build(&mut self, ui: Ui<'_>) {
+        let mut stage = ui.layout(());
+        stage.clip();
         stage.insert(Rectangle::new().background(colors::TRACK));
         self.dock.build(
-            &mut stage,
+            stage.child().ui(),
             &[("custom shader", 0), (knot::View::TITLE, 1), (tiles::View::TITLE, 2)],
-            |_| None::<fn(Ui<'_>)>,
+            |_, _| {},
         );
         if self.dock.selected == 0 {
             let phase = self.dock.phase;
             stage.paint(move |cx, area| cx.context_mut().paint(area, &Interference { phase }));
         } else {
-            stage.child().build(|ui: Ui<'_>| match self.dock.selected {
-                1 => self.knot.build(ui, self.dock.phase),
-                _ => self.tiles.build(ui, self.dock.phase),
-            });
+            match self.dock.selected {
+                1 => self.knot.build(stage.child().ui(), self.dock.phase),
+                _ => self.tiles.build(stage.child().ui(), self.dock.phase),
+            };
         }
         stage.insert(Rectangle::new().border(Border::solid(1.0, colors::BORDER)));
     }

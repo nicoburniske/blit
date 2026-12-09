@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, Paint, Sides, StrSource, Ui, Widget};
+use blit::{KeyboardEvent, Paint, Sides, StrSource, Ui};
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -31,17 +31,15 @@ blit::builder! {
     }
 }
 
-impl<C> Widget<C> for TextInput<'_>
-where
-    C: blit_widget::Context<Scalar = i32>
-        + blit_widget::Clipboard
-        + blit::HasFrameStore
-        + Paint<FrameText>
-        + AsMut<TuiContext>,
-{
-    type Response = TextInputResponse;
-
-    fn build(self, mut ui: Ui<'_, C>) -> Self::Response {
+impl TextInput<'_> {
+    pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
+    where
+        C: blit_widget::Context<Scalar = i32>
+            + blit_widget::Clipboard
+            + blit::HasFrameStore
+            + Paint<FrameText>
+            + AsMut<TuiContext>,
+    {
         let Self {
             state,
             multiline,
@@ -88,8 +86,8 @@ where
         let (cursor, anchor, upstream, offset) = (state.cursor, state.anchor, state.upstream, state.offset);
         let pad = padding.size();
         ui.measure(move |cx, constraints| {
-            let max_width = (multiline && constraints.max.width != i32::MAX)
-                .then_some((constraints.max.width - pad.width).max(0));
+            let max_width =
+                (multiline && constraints.max.width != i32::MAX).then_some((constraints.max.width - pad.width).max(0));
             let mut fit = cx.as_mut().renderer.measure(display, max_width, options);
             fit.min.width = 0;
             if multiline {

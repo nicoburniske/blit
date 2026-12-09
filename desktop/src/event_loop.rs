@@ -280,10 +280,7 @@ impl<A: Application> Runner<A> {
             return;
         }
         let time = self.started_at.elapsed();
-        let timer_due = self
-            .tree
-            .next_timer_deadline()
-            .is_some_and(|deadline| time >= deadline);
+        let timer_due = self.tree.next_timer_deadline().is_some_and(|deadline| time >= deadline);
         if self.inputs.is_empty()
             && !self.tree.has_pending_redraw()
             && !timer_due
@@ -302,13 +299,10 @@ impl<A: Application> Runner<A> {
             desktop.graphics.reset_frame();
         }
         for input in self.inputs.drain(..).chain(no_input) {
-            self.tree.build(
-                &mut self.context,
-                info,
-                time,
-                input,
-                |ui: blit::Ui<'_, A::Context>| self.app.build(ui),
-            );
+            self.tree
+                .build(&mut self.context, info, time, input, |ui: blit::Ui<'_, A::Context>| {
+                    self.app.build(ui)
+                });
             let desktop = self.context.as_mut();
             desktop.pending_paste = None;
             desktop.profiler.mark(stages.build, || self.started_at.elapsed());
@@ -609,10 +603,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
         }
         let now = self.started_at.elapsed();
         if self.tree.has_pending_redraw()
-            || self
-                .tree
-                .next_timer_deadline()
-                .is_some_and(|deadline| deadline <= now)
+            || self.tree.next_timer_deadline().is_some_and(|deadline| deadline <= now)
             || !self.inputs.is_empty()
         {
             self.window.request_redraw();

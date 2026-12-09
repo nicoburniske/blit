@@ -128,7 +128,8 @@ mod tests {
         let slider = ui
             .layout(())
             .child()
-            .build(|mut ui: Ui<'_, TestContext>| ui.interact(interact::drag().axis(Axis::Horizontal)));
+            .ui()
+            .interact(interact::drag().axis(Axis::Horizontal));
         (pan, slider)
     }
 
@@ -198,9 +199,7 @@ mod tests {
             let handle_id = ui.resolve(Scope::ROOT, handle);
             let drag = ui.node(handle_id).interact(interact::drag());
             if mounted.get() {
-                ui.layout(())
-                    .child_in(Scope::ROOT, handle)
-                    .build(|_: Ui<'_, TestContext>| {});
+                ui.layout(()).child().key(Scope::ROOT, handle).insert(());
             }
             drag
         };

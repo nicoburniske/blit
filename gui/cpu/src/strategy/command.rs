@@ -327,7 +327,7 @@ impl<P: Pixel> RasterCommands<P> {
     }
 
     pub fn clear(&mut self) {
-        self.scratch.prepare();
+        self.scratch.reset();
         self.metadata.clear();
         self.custom.clear();
         self.prepared.clear();

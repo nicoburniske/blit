@@ -2,8 +2,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use blit::{
-    Animation, AnimationOptions, Axis, Constraints, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
-    internal::animator::Animator, state,
+    Animation, AnimationOptions, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope,
+    Size, Ui, internal::animator::Animator,
 };
 
 use super::{Scrollbar, ScrollbarInput, THUMB, TRACK, ThumbProgress, content_input, content_motion, scrollbar_input};
@@ -31,10 +31,9 @@ blit::builder! {
 
 impl<'state, T: Scalar> ScrollList<'state, T> {
     /// starts the list in `ui`, whose rows then come from [`Rows::next`]
-    pub fn begin<'ui, C, S>(self, mut ui: Ui<'ui, C, S>) -> Rows<'state, 'ui, C>
+    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> Rows<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
-        S: state::NoLayout,
     {
         let Self {
             state,
@@ -164,7 +163,8 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
         let width = (cross.extent(size) - gutter).max(T::ZERO);
         cross.set_extent(&mut bounds.min, width);
         cross.set_extent(&mut bounds.max, width);
-        let content = ui.clip(T::ZERO).layout(VirtualLayout {
+        ui.clip();
+        let content = ui.layout(VirtualLayout {
             axis,
             anchor,
             count,
@@ -239,17 +239,23 @@ impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
     pub fn scrollbar(mut self, track: impl FnOnce(Ui<'_, C>), thumb: impl FnOnce(Ui<'_, C>, bool)) {
         self.list.finish();
         if let Some(progress) = self.list.progress.filter(|progress| progress.visible_fraction < 1.0) {
-            self.list
-                .content
-                .child_in(self.list.parts, TRACK)
-                .item(ListItem(Kind::Track(progress)))
-                .build(track);
+            track(
+                self.list
+                    .content
+                    .child()
+                    .key(self.list.parts, TRACK)
+                    .item(ListItem(Kind::Track(progress)))
+                    .ui(),
+            );
             let thumb_active = self.list.thumb_active;
-            self.list
+            let ui = self
+                .list
                 .content
-                .child_in(self.list.parts, THUMB)
+                .child()
+                .key(self.list.parts, THUMB)
                 .item(ListItem(Kind::Thumb))
-                .build(|ui: Ui<'_, C>| thumb(ui, thumb_active));
+                .ui();
+            thumb(ui, thumb_active);
         }
     }
 }
@@ -257,7 +263,7 @@ impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
 // everything but the keys, which finishes state updates when dropped and so cannot be taken apart
 struct List<'state, 'ui, C: Context> {
     state: &'state mut ScrollListState<C::Scalar>,
-    content: Ui<'ui, C, state::Open<VirtualLayout<C::Scalar>>>,
+    content: Container<'ui, C, VirtualLayout<C::Scalar>>,
     parts: Scope,
     rows: Scope,
     axis: Axis,
@@ -303,8 +309,10 @@ impl<C: Context> List<'_, '_, C> {
         };
         let row = self
             .content
-            .child_in(self.rows, key(index))
-            .item(ListItem(Kind::Row(index)));
+            .child()
+            .key(self.rows, key(index))
+            .item(ListItem(Kind::Row(index)))
+            .ui();
         self.pending = Some((index, row.id()));
         Some((index, row))
     }
@@ -501,9 +509,9 @@ impl<T: Scalar> ScrollListState<T> {
     }
 }
 
-fn advance_request<C: Context, S: state::Local>(
+fn advance_request<C: Context>(
     state: &mut ScrollListState<C::Scalar>,
-    ui: &mut Ui<'_, C, S>,
+    ui: &mut Ui<'_, C>,
     animation: Animation,
     count: Option<usize>,
     overscan: C::Scalar,
@@ -972,11 +980,9 @@ mod tests {
                 Input::None,
                 |ui: Ui<'_, TestContext>| {
                     let mut list = ScrollList::new(&mut state).axis(Axis::Horizontal).count(10).begin(ui);
-                    while let Some((index, row)) = list.next() {
-                        row.constrain(Constraints::tight(Size::new(10.0, 20.0)))
-                            .layout(())
-                            .child_in(Scope::ROOT, index)
-                            .insert(());
+                    while let Some((index, mut row)) = list.next() {
+                        row.constrain(Constraints::tight(Size::new(10.0, 20.0)));
+                        row.layout(()).child().key(Scope::ROOT, index).insert(());
                     }
                 },
             );
@@ -1001,7 +1007,7 @@ mod tests {
                 Input::None,
                 |ui: Ui<'_, TestContext>| {
                     let mut list = ScrollList::new(state).count(1_000).animation(animation).begin(ui);
-                    while let Some((_, row)) = list.next() {
+                    while let Some((_, mut row)) = list.next() {
                         row.constrain(Constraints::tight(Size::new(80.0, 10.0))).insert(());
                     }
                 },
@@ -1077,7 +1083,7 @@ mod tests {
             input,
             |ui: Ui<'_, TestContext>| {
                 // a track at least one unit thick on the right edge
-                let track = |ui: Ui<'_, TestContext>| {
+                let track = |mut ui: Ui<'_, TestContext>| {
                     ui.constrain(Constraints {
                         min: Size::uniform(1.0),
                         max: Size::uniform(f32::INFINITY),
@@ -1087,13 +1093,11 @@ mod tests {
                     .count(count)
                     .begin(ui)
                     .keys(|index| row(index).0);
-                while let Some((index, ui)) = list.next() {
+                while let Some((index, mut ui)) = list.next() {
                     let (id, extent) = row(index);
                     // a marker in the root scope covers the row so the tree can find it
-                    ui.constrain(Constraints::tight(Size::new(79.0, extent)))
-                        .layout(())
-                        .child_in(Scope::ROOT, id)
-                        .insert(());
+                    ui.constrain(Constraints::tight(Size::new(79.0, extent)));
+                    ui.layout(()).child().key(Scope::ROOT, id).insert(());
                 }
                 list.scrollbar(track, |ui, _| thumb = Some(ui.id()));
             },
