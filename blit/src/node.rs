@@ -80,10 +80,16 @@ pub struct ResolvedClip<T> {
     pub bounds: Rect<T>,
 }
 
-pub struct StoredMeasure<C: Context> {
-    pub run: fn(&BumpArena, BumpId, &mut C, Constraints<C::Scalar>) -> Fit<Size<C::Scalar>>,
-    pub bump_id: BumpId,
-    pub next: StoredMeasureId,
+pub enum StoredMeasure<C: Context> {
+    Static {
+        fit: Fit<Size<C::Scalar>>,
+        next: StoredMeasureId,
+    },
+    Dynamic {
+        run: fn(&BumpArena, BumpId, &mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>>,
+        bump_id: BumpId,
+        next: StoredMeasureId,
+    },
 }
 
 impl<C: Context> Clone for StoredMeasure<C> {
@@ -136,7 +142,30 @@ impl<T> Index<T> {
     }
 }
 
-pub type StoredMeasureId = Index<StoredMeasure<()>>;
+// head of a node's prepended measure list with the top bit set if any entry is Dynamic
+#[derive(Clone, Copy)]
+pub struct StoredMeasureId(u32);
+
+impl StoredMeasureId {
+    pub const NONE: Self = Self(u32::MAX);
+    const DYNAMIC: u32 = 1 << 31;
+
+    pub fn new(index: usize, dynamic: bool) -> Self {
+        assert!(index < (Self::DYNAMIC - 1) as usize, "too many frame values");
+        Self(index as u32 | if dynamic { Self::DYNAMIC } else { 0 })
+    }
+
+    #[inline]
+    pub fn index(self) -> Option<usize> {
+        (self.0 != u32::MAX).then_some((self.0 & !Self::DYNAMIC) as usize)
+    }
+
+    #[inline]
+    pub fn is_dynamic(self) -> bool {
+        self.0 != u32::MAX && (self.0 & Self::DYNAMIC) != 0
+    }
+}
+
 pub type StoredPaintId = Index<StoredPaint<()>>;
 pub type AuxId = Index<Aux<()>>;
 pub type PlaceId = Index<StoredPlace<()>>;

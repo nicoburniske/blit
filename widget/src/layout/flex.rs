@@ -336,7 +336,8 @@ impl<T: Scalar> Layout<T> {
         item: &Item<T>,
         axis: Axis,
     ) -> Sizing<T> {
-        cx.fixed_extent(child, axis).map_or(item.sizing(axis), Sizing::Fixed)
+        let sizing = item.sizing(axis);
+        cx.limits(child, axis).map_or(sizing, |limits| sizing.constrain(limits))
     }
 }
 

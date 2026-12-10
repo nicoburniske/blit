@@ -46,6 +46,25 @@ impl<T: Scalar> Sizing<T> {
             Self::Percent(_) => size.max(T::ZERO),
         }
     }
+
+    fn constrain(self, (lo, hi): (T, T)) -> Self {
+        if lo == hi {
+            return Self::Fixed(lo);
+        }
+        match self {
+            Self::Fixed(v) => Self::Fixed(v.clamp(lo, hi)),
+            Self::Fit { min, max } | Self::Grow { min, max } => {
+                let min = min.max(T::ZERO);
+                let max = max.max(min).clamp(lo, hi);
+                let min = min.clamp(lo, hi);
+                match self {
+                    Self::Fit { .. } => Self::Fit { min, max },
+                    _ => Self::Grow { min, max },
+                }
+            }
+            Self::Percent(p) => Self::Percent(p),
+        }
+    }
 }
 
 impl<T: Scalar> From<T> for Sizing<T> {

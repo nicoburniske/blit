@@ -88,9 +88,8 @@ where
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;
         let options = self.options;
-        ui.measure(move |cx, constraints| {
-            let max_width =
-                (options.wrap != TextWrap::None && constraints.max.width != i32::MAX).then_some(constraints.max.width);
+        ui.measure(move |cx, max| {
+            let max_width = max.width.filter(|_| options.wrap != TextWrap::None);
             cx.as_mut().renderer.measure(text, max_width, options)
         });
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));

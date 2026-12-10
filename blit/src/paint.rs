@@ -24,35 +24,6 @@ impl<'a, C: Context> PaintCx<'a, C> {
 // internals
 //
 
-pub fn insert_measure<C: Context, R, F>(tree: &mut Tree<C>, node: NodeId, measure: F)
-where
-    R: Into<Fit<Size<C::Scalar>>>,
-    F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
-{
-    fn run<C: Context, R, F>(
-        bump: &BumpArena,
-        id: BumpId,
-        context: &mut C,
-        bounds: Constraints<C::Scalar>,
-    ) -> Fit<Size<C::Scalar>>
-    where
-        R: Into<Fit<Size<C::Scalar>>>,
-        F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
-    {
-        (bump.load::<F>(id))(context, bounds).into()
-    }
-
-    let id = StoredMeasureId::new(tree.measures.len());
-    let node = &mut tree.nodes[node.index()];
-    // prepended because measurement combines sizes with max
-    tree.measures.push(StoredMeasure {
-        run: run::<C, R, F>,
-        bump_id: tree.bump.store(measure),
-        next: node.first_measure,
-    });
-    node.first_measure = id;
-}
-
 pub fn insert_paint<C: Context, F>(tree: &mut Tree<C>, node: NodeId, paint: F)
 where
     F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,

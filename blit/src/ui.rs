@@ -59,18 +59,14 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self
     }
 
-    /// sets this node's size limits
+    /// narrows this node's size limits
     pub fn constrain(&mut self, limits: Constraints<C::Scalar>) -> &mut Self {
-        assert!(
-            limits.min.width >= C::Scalar::ZERO
-                && limits.min.height >= C::Scalar::ZERO
-                && limits.min.width.is_finite()
-                && limits.min.height.is_finite()
-                && limits.max.width >= limits.min.width
-                && limits.max.height >= limits.min.height,
-            "invalid local bounds"
-        );
-        self.tree.aux_mut(self.node).limits = limits;
+        geometry::validate_constraints(limits);
+        let current = &mut self.tree.aux_mut(self.node).limits;
+        *current = Constraints {
+            min: current.constrain(limits.min),
+            max: current.constrain(limits.max),
+        };
         self
     }
 
@@ -148,17 +144,61 @@ impl<'ui, C: Context> Ui<'ui, C> {
         paint::insert_paint(self.tree, self.node, paint);
     }
 
+    /// sets this node's static intrinsic content size
+    ///
+    /// repeated calls combine with `max`
+    #[inline]
+    pub fn fit(&mut self, fit: Fit<Size<C::Scalar>>) -> &mut Self {
+        let fit = layout::normalize_fit(fit);
+        let tree = &mut *self.tree;
+        let stored = &mut tree.nodes[self.node.index()];
+        if let Some(index) = stored.first_measure.index()
+            && let StoredMeasure::Static { fit: current, .. } = &mut tree.measures[index]
+        {
+            current.min = current.min.max(fit.min);
+            current.natural = current.natural.max(fit.natural);
+        } else {
+            let next = stored.first_measure;
+            let index = tree.measures.len();
+            tree.measures.push(StoredMeasure::Static { fit, next });
+            stored.first_measure = StoredMeasureId::new(index, next.is_dynamic());
+        }
+        self
+    }
+
     /// registers a deferred measurement closure on the current node
     ///
+    /// receives the maximum available size, with `None` on unconstrained axes.
     /// measurement may be skipped under tight constraints or when widened past natural width.
     /// painting must not depend on prior measurement.
     #[inline]
-    pub fn measure<R, F>(&mut self, measure: F)
+    pub fn measure<F>(&mut self, measure: F) -> &mut Self
     where
-        R: Into<Fit<Size<C::Scalar>>>,
-        F: Fn(&mut C, Constraints<C::Scalar>) -> R + 'static,
+        F: Fn(&mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>> + 'static,
     {
-        paint::insert_measure(self.tree, self.node, measure);
+        fn run<C: Context, F>(
+            bump: &BumpArena,
+            id: BumpId,
+            context: &mut C,
+            max: Size<Option<C::Scalar>>,
+        ) -> Fit<Size<C::Scalar>>
+        where
+            F: Fn(&mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>> + 'static,
+        {
+            (bump.load::<F>(id))(context, max)
+        }
+
+        let tree = &mut *self.tree;
+        let id = StoredMeasureId::new(tree.measures.len(), true);
+        let node = &mut tree.nodes[self.node.index()];
+        // prepended because measurement combines sizes with max
+        tree.measures.push(StoredMeasure::Dynamic {
+            run: run::<C, F>,
+            bump_id: tree.bump.store(measure),
+            next: node.first_measure,
+        });
+        node.first_measure = id;
+        self
     }
 
     /// refers to the node with `id`, which may be built later, and keeps its id through this build
@@ -565,6 +605,10 @@ impl<'ui, C: Context> Ui<'ui, C> {
     fn layout_child_node(&mut self, child: Id, bounds: Constraints<C::Scalar>) -> Size<C::Scalar> {
         let tree = &mut *self.tree;
         let child = tree.slots.node(child).expect("a laid out child must be built first");
+        assert!(
+            child != self.node && tree.nodes[child.index()].parent == self.node,
+            "a laid out child must be a direct child"
+        );
         assert!(
             tree.nodes[child.index()].place.index().is_none(),
             "measured widgets must stay in flow"

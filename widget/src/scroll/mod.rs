@@ -537,7 +537,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{Constraints, FrameInfo, Size, Spring, Tree, input::Input};
+    use blit::{Fit, FrameInfo, Size, Spring, Tree, input::Input};
 
     use super::*;
     use crate::test::TestContext;
@@ -599,7 +599,7 @@ mod tests {
                         Scroll::new(&mut state)
                             .begin(ui)
                             .content(|mut ui| {
-                                ui.measure(|_, bounds| bounds.constrain(Size::new(200.0, 4000.0)));
+                                ui.fit(Fit::exact(Size::new(200.0, 4000.0)));
                             })
                             .scrollbar(|_| {}, |_, _| {})
                     },
@@ -638,15 +638,12 @@ mod tests {
                         .begin(ui)
                         .content(|mut ui| {
                             area.set(ui.area());
-                            ui.measure(move |_, bounds| Size::new(bounds.max.width, height))
+                            ui.fit(Fit::exact(Size::new(0.0, height)));
                         })
                         .scrollbar(
                             |mut ui| {
                                 track.set(ui.area());
-                                ui.constrain(Constraints {
-                                    min: Size::uniform(1.0),
-                                    max: Size::uniform(f32::INFINITY),
-                                });
+                                ui.fit(Fit::exact(Size::uniform(1.0)));
                             },
                             |_, _| {},
                         );
@@ -683,7 +680,7 @@ mod tests {
                                 if focused.get() == Some(index) {
                                     row.focus();
                                 }
-                                row.measure(|_, bounds| bounds.constrain(Size::new(200.0, 100.0)));
+                                row.fit(Fit::exact(Size::new(200.0, 100.0)));
                             }
                         })
                         .scrollbar(|_| {}, |_, _| {})

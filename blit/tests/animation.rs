@@ -24,13 +24,7 @@ fn motions() {
                 child.motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).height().y());
                 let node = child.id();
                 child.layout(()).child().insert(Fill('X', Size::new(1.0, extent)));
-                let measured = column.layout_child(
-                    node,
-                    Constraints {
-                        min: Size::new(1.0, 0.0),
-                        max: Size::new(1.0, f32::INFINITY),
-                    },
-                );
+                let measured = column.layout_child(node, Constraints::new().width(1.0));
                 assert_eq!(measured, area.size());
                 column.child().insert(Fill('Y', Size::uniform(1.0)));
             };

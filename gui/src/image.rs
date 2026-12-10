@@ -35,17 +35,18 @@ where
             && self.nine_slice.is_none()
             && self.horizontal_tiling == ImageTiling::None
             && self.vertical_tiling == ImageTiling::None;
-        ui.measure(move |_, constraints| {
-            let natural = Size::new(pixels.width as f32, pixels.height as f32);
-            let mut size = intrinsic.unwrap_or(natural);
-            if contain {
-                size.width = size.width.min(constraints.max.width);
-                size.height = size.height.min(constraints.max.height);
-                let scale = (size.width / natural.width).min(size.height / natural.height).max(0.0);
-                size = Size::new(natural.width * scale, natural.height * scale);
-            }
-            constraints.constrain(size)
-        });
+        let natural = Size::new(pixels.width as f32, pixels.height as f32);
+        let size = intrinsic.unwrap_or(natural);
+        if contain {
+            ui.measure(move |_, max| {
+                let width = max.width.map_or(size.width, |limit| size.width.min(limit));
+                let height = max.height.map_or(size.height, |limit| size.height.min(limit));
+                let scale = (width / natural.width).min(height / natural.height).max(0.0);
+                blit::Fit::loose(Size::new(natural.width * scale, natural.height * scale))
+            });
+        } else {
+            ui.fit(blit::Fit::loose(size));
+        }
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }
 }

@@ -1,4 +1,4 @@
-use blit::{Axis, Constraints, Easing, LogicalRect, Sides, Size, StrSource, Tween};
+use blit::{Axis, Constraints, Easing, Fit, LogicalRect, Sides, Size, StrSource, Tween};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "wgpu"))]
 use blit_desktop::cpu;
@@ -853,10 +853,7 @@ impl ScrollPage {
                     let accent = colors::ITEMS[index % colors::ITEMS.len()];
                     if horizontal {
                         let mut cell = ui.layout(flex::column()).pad(Sides::xy(sz::XXS, sz::SM));
-                        cell.constrain(Constraints {
-                            min: Size::new(sz::SCROLL_ITEM_WIDTH, 0.0),
-                            max: Size::new(sz::SCROLL_ITEM_WIDTH, f32::INFINITY),
-                        });
+                        cell.constrain(Constraints::new().width(sz::SCROLL_ITEM_WIDTH));
                         let mut card = cell
                             .child()
                             .item(flex::item().grow())
@@ -1155,12 +1152,9 @@ fn scroll_area(state: &mut ScrollState) -> Scroll<'_, f32> {
         .floating(true)
 }
 
-// its minimum size is the scrollbar thickness
+// its intrinsic size is the scrollbar thickness
 fn scroll_track(mut ui: Ui<'_>) {
-    ui.constrain(Constraints {
-        min: Size::uniform(10.0),
-        max: Size::uniform(f32::INFINITY),
-    });
+    ui.fit(Fit::exact(Size::uniform(10.0)));
 }
 
 fn scroll_thumb(ui: Ui<'_>, active: bool) {

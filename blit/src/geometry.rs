@@ -3,7 +3,7 @@ use core::{
     ops::{Add, AddAssign, Mul, Neg, Sub},
 };
 
-use crate::math;
+use crate::{Axis, math};
 
 /// coordinate arithmetic and snapping used by [`Context::Scalar`](crate::Context::Scalar)
 ///
@@ -456,10 +456,13 @@ impl<T: Scalar> From<T> for Corners<T> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Constraints<T> {
-    pub min: Size<T>,
-    pub max: Size<T>,
+crate::builder! {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Constraints<T: Scalar> {
+        new(),
+        min: Size<T> = Size::ZERO,
+        max: Size<T> = Size::uniform(T::UNBOUNDED),
+    }
 }
 
 impl<T: Scalar> Constraints<T> {
@@ -471,6 +474,25 @@ impl<T: Scalar> Constraints<T> {
         Self { min: size, max: size }
     }
 
+    pub const fn width(mut self, width: T) -> Self {
+        self.min.width = width;
+        self.max.width = width;
+        self
+    }
+
+    pub const fn height(mut self, height: T) -> Self {
+        self.min.height = height;
+        self.max.height = height;
+        self
+    }
+
+    pub const fn axis(self, axis: Axis, extent: T) -> Self {
+        match axis {
+            Axis::Horizontal => self.width(extent),
+            Axis::Vertical => self.height(extent),
+        }
+    }
+
     #[inline]
     pub fn constrain(self, size: Size<T>) -> Size<T> {
         Size {
@@ -478,23 +500,16 @@ impl<T: Scalar> Constraints<T> {
             height: size.height.clamp(self.min.height, self.max.height),
         }
     }
+}
 
-    #[inline]
-    pub fn shrink(self, amount: Size<T>) -> Self {
-        Self {
-            min: (self.min - amount).max(Size::ZERO),
-            max: Size::new(
-                if self.max.width == T::UNBOUNDED {
-                    T::UNBOUNDED
-                } else {
-                    (self.max.width - amount.width).max(T::ZERO)
-                },
-                if self.max.height == T::UNBOUNDED {
-                    T::UNBOUNDED
-                } else {
-                    (self.max.height - amount.height).max(T::ZERO)
-                },
-            ),
-        }
-    }
+pub fn validate_constraints<T: Scalar>(bounds: Constraints<T>) {
+    assert!(
+        bounds.min.width >= T::ZERO
+            && bounds.min.height >= T::ZERO
+            && bounds.min.width.is_finite()
+            && bounds.min.height.is_finite()
+            && bounds.max.width >= bounds.min.width
+            && bounds.max.height >= bounds.min.height,
+        "invalid constraints"
+    );
 }

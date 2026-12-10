@@ -95,7 +95,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Place<C> for Place<T> {
         let parent = cx.parent();
         let width = range(self.width, parent.width, target.width);
         let height = range(self.height, parent.height, target.height);
-        let size = cx.resolve(Constraints {
+        let size = cx.layout(Constraints {
             min: Size::new(width.0, height.0),
             max: Size::new(width.1, height.1),
         });

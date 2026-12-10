@@ -28,7 +28,7 @@ where
         let maximum = self.maximum;
         let color = self.color;
         let background = self.background;
-        ui.measure(move |_, constraints| constraints.constrain(Size::new(len, 1)));
+        ui.fit(blit::Fit::new(Size::new(0, 1), Size::new(len, 1)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
             let context = cx.context_mut().as_mut();

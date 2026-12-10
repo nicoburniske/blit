@@ -19,9 +19,8 @@ impl<C: Context> blit::Layout<C> for Layout {
                 Axis::Horizontal => rect.x,
                 Axis::Vertical => rect.y,
             };
-            let extent = cx
-                .fixed_extent(child, axis)
-                .unwrap_or_else(|| axis.extent(rect.size()).max(C::Scalar::ZERO));
+            let extent = axis.extent(rect.size()).max(C::Scalar::ZERO);
+            let extent = cx.limits(child, axis).map_or(extent, |(min, max)| extent.clamp(min, max));
             natural = natural.max(origin + extent);
         }
         Fit::exact(natural)

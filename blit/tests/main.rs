@@ -132,7 +132,7 @@ struct Fill(char, Size<f32>);
 
 impl blit::Content<TestContext> for Fill {
     fn insert(self, ui: &mut Ui<'_>) {
-        ui.measure(move |_, bounds| bounds.constrain(self.1));
+        ui.fit(Fit::exact(self.1));
         ui.paint(move |cx, area| {
             cx.context_mut().commands.push(Command::Paint(self.0, area));
         });
@@ -219,7 +219,7 @@ struct At(fn(Size<f32>) -> Point<f32>);
 
 impl Place<TestContext> for At {
     fn place(&self, cx: &mut PlaceCx<'_, TestContext>, target: Rect<f32>) -> Point<f32> {
-        cx.resolve(Constraints::loose(Size::uniform(f32::INFINITY)));
+        cx.layout(Constraints::new());
         let offset = (self.0)(target.size());
         Point::new(target.x + offset.x, target.y + offset.y)
     }
@@ -230,7 +230,7 @@ struct Full(fn(Size<f32>) -> Point<f32>);
 
 impl Place<TestContext> for Full {
     fn place(&self, cx: &mut PlaceCx<'_, TestContext>, target: Rect<f32>) -> Point<f32> {
-        cx.resolve(Constraints::tight(cx.parent()));
+        cx.layout(Constraints::tight(cx.parent()));
         let offset = (self.0)(target.size());
         Point::new(target.x + offset.x, target.y + offset.y)
     }
@@ -292,7 +292,7 @@ impl Layout<TestContext> for Probe {
 
 impl blit::Content<TestContext> for Probe {
     fn insert(self, ui: &mut Ui<'_>) {
-        ui.measure(|_, bounds| bounds.constrain(Size::uniform(1.0)));
+        ui.fit(Fit::exact(Size::uniform(1.0)));
         ui.paint(move |cx, area| {
             let mut result = self.result.get();
             result.paints += 1;

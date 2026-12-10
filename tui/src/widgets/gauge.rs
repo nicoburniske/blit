@@ -32,7 +32,7 @@ where
         let filled_color = self.filled;
         let unfilled_color = self.unfilled;
         let label_color = self.label_color;
-        ui.measure(move |cx, constraints| {
+        ui.measure(move |cx, _| {
             let width = label.map_or_else(
                 || percentage_label(ratio).1 as i32,
                 |label| {
@@ -43,7 +43,7 @@ where
                         .width
                 },
             );
-            constraints.constrain(Size::new(width.max(1), 1))
+            blit::Fit::new(Size::new(1, 1), Size::new(width.max(1), 1))
         });
         ui.paint(move |cx, area| {
             {

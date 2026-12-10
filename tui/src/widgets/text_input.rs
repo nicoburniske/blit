@@ -85,9 +85,8 @@ impl TextInput<'_> {
         };
         let (cursor, anchor, upstream, offset) = (state.cursor, state.anchor, state.upstream, state.offset);
         let pad = padding.size();
-        ui.measure(move |cx, constraints| {
-            let max_width =
-                (multiline && constraints.max.width != i32::MAX).then_some((constraints.max.width - pad.width).max(0));
+        ui.measure(move |cx, max| {
+            let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0));
             let mut fit = cx.as_mut().renderer.measure(display, max_width, options);
             fit.min.width = 0;
             if multiline {

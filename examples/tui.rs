@@ -1,7 +1,7 @@
 use std::io;
 
 use blit::{
-    Axis, Constraints, Easing, KeyboardEvent, Scalar, Sides, Size, Tween,
+    Axis, Constraints, Easing, Fit, KeyboardEvent, Scalar, Sides, Size, Tween,
     input::{Input, Key},
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
@@ -929,13 +929,7 @@ impl ScrollPage {
                 frame.insert(panel(colors::SURFACE, " list "));
                 let horizontal = self.demo.axis == Axis::Horizontal;
                 let axis = self.demo.axis;
-                let mut limits = Constraints {
-                    min: Size::ZERO,
-                    max: Size::uniform(i32::UNBOUNDED),
-                };
-                let extent = if horizontal { 12 } else { 3 };
-                axis.set_extent(&mut limits.min, extent);
-                axis.set_extent(&mut limits.max, extent);
+                let limits = Constraints::new().axis(axis, if horizontal { 12 } else { 3 });
                 let (layout, padding) = if horizontal {
                     (flex::column().align(Align::Center).justify(Justify::Center), 0)
                 } else {
@@ -1166,12 +1160,9 @@ fn split_divider(ui: Ui<'_>, divider: SplitDivider) {
         .insert(Text::new("⠿").color(if active { colors::ACCENT } else { colors::TEXT_DIM }));
 }
 
-// its minimum size is the scrollbar thickness
+// its intrinsic size is the scrollbar thickness
 fn scroll_track(mut ui: Ui<'_>) {
-    ui.constrain(Constraints {
-        min: Size::uniform(1),
-        max: Size::uniform(i32::UNBOUNDED),
-    });
+    ui.fit(Fit::exact(Size::uniform(1)));
     ui.insert(Block::new().background(colors::TRACK));
 }
 

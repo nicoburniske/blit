@@ -39,7 +39,7 @@ struct BoxContent<T>(Size<T>);
 
 impl<C: Context<Scalar = T>, T: Scalar> Content<C> for BoxContent<T> {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.measure(move |_, constraints| constraints.constrain(self.0));
+        ui.fit(blit::Fit::exact(self.0));
     }
 }
 
@@ -48,16 +48,16 @@ struct ResponsiveContent;
 
 impl<C: Context> Content<C> for ResponsiveContent {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.measure(|_, constraints| {
-            let narrow = constraints.max.width < C::Scalar::from_f32(10.0);
-            let min = constraints.constrain(Size::new(
+        ui.measure(|_, max| {
+            let narrow = max.width.is_some_and(|w| w < C::Scalar::from_f32(10.0));
+            let min = Size::new(
                 C::Scalar::from_f32(4.0),
                 C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
-            ));
-            let natural = constraints.constrain(Size::new(
+            );
+            let natural = Size::new(
                 C::Scalar::from_f32(if narrow { 4.0 } else { 10.0 }),
                 C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
-            ));
+            );
             blit::Fit::new(min, natural)
         });
     }
@@ -157,10 +157,7 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
         let inherited = 1003;
         let fixed = 1004;
         let fit = 1005;
-        let height = Constraints {
-            min: Size::new(0.0, 6.0),
-            max: Size::new(f32::INFINITY, 6.0),
-        };
+        let height = Constraints::new().height(6.0);
         layout_frame(
             &mut tree,
             &mut TestContext,
@@ -917,7 +914,7 @@ struct ShrinkContent<T>(Size<T>, Size<T>);
 
 impl<C: Context<Scalar = T>, T: Scalar> Content<C> for ShrinkContent<T> {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.measure(move |_, _| blit::Fit::new(self.0, self.1));
+        ui.fit(blit::Fit::new(self.0, self.1));
     }
 }
 

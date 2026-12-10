@@ -54,9 +54,13 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             let mut required_natural = 0.0f32;
             for child in cx.children() {
                 let item = cx.item(child);
-                let child_w = item
-                    .width
-                    .map_or_else(|| cx.fit(child, Axis::Horizontal), |w| Fit::exact(w.max(T::ZERO)));
+                let child_w = item.width.map_or_else(
+                    || cx.fit(child, Axis::Horizontal),
+                    |w| {
+                        let w = w.max(T::ZERO);
+                        Fit::exact(cx.limits(child, Axis::Horizontal).map_or(w, |(min, max)| w.clamp(min, max)))
+                    },
+                );
                 let span = item.column_span as usize;
                 let span_gaps = column_gap.repeat(span.saturating_sub(1));
                 let scale = columns as f32 / span as f32;
@@ -163,9 +167,13 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
 impl<T: Scalar> Layout<T> {
     #[inline]
     fn child_height<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, child: blit::NodeId) -> Fit<T> {
-        cx.item(child)
-            .height
-            .map_or_else(|| cx.fit(child, Axis::Vertical), |h| Fit::exact(h.max(T::ZERO)))
+        cx.item(child).height.map_or_else(
+            || cx.fit(child, Axis::Vertical),
+            |h| {
+                let h = h.max(T::ZERO);
+                Fit::exact(cx.limits(child, Axis::Vertical).map_or(h, |(min, max)| h.clamp(min, max)))
+            },
+        )
     }
 
     fn row_track<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, row_gap: T) -> (f32, f32) {

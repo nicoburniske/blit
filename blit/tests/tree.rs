@@ -8,7 +8,9 @@ fn local_bounds_apply_to_content_and_layouts() {
             let mut root = ui.layout(());
             let node = {
                 let mut child = root.child().ui();
-                child.constrain(Constraints::tight(Size::new(7.0, 2.0)));
+                child
+                    .constrain(Constraints::new().width(7.0))
+                    .constrain(Constraints::new().height(2.0));
                 let node = child.id();
                 if with_layout {
                     child.layout(()).insert(Fill('L', Size::uniform(1.0)));
@@ -23,6 +25,67 @@ fn local_bounds_apply_to_content_and_layouts() {
         assert_eq!(
             context.commands[0],
             Paint(if with_layout { 'L' } else { 'A' }, Rect::new(0.0, 0.0, 7.0, 2.0))
+        );
+    }
+}
+
+#[test]
+fn static_fit_combines_with_measure_bounds_and_squeeze() {
+    let (mut tree, mut context) = tree(Size::new(6.0, 10.0));
+    let [combined, squeezed, dynamic_then_fit, invalid_min] = render(&mut tree, &mut context, |ui: Ui<'_>| {
+        let mut root = ui.layout(Column);
+        let combined = {
+            let mut node = root.child().ui();
+            node.fit(Fit::exact(Size::new(2.0, 5.0)))
+                .fit(Fit::new(Size::new(1.0, 1.0), Size::new(4.0, 3.0)))
+                .measure(|_, _| Fit::exact(Size::new(3.0, 4.0)));
+            node.id()
+        };
+        let squeezed = {
+            let mut node = root.child().ui();
+            node.fit(Fit::new(Size::new(2.0, 3.0), Size::new(10.0, 3.0)));
+            node.id()
+        };
+        let dynamic_then_fit = {
+            let mut node = root.child().ui();
+            node.measure(|_, max| {
+                let height = if max.width.is_some_and(|w| w < 8.0) { 4.0 } else { 1.0 };
+                Fit::new(Size::new(2.0, height), Size::new(10.0, height))
+            })
+            .fit(Fit::exact(Size::new(1.0, 2.0)));
+            node.id()
+        };
+        let invalid_min = {
+            let mut node = root.child().ui();
+            node.fit(Fit::new(Size::new(8.0, -2.0), Size::new(4.0, -1.0)));
+            node.id()
+        };
+        [combined, squeezed, dynamic_then_fit, invalid_min]
+    });
+    assert_eq!(tree.area(combined).map(Rect::size), Some(Size::new(4.0, 5.0)));
+    assert_eq!(tree.area(squeezed).map(Rect::size), Some(Size::new(6.0, 3.0)));
+    assert_eq!(tree.area(dynamic_then_fit).map(Rect::size), Some(Size::new(6.0, 4.0)));
+    assert_eq!(tree.area(invalid_min).map(Rect::size), Some(Size::new(4.0, 0.0)));
+
+    for fit in [
+        Fit::exact(Size::new(f32::INFINITY, 1.0)),
+        Fit::new(Size::new(f32::NAN, 0.0), Size::uniform(1.0)),
+    ] {
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| {
+                render(&mut tree, &mut context, |mut ui: Ui<'_>| {
+                    ui.fit(fit);
+                });
+            }))
+            .is_err()
+        );
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| {
+                render(&mut tree, &mut context, |ui: Ui<'_>| {
+                    ui.layout(Column).child().ui().measure(move |_, _| fit);
+                });
+            }))
+            .is_err()
         );
     }
 }

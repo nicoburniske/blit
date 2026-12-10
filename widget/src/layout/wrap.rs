@@ -249,8 +249,8 @@ fn next_run<T: Scalar, I: Iterator>(
 }
 
 fn resolve_sizing<C: Context>(cx: &LayoutCx<'_, C, Item<C::Scalar>>, child: NodeId, axis: Axis) -> Sizing<C::Scalar> {
-    cx.fixed_extent(child, axis)
-        .map_or(cx.item(child).sizing(axis), Sizing::Fixed)
+    let sizing = cx.item(child).sizing(axis);
+    cx.limits(child, axis).map_or(sizing, |limits| sizing.constrain(limits))
 }
 
 fn child_fit<C: Context>(

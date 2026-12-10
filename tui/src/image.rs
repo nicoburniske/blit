@@ -23,24 +23,25 @@ where
         let pixels = self.image.size();
         let intrinsic = self.intrinsic;
         let fit = self.fit;
-        ui.measure(move |cx, constraints| {
+        ui.measure(move |cx, max| {
             let cell = cx.as_mut().renderer.cell_size();
             let width = f64::from(pixels.width) / f64::from(cell.width);
             let height = f64::from(pixels.height) / f64::from(cell.height);
             let mut size =
                 intrinsic.unwrap_or(Size::new((width.round() as i32).max(1), (height.round() as i32).max(1)));
             if fit == ImageFit::Contain {
-                let scale = (f64::from(size.width.min(constraints.max.width)) / width)
-                    .min(f64::from(size.height.min(constraints.max.height)) / height);
+                let bound_w = max.width.map_or(size.width, |limit| size.width.min(limit));
+                let bound_h = max.height.map_or(size.height, |limit| size.height.min(limit));
+                let scale = (f64::from(bound_w) / width).min(f64::from(bound_h) / height);
                 if scale <= 0.0 {
-                    return constraints.constrain(Size::ZERO);
+                    return blit::Fit::exact(Size::ZERO);
                 }
                 size = Size::new(
                     ((width * scale).round() as i32).max(1),
                     ((height * scale).round() as i32).max(1),
                 );
             }
-            constraints.constrain(size)
+            blit::Fit::loose(size)
         });
         ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
     }

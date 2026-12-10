@@ -56,7 +56,7 @@ where
         let color = self.color;
         let label_color = self.label_color;
         let background = self.background;
-        ui.measure(move |_, constraints| constraints.constrain(Size::new(width, 5)));
+        ui.fit(blit::Fit::loose(Size::new(width, 5)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
             let (width, rows) = {

@@ -591,7 +591,7 @@ impl<C: Context> Tree<C> {
                 self.aux.push(Aux {
                     visual_parent: stored.parent,
                     clip: None,
-                    limits: Constraints::loose(Size::uniform(C::Scalar::UNBOUNDED)),
+                    limits: Constraints::new(),
                     padding: Sides::all(C::Scalar::ZERO),
                     hit: Sides::all(C::Scalar::ZERO),
                     motion: NodeMotionId::NONE,
