@@ -1,4 +1,5 @@
 pub mod absolute;
+pub mod center;
 pub mod flex;
 pub mod grid;
 pub mod rect;

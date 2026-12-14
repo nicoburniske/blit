@@ -4,7 +4,7 @@ use blit::{
     Constraints, Content, Context, Easing, FrameInfo, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
     input::Input,
 };
-use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap};
+use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap};
 
 #[derive(Default)]
 struct TestContext;
@@ -1010,4 +1010,33 @@ fn flex_shrink_grow_and_clip_minimums() {
     );
     assert_eq!(area(&tree, 1).unwrap().width, 120.0);
     assert_eq!(area(&tree, 2).unwrap().width, 80.0);
+}
+
+#[test]
+fn center_layout() {
+    let mut tree = Tree::default();
+    layout_frame(
+        &mut tree,
+        &mut TestContext,
+        FrameInfo::new(Size::new(200.0, 100.0)),
+        |ui: Ui<'_, TestContext>| {
+            let mut root = ui.layout(center::new());
+            root.child().key(Scope::ROOT, 1).insert(BoxContent(Size::new(40.0, 20.0)));
+            let mut constrained = root.child().key(Scope::ROOT, 2).ui();
+            constrained.constrain(Constraints::tight(Size::new(60.0, 30.0)));
+        },
+    );
+    assert_eq!(area(&tree, 1), Some(Rect::new(80.0, 40.0, 40.0, 20.0)));
+    assert_eq!(area(&tree, 2), Some(Rect::new(70.0, 35.0, 60.0, 30.0)));
+
+    layout_frame(
+        &mut tree,
+        &mut TestContext,
+        FrameInfo::new(Size::new(30.0, 20.0)),
+        |ui: Ui<'_, TestContext>| {
+            let mut root = ui.layout(center::new());
+            root.child().key(Scope::ROOT, 1).insert(ResponsiveContent);
+        },
+    );
+    assert_eq!(area(&tree, 1), Some(Rect::new(10.0, 9.5, 10.0, 1.0)));
 }
