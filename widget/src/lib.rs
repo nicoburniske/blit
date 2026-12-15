@@ -1,6 +1,28 @@
-//! built-in widgets for interaction, layout, popovers, resizing, scrolling, splits and text input
+//! unstyled widgets, layouts, and interactions for [`blit`] (`no_std` with `alloc`)
 //!
-//! `no_std` with `alloc`
+//! # backend agnostic
+//!
+//! everything here works on any backend that runs [`blit`], whether pixels or terminal cells.
+//! widgets own layout, state, and input, never drawing, so you style every node they hand back
+//!
+//! # no closures
+//!
+//! multi part widgets return a transient handle from `begin` instead of taking child closures.
+//! closures fight Rust's borrow checker in immediate mode, forcing split borrows across sibling
+//! slots, breaking normal control flow, and monomorphizing a type per call site. handles keep
+//! control flow flat and let themed components return [`blit::Ui`] directly:
+//!
+//! ```
+//! # use blit::{Fit, Size, Ui};
+//! # use blit_widget::{Context, scroll::{Scroll, ScrollState}};
+//! fn scroll_area<'a, C: Context<Scalar = f32>>(ui: Ui<'a, C>, state: &mut ScrollState<f32>) -> Ui<'a, C> {
+//!     let mut parts = Scroll::new(state).begin(ui);
+//!     let mut bar = parts.scrollbar();
+//!     bar.track.fit(Fit::exact(Size::uniform(8.0)));
+//!     bar.thumb().insert(());
+//!     parts.content()
+//! }
+//! ```
 
 #![no_std]
 

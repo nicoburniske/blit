@@ -230,7 +230,7 @@ struct Full(fn(Size<f32>) -> Point<f32>);
 
 impl Place<TestContext> for Full {
     fn place(&self, cx: &mut PlaceCx<'_, TestContext>, target: Rect<f32>) -> Point<f32> {
-        cx.layout(Constraints::tight(cx.parent()));
+        cx.layout(Constraints::tight(cx.parent().size()));
         let offset = (self.0)(target.size());
         Point::new(target.x + offset.x, target.y + offset.y)
     }

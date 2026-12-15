@@ -12,9 +12,10 @@ blit::builder! {
     }
 }
 
-/// what a divider builder needs to draw itself
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SplitDivider {
+/// divider node handle and interaction state
+#[must_use]
+pub struct SplitDivider<'a, C: Context> {
+    pub ui: Ui<'a, C>,
     pub axis: Axis,
     pub hovered: bool,
     /// pressed or being dragged
@@ -31,7 +32,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Split<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> SplitFirst<'a, C>
+    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> SplitParts<'a, C>
     where
         C: Context<Scalar = T>,
     {
@@ -60,56 +61,54 @@ impl<T: Scalar> Split<'_, T> {
             minimum_first: self.minimum_first,
             minimum_second: self.minimum_second,
         });
-        SplitFirst(SplitSeparator {
+        SplitParts {
             panes,
             scope,
-            divider: SplitDivider {
-                axis,
-                hovered: press.hovered,
-                active: press.active || drag.active,
-            },
-        })
+            axis,
+            hovered: press.hovered,
+            active: press.active || drag.active,
+        }
     }
 }
 
 #[must_use]
-pub struct SplitFirst<'a, C: Context>(SplitSeparator<'a, C>);
-
-impl<'a, C: Context> SplitFirst<'a, C> {
-    pub fn first(mut self, first: impl FnOnce(Ui<'_, C>)) -> SplitSeparator<'a, C> {
-        first(self.0.panes.child().key(self.0.scope, FIRST).ui());
-        self.0
-    }
-}
-
-#[must_use]
-pub struct SplitSeparator<'a, C: Context> {
+pub struct SplitParts<'a, C: Context> {
     panes: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
-    divider: SplitDivider,
+    axis: Axis,
+    hovered: bool,
+    active: bool,
 }
 
-impl<'a, C: Context> SplitSeparator<'a, C> {
-    pub fn divider(mut self, divider: impl FnOnce(Ui<'_, C>, SplitDivider)) -> SplitSecond<'a, C> {
-        let state = self.divider;
-        divider(self.panes.child().key(self.scope, DIVIDER).ui(), state);
-        SplitSecond { panes: self.panes }
+impl<'a, C: Context> SplitParts<'a, C> {
+    pub fn divider(&mut self) -> SplitDivider<'_, C> {
+        SplitDivider {
+            ui: self.panes.child().key(self.scope, DIVIDER).item(Item::Divider).ui(),
+            axis: self.axis,
+            hovered: self.hovered,
+            active: self.active,
+        }
     }
-}
 
-#[must_use]
-pub struct SplitSecond<'a, C: Context> {
-    panes: Container<'a, C, Layout<C::Scalar>>,
-}
+    pub fn first(&mut self) -> Ui<'_, C> {
+        self.panes.child().key(self.scope, FIRST).item(Item::First).ui()
+    }
 
-impl<C: Context> SplitSecond<'_, C> {
-    pub fn second(mut self, second: impl FnOnce(Ui<'_, C>)) {
-        second(self.panes.child().ui());
+    pub fn second(self) -> Ui<'a, C> {
+        self.panes.into_child().item(Item::Second).ui()
     }
 }
 
 const FIRST: u8 = 0;
 const DIVIDER: u8 = 1;
+
+#[derive(Clone, Copy, Default)]
+enum Item {
+    #[default]
+    First,
+    Divider,
+    Second,
+}
 
 #[derive(Clone, Copy)]
 struct Layout<T> {
@@ -121,11 +120,18 @@ struct Layout<T> {
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
-    type Item = ();
+    type Item = Item;
 
     fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
-        let mut children = cx.children();
-        let (first, _, second) = (children.next(), children.next(), children.next());
+        let mut first = None;
+        let mut second = None;
+        for child in cx.children() {
+            match *cx.item(child) {
+                Item::First => first = Some(child),
+                Item::Divider => {}
+                Item::Second => second = Some(child),
+            }
+        }
         if axis == self.axis {
             let divider = self.divider_extent.max(T::ZERO);
             let minimum = self
@@ -158,11 +164,12 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
         let divider_extent = self.divider_extent.max(T::ZERO).min(extent);
         let available = (extent - divider_extent).max(T::ZERO);
         let first_extent = self.first_extent(available);
-        for (child, (size, offset)) in cx.children().zip([
-            (first_extent, T::ZERO),
-            (divider_extent, first_extent),
-            (available - first_extent, first_extent + divider_extent),
-        ]) {
+        for child in cx.children() {
+            let (size, offset) = match *cx.item(child) {
+                Item::First => (first_extent, T::ZERO),
+                Item::Divider => (divider_extent, first_extent),
+                Item::Second => (available - first_extent, first_extent + divider_extent),
+            };
             cx.set_extent(child, size);
             cx.set_offset(child, offset);
         }

@@ -1,6 +1,6 @@
 pub use self::{
-    area::{Scroll, ScrollBar, ScrollContent},
-    list::{Rows, ScrollList, ScrollListState},
+    area::{Scroll, ScrollParts},
+    list::{ScrollList, ScrollListRows, ScrollListState},
 };
 
 mod area;
@@ -8,9 +8,78 @@ mod list;
 
 use core::time::Duration;
 
-use blit::{Animation, Axis, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Ui, internal::animator::Animator};
+use blit::{
+    Animation, Axis, Constraints, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope, Size, Ui,
+    internal::animator::Animator,
+};
 
 use crate::{Context, interact};
+
+#[must_use]
+pub struct ScrollBar<'a, C: Context> {
+    pub track: Ui<'a, C>,
+    pub active: bool,
+    parts: Scope,
+    place: ThumbPlace<C::Scalar>,
+}
+
+impl<'a, C: Context> ScrollBar<'a, C> {
+    pub fn thumb(self) -> Ui<'a, C> {
+        let track = self.track.id();
+        self.track
+            .layout(())
+            .into_child()
+            .key(self.parts, THUMB)
+            .place(track, self.place)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ThumbPlace<T> {
+    axis: Axis,
+    minimum: T,
+    source: ThumbSource<T>,
+}
+
+#[derive(Clone, Copy)]
+enum ThumbSource<T> {
+    Content(Id, T),
+    Progress(ThumbProgress),
+}
+
+impl<C: Context<Scalar = T>, T: Scalar> Place<C> for ThumbPlace<T> {
+    fn place(&self, cx: &mut PlaceCx<'_, C>, track: Rect<T>) -> Point<T> {
+        let viewport = self.axis.extent(track.size());
+        let progress = match self.source {
+            ThumbSource::Content(content_id, offset) => {
+                let content = cx
+                    .area(content_id)
+                    .map_or(T::ZERO, |area| self.axis.extent(area.size()));
+                let maximum = (content - viewport).max(T::ZERO);
+                if maximum <= T::ZERO || viewport <= T::ZERO {
+                    cx.layout(Constraints::tight(Size::ZERO));
+                    return Point::new(track.x, track.y);
+                }
+                ThumbProgress {
+                    position: offset.clamp(T::ZERO, maximum).to_f32() / maximum.to_f32(),
+                    visible_fraction: viewport.to_f32() / content.to_f32(),
+                }
+            }
+            ThumbSource::Progress(progress) => progress,
+        };
+        let mut size = track.size();
+        let extent = T::from_f32(viewport.to_f32() * progress.visible_fraction)
+            .max(self.minimum.max(T::ZERO))
+            .min(viewport);
+        self.axis.set_extent(&mut size, extent);
+        let extent = self.axis.extent(cx.layout(Constraints::tight(size)));
+        let offset = T::from_f32(progress.position * (viewport - extent).max(T::ZERO).to_f32());
+        match self.axis {
+            Axis::Vertical => Point::new(track.x, track.y + offset),
+            Axis::Horizontal => Point::new(track.x + offset, track.y),
+        }
+    }
+}
 
 /// persistent scroll position and motion
 #[derive(Debug, Default)]
@@ -117,7 +186,7 @@ struct ScrollLayout<T> {
     axis: Axis,
     offset: T,
     viewport_extent: T,
-    scrollbar: Scrollbar<T>,
+    floating: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -131,21 +200,20 @@ enum ScrollItem {
     #[default]
     Content,
     Track,
-    Thumb,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
     type Item = ScrollItem;
 
     fn fit(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
-        let (Some(content), bars) = scroll_parts(ui) else {
+        let (Some(content), track) = scroll_parts(ui) else {
             return blit::Fit::ZERO;
         };
         let mut extent = ui.fit(content, axis);
         if axis == self.axis {
             extent.min = T::ZERO;
-        } else if !self.scrollbar.floating
-            && let Some((track, _)) = bars
+        } else if !self.floating
+            && let Some(track) = track
         {
             let track_fit = ui.fit(track, axis);
             extent.min = extent.min.endpoint(track_fit.min);
@@ -155,7 +223,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
     }
 
     fn distribute(&self, ui: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
-        let (Some(content), bars) = scroll_parts(ui) else {
+        let (Some(content), track) = scroll_parts(ui) else {
             return;
         };
         if axis == self.axis {
@@ -166,87 +234,38 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
                 ui.request_frame();
             }
             ui.set_offset(content, -offset);
-            if let Some((track, thumb)) = bars {
+            if let Some(track) = track {
                 if maximum > T::ZERO {
-                    let progress = ThumbProgress {
-                        position: offset.to_f32() / maximum.to_f32(),
-                        visible_fraction: if content_extent > T::ZERO {
-                            extent.to_f32() / content_extent.to_f32()
-                        } else {
-                            1.0
-                        },
-                    };
-                    self.scrollbar.distribute_main(ui, extent, progress, track, thumb);
+                    ui.set_extent(track, extent);
+                    ui.set_offset(track, T::ZERO);
                 } else {
                     // move past the clipped viewport so non-zero min constraints stay hidden
                     ui.set_extent(track, T::ZERO);
                     ui.set_offset(track, extent);
-                    ui.set_extent(thumb, T::ZERO);
-                    ui.set_offset(thumb, extent);
                 }
             }
         } else {
-            let thickness = bars.map_or(T::ZERO, |(track, _)| ui.fit(track, axis).natural.min(extent));
-            let gutter = if self.scrollbar.floating { T::ZERO } else { thickness };
+            let thickness = track.map_or(T::ZERO, |track| ui.fit(track, axis).natural.min(extent));
+            let gutter = if self.floating { T::ZERO } else { thickness };
             ui.set_extent(content, (extent - gutter).max(T::ZERO));
             ui.set_offset(content, T::ZERO);
-            if let Some((track, thumb)) = bars {
-                self.scrollbar.distribute_cross(ui, extent, thickness, track, thumb);
+            if let Some(track) = track {
+                let thickness = ui.set_extent(track, thickness);
+                ui.set_offset(track, extent - thickness);
             }
         }
     }
 }
 
-fn scroll_parts<C: Context>(ui: &LayoutCx<'_, C, ScrollItem>) -> (Option<NodeId>, Option<(NodeId, NodeId)>) {
-    let (mut content, mut track, mut thumb) = (None, None, None);
+fn scroll_parts<C: Context>(ui: &LayoutCx<'_, C, ScrollItem>) -> (Option<NodeId>, Option<NodeId>) {
+    let (mut content, mut track) = (None, None);
     for child in ui.children() {
         match *ui.item(child) {
             ScrollItem::Content => content = Some(child),
             ScrollItem::Track => track = Some(child),
-            ScrollItem::Thumb => thumb = Some(child),
         }
     }
-    (content, track.zip(thumb))
-}
-
-#[derive(Clone, Copy)]
-struct Scrollbar<T> {
-    minimum: T,
-    floating: bool,
-}
-
-impl<T: Scalar> Scrollbar<T> {
-    fn distribute_main<C: Context<Scalar = T>, I: 'static>(
-        &self,
-        ui: &mut LayoutCx<'_, C, I>,
-        extent: T,
-        progress: ThumbProgress,
-        track: NodeId,
-        thumb: NodeId,
-    ) {
-        ui.set_extent(track, extent);
-        ui.set_offset(track, T::ZERO);
-        let thumb_extent = T::from_f32(extent.to_f32() * progress.visible_fraction)
-            .max(self.minimum.max(T::ZERO))
-            .min(extent);
-        let thumb_extent = ui.set_extent(thumb, thumb_extent);
-        let thumb_offset = T::from_f32(progress.position * (extent - thumb_extent).max(T::ZERO).to_f32());
-        ui.set_offset(thumb, thumb_offset);
-    }
-
-    fn distribute_cross<C: Context<Scalar = T>, I: 'static>(
-        &self,
-        ui: &mut LayoutCx<'_, C, I>,
-        extent: T,
-        thickness: T,
-        track: NodeId,
-        thumb: NodeId,
-    ) {
-        let thickness = ui.set_extent(track, thickness);
-        ui.set_offset(track, extent - thickness);
-        ui.set_extent(thumb, thickness);
-        ui.set_offset(thumb, extent - thickness);
-    }
+    (content, track)
 }
 
 /// updates scroll input and motion returning thumb activity and viewport availability
@@ -593,12 +612,9 @@ mod tests {
                         phase,
                     }),
                     |ui: Ui<'_, TestContext>| {
-                        Scroll::new(&mut state)
-                            .begin(ui)
-                            .content(|mut ui| {
-                                ui.fit(Fit::exact(Size::new(200.0, 4000.0)));
-                            })
-                            .scrollbar(|_| {}, |_, _| {})
+                        let mut scroll = Scroll::new(&mut state).begin(ui);
+                        scroll.scrollbar().thumb();
+                        scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
                     },
                 );
                 tree.layout(&mut TestContext);
@@ -629,29 +645,26 @@ mod tests {
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
-                    let (area, track) = (Cell::new(None), Cell::new(None));
-                    Scroll::new(&mut state)
-                        .floating(floating)
-                        .begin(ui)
-                        .content(|mut ui| {
-                            area.set(ui.area());
-                            ui.fit(Fit::exact(Size::new(0.0, height)));
-                        })
-                        .scrollbar(
-                            |mut ui| {
-                                track.set(ui.area());
-                                ui.fit(Fit::exact(Size::uniform(1.0)));
-                            },
-                            |_, _| {},
-                        );
-                    (area.get(), track.get())
+                    let mut scroll = Scroll::new(&mut state).floating(floating).begin(ui);
+                    let (track, thumb) = {
+                        let mut bar = scroll.scrollbar();
+                        bar.track.fit(Fit::exact(Size::uniform(1.0)));
+                        let track = bar.track.area();
+                        let thumb = bar.thumb().area();
+                        (track, thumb)
+                    };
+                    let mut ui = scroll.content();
+                    ui.fit(Fit::exact(Size::new(0.0, height)));
+                    (ui.area(), track, thumb)
                 })
             };
             step();
-            let (area, track) = step();
+            let (area, track, thumb) = step();
             assert_eq!(area.unwrap().width, width);
             let track = track.unwrap();
             assert_eq!(track.y < 200.0 && track.height > 0.0, height > 200.0);
+            let thumb = thumb.unwrap();
+            assert_eq!(thumb.height > 0.0, height > 200.0);
         }
     }
 
@@ -664,23 +677,20 @@ mod tests {
         let mut step = |state: &mut ScrollState<f32>| {
             for _ in 0..3 {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
-                    Scroll::new(state)
-                        .begin(ui)
-                        .content(|ui| {
-                            let mut rows = ui.layout(crate::layout::flex::column());
-                            for index in 10..20u8 {
-                                let mut row = rows.child().key(Scope::ROOT, index).ui();
-                                if index == 17 {
-                                    target.set(Some(row.id()));
-                                }
-                                row.interact(interact::focus());
-                                if focused.get() == Some(index) {
-                                    row.focus();
-                                }
-                                row.fit(Fit::exact(Size::new(200.0, 100.0)));
-                            }
-                        })
-                        .scrollbar(|_| {}, |_, _| {})
+                    let mut scroll = Scroll::new(state).begin(ui);
+                    scroll.scrollbar().thumb();
+                    let mut rows = scroll.content().layout(crate::layout::flex::column());
+                    for index in 10..20u8 {
+                        let mut row = rows.child().key(Scope::ROOT, index).ui();
+                        if index == 17 {
+                            target.set(Some(row.id()));
+                        }
+                        row.interact(interact::focus());
+                        if focused.get() == Some(index) {
+                            row.focus();
+                        }
+                        row.fit(Fit::exact(Size::new(200.0, 100.0)));
+                    }
                 });
             }
             state.offset
