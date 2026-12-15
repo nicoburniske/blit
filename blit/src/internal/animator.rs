@@ -29,6 +29,12 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         self.active.iter().any(|active| *active)
     }
 
+    /// when the active curve starts moving, which is still ahead while delayed
+    pub fn start_time(&self) -> Option<u64> {
+        let (Kind::Tween { time, .. } | Kind::Spring { time, .. }) = self.kind;
+        self.is_active().then_some(time)
+    }
+
     pub fn advance(
         &mut self,
         targets: [T; N],

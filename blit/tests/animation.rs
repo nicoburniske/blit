@@ -297,6 +297,24 @@ fn delay_holds_before_moving() {
 }
 
 #[test]
+fn delayed_animation_sleeps_until_it_launches() {
+    let (mut tree, mut context) = tree(Size::uniform(1.0));
+    let tween = Tween::new(1.0, Easing::LINEAR).delay(2.0);
+    for (target, millis, wake) in [(0.0, 0, 0), (1.0, 0, 2000), (1.0, 2000, 2000), (1.0, 2500, 2500)] {
+        let time = Duration::from_millis(millis);
+        // every other build settles, leaving only the animation to wake for
+        for _ in 0..2 {
+            render_inputs(&mut tree, &mut context, time, [], |ui: Ui<'_>| {
+                ui.animate(target, tween).value()
+            });
+        }
+        if target != 0.0 {
+            assert_eq!(tree.next_wake(), Some(Duration::from_millis(wake)), "{millis}ms");
+        }
+    }
+}
+
+#[test]
 fn retargeted_motion_measurement() {
     let (mut tree, mut context) = tree(Size::uniform(100.0));
     for (extent, millis, expected) in [

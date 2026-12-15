@@ -501,18 +501,17 @@ impl<C: Context> Tree<C> {
 
     /// when the next frame is due, which is the last build's time while one is pending
     pub fn next_wake(&self) -> Option<Duration> {
-        if self.frame_requested
-            || self.settle
-            || self.animations.values().any(Animator::is_active)
-            || self.motions.iter().any(MotionState::is_active)
-        {
+        if self.frame_requested || self.settle {
             return Some(self.time);
         }
         let now = self.time.as_nanos() as u64;
-        self.timers
+        self.animations
             .values()
-            .filter_map(|timer| timer.next_wake(now))
-            .map(Duration::from_nanos)
+            .filter_map(Animator::start_time)
+            .chain(self.motions.iter().filter_map(|state| state.animator.start_time()))
+            .chain(self.timers.values().filter_map(|timer| timer.next_wake(now)))
+            // a moving curve started in the past and needs a frame now
+            .map(|wake| Duration::from_nanos(wake.max(now)))
             .chain(self.interaction.deadline)
             .min()
     }
