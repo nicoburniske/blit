@@ -387,7 +387,7 @@ fn spring_retargeting_and_velocity() {
     assert!(!at_target.is_active());
 
     let mut tween = Animator::new([0.0], Animation::default());
-    let linear = Tween::new(1.0, Easing::Function(|t| (t, 1.0)));
+    let linear = Tween::new(1.0, Easing::LINEAR);
     tween.advance([1.0], [true], linear, Duration::ZERO, true);
     assert_eq!(
         tween.advance([0.5], [true], spring, Duration::from_millis(500), true).0,
@@ -412,8 +412,8 @@ fn spring_to_tween_carries_velocity() {
             assert_eq!(animator.advance([-1.0], [true], tween, now, true).0, [position]);
             let value = animator.advance([-1.0], [true], tween, next, true).0[0];
             let speed = (value - position) / 0.0001;
-            let expected =
-                (-1.0 - position) * easing.sample(0.0).1 + if restart { 0.0 } else { (continuing - position) / 0.0001 };
+            let expected = (-1.0 - position) * easing.value(0.0001) / 0.0001
+                + if restart { 0.0 } else { (continuing - position) / 0.0001 };
             assert!(
                 (speed - expected).abs() < 0.02,
                 "{easing:?}, {restart}: {speed} != {expected}"
@@ -442,7 +442,7 @@ fn set_velocity_overrides_carried_velocity() {
                 let expected = match animation {
                     Animation::Spring(_) => velocity,
                     Animation::Tween(tween) => {
-                        velocity + (target - position[0]) * tween.easing.sample(0.0).1 / tween.duration
+                        velocity + (target - position[0]) * tween.easing.value(0.0001) / 0.0001 / tween.duration
                     }
                 };
                 assert_eq!(animator.advance([target], [true], animation, now, true).0, position);
@@ -560,16 +560,15 @@ fn spring_motion_measurement_and_settling() {
 
 #[test]
 fn easing_curves() {
-    assert_eq!(Easing::Function(|t| (t * t, 2.0 * t)).sample(0.5), (0.25, 1.0));
     for [x1, y1, x2, y2] in [
         [0.8, -0.5, 0.2, 1.5],
         [0.0, 1.0, 0.0, 1.0],
         [1.0, 0.0, 1.0, 0.0],
         [1.0 / 3.0, -0.5, 2.0 / 3.0, 1.5],
     ] {
-        let easing = Easing::Bezier([x1, y1, x2, y2]);
-        assert_eq!(easing.sample(0.0).0, 0.0);
-        assert_eq!(easing.sample(1.0).0, 1.0);
+        let easing = Easing([x1, y1, x2, y2]);
+        assert_eq!(easing.value(0.0), 0.0);
+        assert_eq!(easing.value(1.0), 1.0);
         for i in 1..100 {
             let t = i as f32 / 100.0;
             let x = 3.0 * (1.0 - t).powi(2) * t * x1 + 3.0 * (1.0 - t) * t * t * x2 + t.powi(3);
@@ -582,19 +581,19 @@ fn easing_curves() {
                 y
             };
             assert!(
-                (easing.sample(x).0 - expected).abs() < 0.00001,
+                (easing.value(x) - expected).abs() < 0.00001,
                 "{x}: {} != {expected}",
-                easing.sample(x).0
+                easing.value(x)
             );
         }
     }
     for y in [-f32::MAX, f32::MAX] {
-        let easing = Easing::Bezier([1.0 / 3.0, y, 2.0 / 3.0, y]);
-        assert_eq!(easing.sample(0.0).0, 0.0);
-        assert_eq!(easing.sample(1.0).0, 1.0);
-        assert!(easing.sample(0.5).0.is_finite());
+        let easing = Easing([1.0 / 3.0, y, 2.0 / 3.0, y]);
+        assert_eq!(easing.value(0.0), 0.0);
+        assert_eq!(easing.value(1.0), 1.0);
+        assert!(easing.value(0.5).is_finite());
     }
-    assert!(Easing::Bezier([0.2, 1.5, 0.8, 1.5]).sample(0.5).0 > 1.0);
+    assert!(Easing([0.2, 1.5, 0.8, 1.5]).value(0.5) > 1.0);
 }
 
 #[test]

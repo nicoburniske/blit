@@ -195,124 +195,42 @@ impl BitOrAssign for MotionProps {
     }
 }
 
-/// easing as a cubic bezier or a function
-#[derive(Clone, Copy, Debug)]
-pub enum Easing {
-    /// control points `[x1, y1, x2, y2]`
-    /// x coordinates are between zero and one and y may overshoot
-    Bezier([f32; 4]),
-    /// receives progress in `0..=1` and returns `(value, slope)`
-    /// value must start at zero and end at one
-    /// slope is the derivative with respect to progress
-    Function(fn(f32) -> (f32, f32)),
-}
+/// easing as a cubic bezier with control points `[x1, y1, x2, y2]`
+/// x coordinates are between zero and one and y may overshoot
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Easing(pub [f32; 4]);
 
 impl Easing {
-    pub const LINEAR: Self = Self::Bezier([0.0, 0.0, 1.0, 1.0]);
-    pub const EASE_IN_QUAD: Self = Self::Bezier([1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0 / 3.0]);
-    pub const EASE_OUT_QUAD: Self = Self::Bezier([1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0]);
-    pub const EASE: Self = Self::Bezier([0.25, 0.1, 0.25, 1.0]);
-    pub const EASE_IN: Self = Self::Bezier([0.42, 0.0, 1.0, 1.0]);
-    pub const EASE_OUT: Self = Self::Bezier([0.0, 0.0, 0.58, 1.0]);
-    pub const EASE_IN_OUT: Self = Self::Bezier([0.42, 0.0, 0.58, 1.0]);
-    pub const EASE_IN_CUBIC: Self = Self::Bezier([0.32, 0.0, 0.67, 0.0]);
-    pub const EASE_OUT_CUBIC: Self = Self::Bezier([0.33, 1.0, 0.68, 1.0]);
-    pub const EASE_IN_OUT_CUBIC: Self = Self::Bezier([0.65, 0.0, 0.35, 1.0]);
-    pub const EASE_OUT_EXPO: Self = Self::Bezier([0.16, 1.0, 0.3, 1.0]);
+    pub const LINEAR: Self = Self([0.0, 0.0, 1.0, 1.0]);
+    pub const EASE_IN_QUAD: Self = Self([1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0 / 3.0]);
+    pub const EASE_OUT_QUAD: Self = Self([1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0]);
+    pub const EASE: Self = Self([0.25, 0.1, 0.25, 1.0]);
+    pub const EASE_IN: Self = Self([0.42, 0.0, 1.0, 1.0]);
+    pub const EASE_OUT: Self = Self([0.0, 0.0, 0.58, 1.0]);
+    pub const EASE_IN_OUT: Self = Self([0.42, 0.0, 0.58, 1.0]);
+    pub const EASE_IN_CUBIC: Self = Self([0.32, 0.0, 0.67, 0.0]);
+    pub const EASE_OUT_CUBIC: Self = Self([0.33, 1.0, 0.68, 1.0]);
+    pub const EASE_IN_OUT_CUBIC: Self = Self([0.65, 0.0, 0.35, 1.0]);
+    pub const EASE_OUT_EXPO: Self = Self([0.16, 1.0, 0.3, 1.0]);
 
     /// returns the eased value for progress in `0..=1`
-    #[inline]
     pub fn value(self, progress: f32) -> f32 {
-        self.sample(progress).0
-    }
-
-    /// returns the eased value and its derivative
-    /// bezier slopes are capped at 1000 in either direction
-    #[inline]
-    pub fn sample(self, value: f32) -> (f32, f32) {
-        const MAX_SLOPE: f64 = 1000.0;
-
-        let [x1, y1, x2, y2] = match self {
-            Self::Bezier(points) => points,
-            Self::Function(sample) => return sample(value),
-        };
+        let [x1, y1, x2, y2] = self.0;
         if x1 == y1 && x2 == y2 {
-            return (value, 1.0);
+            return progress;
         }
+        if progress <= 0.0 {
+            return 0.0;
+        }
+        if progress >= 1.0 {
+            return 1.0;
+        }
+        let t = solve(self, progress);
         let [y1, y2] = [y1, y2].map(f64::from);
-        let value = value as f64;
         let cy = 3.0 * y1;
         let by = 3.0 * (y2 - y1) - cy;
         let ay = 1.0 - cy - by;
-        if x1 == 1.0 / 3.0 && x2 == 2.0 / 3.0 {
-            // a linear time axis needs no inversion
-            let amount = if value <= 0.0 {
-                0.0
-            } else if value >= 1.0 {
-                1.0
-            } else {
-                ((ay * value + by) * value + cy) * value
-            };
-            let slope = ((3.0 * ay * value + 2.0 * by) * value + cy).clamp(-MAX_SLOPE, MAX_SLOPE);
-            return (amount as f32, slope as f32);
-        }
-        let [x1, x2] = [x1, x2].map(f64::from);
-        let cx = 3.0 * x1;
-        let bx = 3.0 * (x2 - x1) - cx;
-        let ax = 1.0 - cx - bx;
-        let mut low = 0.0;
-        let mut high = 1.0;
-        let mut t = value.clamp(0.0, 1.0);
-        for _ in 0..32 {
-            let error = ((ax * t + bx) * t + cx) * t - value;
-            let derivative = (3.0 * ax * t + 2.0 * bx) * t + cx;
-            if error.abs() <= derivative.abs() * 1e-10 {
-                break;
-            }
-            if error < 0.0 {
-                low = t;
-            } else {
-                high = t;
-            }
-            let next = t - error / derivative;
-            t = if next > low && next < high {
-                next
-            } else {
-                (low + high) * 0.5
-            };
-        }
-        let dx = (3.0 * ax * t + 2.0 * bx) * t + cx;
-        let dy = (3.0 * ay * t + 2.0 * by) * t + cy;
-        let slope = if dx > 0.0 {
-            dy / dx
-        } else if t == 0.0 && y1 == 0.0 && x2 > 0.0 {
-            y2 / x2
-        } else if t == 1.0 && y2 == 1.0 && x1 < 1.0 {
-            (1.0 - y1) / (1.0 - x1)
-        } else if dy == 0.0 {
-            0.0
-        } else {
-            dy.signum() * MAX_SLOPE
-        }
-        .clamp(-MAX_SLOPE, MAX_SLOPE);
-        let amount = if value <= 0.0 {
-            0.0
-        } else if value >= 1.0 {
-            1.0
-        } else {
-            ((ay * t + by) * t + cy) * t
-        };
-        (amount as f32, slope as f32)
-    }
-}
-
-impl PartialEq for Easing {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Bezier(a), Self::Bezier(b)) => a == b,
-            (Self::Function(a), Self::Function(b)) => core::ptr::fn_addr_eq(*a, *b),
-            _ => false,
-        }
+        (((ay * t + by) * t + cy) * t) as f32
     }
 }
 
@@ -421,4 +339,39 @@ impl<T: Scalar> MotionState<T> {
         }
         (values, animated)
     }
+}
+
+/// the curve parameter where the time axis of `easing` reaches `progress`
+pub fn solve(Easing([x1, _, x2, _]): Easing, progress: f32) -> f64 {
+    let progress = progress as f64;
+    // a linear time axis needs no inversion
+    if x1 == 1.0 / 3.0 && x2 == 2.0 / 3.0 {
+        return progress;
+    }
+    let [x1, x2] = [x1, x2].map(f64::from);
+    let cx = 3.0 * x1;
+    let bx = 3.0 * (x2 - x1) - cx;
+    let ax = 1.0 - cx - bx;
+    let mut low = 0.0;
+    let mut high = 1.0;
+    let mut t = progress.clamp(0.0, 1.0);
+    for _ in 0..32 {
+        let error = ((ax * t + bx) * t + cx) * t - progress;
+        let derivative = (3.0 * ax * t + 2.0 * bx) * t + cx;
+        if error.abs() <= derivative.abs() * 1e-10 {
+            break;
+        }
+        if error < 0.0 {
+            low = t;
+        } else {
+            high = t;
+        }
+        let next = t - error / derivative;
+        t = if next > low && next < high {
+            next
+        } else {
+            (low + high) * 0.5
+        };
+    }
+    t
 }

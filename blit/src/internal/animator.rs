@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use crate::{
     Scalar,
-    animation::{Animation, Spring, Tween},
+    animation::{Animation, Spring, Tween, solve},
     math,
 };
 
@@ -266,7 +266,36 @@ impl<const N: usize> Kind<N> {
                 }
                 let progress = (elapsed / seconds) as f32;
                 let remaining = 1.0 - progress;
-                let (amount, speed) = tween.easing.sample(progress);
+                let [x1, y1, x2, y2] = tween.easing.0;
+                let (amount, speed) = if x1 == y1 && x2 == y2 {
+                    (progress, 1.0)
+                } else {
+                    // capped so a vertical tangent stays finite
+                    const MAX_SLOPE: f64 = 1000.0;
+                    let t = solve(tween.easing, progress);
+                    let linear_time = x1 == 1.0 / 3.0 && x2 == 2.0 / 3.0;
+                    let [x1, y1, x2, y2] = [x1, y1, x2, y2].map(f64::from);
+                    let (cx, cy) = (3.0 * x1, 3.0 * y1);
+                    let (bx, by) = (3.0 * (x2 - x1) - cx, 3.0 * (y2 - y1) - cy);
+                    let (ax, ay) = (1.0 - cx - bx, 1.0 - cy - by);
+                    let dx = (3.0 * ax * t + 2.0 * bx) * t + cx;
+                    let dy = (3.0 * ay * t + 2.0 * by) * t + cy;
+                    let slope = if linear_time {
+                        dy
+                    } else if dx > 0.0 {
+                        dy / dx
+                    } else if t == 0.0 && y1 == 0.0 && x2 > 0.0 {
+                        y2 / x2
+                    } else if t == 1.0 && y2 == 1.0 && x1 < 1.0 {
+                        (1.0 - y1) / (1.0 - x1)
+                    } else if dy == 0.0 {
+                        0.0
+                    } else {
+                        dy.signum() * MAX_SLOPE
+                    };
+                    let amount = ((ay * t + by) * t + cy) * t;
+                    (amount as f32, slope.clamp(-MAX_SLOPE, MAX_SLOPE) as f32)
+                };
                 let a = 1.0 - amount;
                 let b = elapsed as f32 * remaining * remaining;
                 let c = -speed / seconds as f32;
