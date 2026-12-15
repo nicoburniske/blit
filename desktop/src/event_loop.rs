@@ -551,7 +551,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                     _ => None,
                 };
                 if let Some(key) = key {
-                    if event.state == ElementState::Pressed && self.modifiers.control() {
+                    if event.state == ElementState::Pressed && self.modifiers.contains(Modifiers::CONTROL) {
                         let scale = match key {
                             Key::Character('+') | Key::Character('=') => Some(self.ui_scale + 0.25),
                             Key::Character('-') => Some(self.ui_scale - 0.25),
@@ -570,10 +570,13 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                         repeat: event.repeat,
                     }));
                 }
+                let non_text = if cfg!(target_os = "macos") {
+                    Modifiers::CONTROL | Modifiers::SUPER
+                } else {
+                    Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER
+                };
                 if event.state == ElementState::Pressed
-                    && !self.modifiers.control()
-                    && (cfg!(target_os = "macos") || !self.modifiers.alt())
-                    && !self.modifiers.super_key()
+                    && !self.modifiers.intersects(non_text)
                     && let Some(text) = event.text
                     && !text.chars().any(char::is_control)
                 {

@@ -1,5 +1,4 @@
 use alloc::string::String;
-use core::ops::{BitOr, BitOrAssign};
 
 use crate::Point;
 
@@ -98,48 +97,12 @@ pub enum Key {
     Function(u8),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Modifiers(u8);
-
-impl Modifiers {
-    pub const ALT: Self = Self(1 << 2);
-    pub const CONTROL: Self = Self(1 << 1);
-    pub const NONE: Self = Self(0);
-    pub const SHIFT: Self = Self(1 << 0);
-    pub const SUPER: Self = Self(1 << 3);
-
-    pub const fn contains(self, modifiers: Self) -> bool {
-        self.0 & modifiers.0 == modifiers.0
-    }
-
-    pub const fn shift(self) -> bool {
-        self.contains(Self::SHIFT)
-    }
-
-    pub const fn control(self) -> bool {
-        self.contains(Self::CONTROL)
-    }
-
-    pub const fn alt(self) -> bool {
-        self.contains(Self::ALT)
-    }
-
-    pub const fn super_key(self) -> bool {
-        self.contains(Self::SUPER)
-    }
-}
-
-impl BitOr for Modifiers {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl BitOrAssign for Modifiers {
-    fn bitor_assign(&mut self, other: Self) {
-        self.0 |= other.0;
+crate::flags! {
+    pub Modifiers(u8) {
+        SHIFT = 1 << 0,
+        CONTROL = 1 << 1,
+        ALT = 1 << 2,
+        SUPER = 1 << 3,
     }
 }
 

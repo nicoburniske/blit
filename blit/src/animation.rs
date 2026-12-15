@@ -155,43 +155,15 @@ impl Motion {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MotionProps(u8);
-
-impl MotionProps {
-    pub const NONE: Self = Self(0);
-    pub const X: Self = Self(1 << 0);
-    pub const Y: Self = Self(1 << 1);
-    pub const WIDTH: Self = Self(1 << 2);
-    pub const HEIGHT: Self = Self(1 << 3);
-    pub const POSITION: Self = Self(Self::X.0 | Self::Y.0);
-    pub const SIZE: Self = Self(Self::WIDTH.0 | Self::HEIGHT.0);
-    pub const LAYOUT: Self = Self(Self::POSITION.0 | Self::SIZE.0);
-
-    pub const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-}
-
-impl BitOr for MotionProps {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl BitOrAssign for MotionProps {
-    fn bitor_assign(&mut self, other: Self) {
-        self.0 |= other.0;
+flags! {
+    pub MotionProps(u8) {
+        X = 1 << 0,
+        Y = 1 << 1,
+        WIDTH = 1 << 2,
+        HEIGHT = 1 << 3,
+        POSITION = Self::X.0 | Self::Y.0,
+        SIZE = Self::WIDTH.0 | Self::HEIGHT.0,
+        LAYOUT = Self::POSITION.0 | Self::SIZE.0,
     }
 }
 

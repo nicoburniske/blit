@@ -279,11 +279,13 @@ where
                 protocol::Event::Key(key) => {
                     let modifiers = to_modifiers(key.modifiers);
                     let logical = match key.code {
-                        protocol::KeyCode::Character(character) => Some(Key::Character(if modifiers.shift() {
-                            key.shifted.unwrap_or(character)
-                        } else {
-                            character
-                        })),
+                        protocol::KeyCode::Character(character) => {
+                            Some(Key::Character(if modifiers.contains(Modifiers::SHIFT) {
+                                key.shifted.unwrap_or(character)
+                            } else {
+                                character
+                            }))
+                        }
                         protocol::KeyCode::Escape => Some(Key::Escape),
                         protocol::KeyCode::Enter => Some(Key::Enter),
                         protocol::KeyCode::Tab => Some(Key::Tab),
@@ -303,7 +305,7 @@ where
                     };
                     match logical {
                         Some(Key::Character(character))
-                            if !modifiers.control() && !modifiers.alt() && !modifiers.super_key() =>
+                            if !modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
                         {
                             (!key.text && key.kind != protocol::KeyKind::Release).then(|| Input::Text(character.into()))
                         }

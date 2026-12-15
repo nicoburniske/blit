@@ -603,7 +603,7 @@ pub fn resolve<C: Context>(
         }
         let id = stored.id;
         if stored.parent == node {
-            config.properties = config.properties.intersection(MotionProps::POSITION);
+            config.properties &= MotionProps::POSITION;
         }
         let found = tree.motions.binary_search_by_key(&id, |state| state.id);
         let mut initial = MotionState::new(id, node);
@@ -617,7 +617,7 @@ pub fn resolve<C: Context>(
             state.properties = config.properties;
             state.seen = true;
         }
-        let properties = animated.intersection(MotionProps::SIZE);
+        let properties = animated & MotionProps::SIZE;
         if !properties.is_empty() {
             let sizes = sizes.get_or_insert_with(|| {
                 let mut sizes = scratch.alloc(end);

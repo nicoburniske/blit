@@ -677,7 +677,11 @@ impl TextPage {
                     {
                         let selected = text_attributes.contains(attribute);
                         if button(toggles.child().ui(), label, selected) {
-                            text_attributes.set(attribute, !selected);
+                            if selected {
+                                *text_attributes &= !attribute;
+                            } else {
+                                *text_attributes |= attribute;
+                            }
                         }
                     }
                 }

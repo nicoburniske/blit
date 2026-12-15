@@ -147,15 +147,7 @@ pub mod input;
 pub mod internal;
 
 use alloc::vec::Vec;
-use core::{
-    any::TypeId,
-    cell::UnsafeCell,
-    marker::PhantomData,
-    num::NonZeroU32,
-    ops::{BitOr, BitOrAssign},
-    panic::Location,
-    time::Duration,
-};
+use core::{any::TypeId, cell::UnsafeCell, marker::PhantomData, num::NonZeroU32, panic::Location, time::Duration};
 
 use self::{
     animation::{MotionState, animate_target},

@@ -89,3 +89,88 @@ macro_rules! builder {
     (@default $name:ident $generics:tt $arguments:tt $shared:tt;
         $required:ident $(, $rest:ident)*) => {};
 }
+
+/// defines a bitflags tuple struct
+///
+/// ```
+/// blit::flags! {
+///     pub Modifiers(u8) {
+///         SHIFT = 1 << 0,
+///         CONTROL = 1 << 1,
+///     }
+/// }
+/// let flags = Modifiers::SHIFT | Modifiers::CONTROL;
+/// assert!(flags.contains(Modifiers::SHIFT));
+/// assert_eq!(flags & !Modifiers::SHIFT, Modifiers::CONTROL);
+/// ```
+#[macro_export]
+macro_rules! flags {
+    (
+        $(#[$attribute:meta])* $visibility:vis $name:ident($type:ty) {
+            $(
+                $(#[$flag_attribute:meta])* $flag:ident = $value:expr
+            ),* $(,)?
+        }
+    ) => {
+        #[repr(transparent)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+        $(#[$attribute])*
+        $visibility struct $name(pub $type);
+
+        impl $name {
+            pub const NONE: Self = Self(0);
+            $(
+                $(#[$flag_attribute])*
+                pub const $flag: Self = Self($value);
+            )*
+
+            pub const fn is_empty(self) -> bool {
+                self.0 == 0
+            }
+
+            pub const fn contains(self, other: Self) -> bool {
+                self.0 & other.0 == other.0
+            }
+
+            pub const fn intersects(self, other: Self) -> bool {
+                self.0 & other.0 != 0
+            }
+        }
+
+        impl ::core::ops::BitOr for $name {
+            type Output = Self;
+
+            fn bitor(self, other: Self) -> Self {
+                Self(self.0 | other.0)
+            }
+        }
+
+        impl ::core::ops::BitOrAssign for $name {
+            fn bitor_assign(&mut self, other: Self) {
+                self.0 |= other.0;
+            }
+        }
+
+        impl ::core::ops::BitAnd for $name {
+            type Output = Self;
+
+            fn bitand(self, other: Self) -> Self {
+                Self(self.0 & other.0)
+            }
+        }
+
+        impl ::core::ops::BitAndAssign for $name {
+            fn bitand_assign(&mut self, other: Self) {
+                self.0 &= other.0;
+            }
+        }
+
+        impl ::core::ops::Not for $name {
+            type Output = Self;
+
+            fn not(self) -> Self {
+                Self(!self.0)
+            }
+        }
+    };
+}

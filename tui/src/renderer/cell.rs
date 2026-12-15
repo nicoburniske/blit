@@ -242,8 +242,7 @@ impl TuiRenderer {
         };
         let resolve_style = |span: &Span| {
             let style = span.style;
-            let mut attributes = request.attributes | style.attributes;
-            attributes.set(style.remove_attributes, false);
+            let attributes = (request.attributes | style.attributes) & !style.remove_attributes;
             CellStyle {
                 background: style.background.or(background),
                 foreground: style.color.unwrap_or(request.color),

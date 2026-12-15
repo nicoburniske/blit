@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use blit::{
     Axis, KeyboardEvent, Point, Rect, Scalar, Sides, Ui,
-    input::{Input, Key, MouseButton, TouchPhase},
+    input::{Input, Key, Modifiers, MouseButton, TouchPhase},
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
@@ -270,7 +270,7 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
                     position,
                     button: MouseButton::Primary,
                     modifiers,
-                } => Some((*position, modifiers.shift())),
+                } => Some((*position, modifiers.contains(Modifiers::SHIFT))),
                 Input::Touch {
                     position,
                     phase: TouchPhase::Down,
@@ -428,18 +428,15 @@ pub fn default_keymap(event: KeyboardEvent<'_>, multiline: bool) -> Option<Edit>
             Some(Edit::Insert)
         }
         KeyboardEvent::Key(key) if key.pressed => {
-            let extend = key.modifiers.shift();
+            let extend = key.modifiers.contains(Modifiers::SHIFT);
             let macos = cfg!(target_os = "macos");
-            let shortcut = if macos {
-                key.modifiers.super_key()
-            } else {
-                key.modifiers.control()
-            };
-            let word = if macos {
-                key.modifiers.alt()
-            } else {
-                key.modifiers.control()
-            };
+            let shortcut = key
+                .modifiers
+                .contains(if macos { Modifiers::SUPER } else { Modifiers::CONTROL });
+            let word = key
+                .modifiers
+                .contains(if macos { Modifiers::ALT } else { Modifiers::CONTROL });
+            let control = key.modifiers.contains(Modifiers::CONTROL);
             Some(match key.key {
                 Key::Character('a' | 'A') if shortcut => Edit::SelectAll,
                 Key::Character('c' | 'C') if shortcut => Edit::Copy,
@@ -452,14 +449,10 @@ pub fn default_keymap(event: KeyboardEvent<'_>, multiline: bool) -> Option<Edit>
                 Key::ArrowRight if macos && shortcut && multiline => Edit::MoveToLineEnd { extend },
                 Key::ArrowLeft if macos && shortcut => Edit::MoveToStart { extend },
                 Key::ArrowRight if macos && shortcut => Edit::MoveToEnd { extend },
-                Key::Character('a' | 'A') if macos && multiline && key.modifiers.control() => {
-                    Edit::MoveToLineStart { extend }
-                }
-                Key::Character('e' | 'E') if macos && multiline && key.modifiers.control() => {
-                    Edit::MoveToLineEnd { extend }
-                }
-                Key::Character('a' | 'A') if macos && key.modifiers.control() => Edit::MoveToStart { extend },
-                Key::Character('e' | 'E') if macos && key.modifiers.control() => Edit::MoveToEnd { extend },
+                Key::Character('a' | 'A') if macos && multiline && control => Edit::MoveToLineStart { extend },
+                Key::Character('e' | 'E') if macos && multiline && control => Edit::MoveToLineEnd { extend },
+                Key::Character('a' | 'A') if macos && control => Edit::MoveToStart { extend },
+                Key::Character('e' | 'E') if macos && control => Edit::MoveToEnd { extend },
                 Key::Backspace if word => Edit::DeleteWordBackward,
                 Key::Delete if word => Edit::DeleteWordForward,
                 Key::ArrowLeft if word => Edit::MoveWordLeft { extend },
