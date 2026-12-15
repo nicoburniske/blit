@@ -709,7 +709,7 @@ mod tests {
             viewport_extent: 100.0,
             ..ScrollState::default()
         };
-        let spring = Spring::new(0.500, 0.3).rest(0.01, 0.01);
+        let spring = Spring::new(0.500, 0.3).rest_distance(0.01).rest_speed(0.01);
         let mut step = |state: &mut ScrollState<f32>, animation: Animation, millis| {
             tree.build(
                 &mut TestContext,

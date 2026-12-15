@@ -31,7 +31,7 @@ impl View {
                 _ => self.tiles.build(stage.child().ui(), self.dock.phase),
             };
         }
-        stage.insert(Rectangle::new().border(Border::solid(1.0, colors::BORDER)));
+        stage.insert(Rectangle::new().border(Border::new(1.0, colors::BORDER)));
     }
 }
 

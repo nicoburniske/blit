@@ -97,25 +97,10 @@ impl<'a> From<ConicGradient<'a>> for Fill<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Border<'a> {
-    pub width: f32,
-    pub fill: Fill<'a>,
-}
-
-impl<'a> Border<'a> {
-    pub const fn solid(width: f32, color: Color) -> Self {
-        Self {
-            width,
-            fill: Fill::Solid(color),
-        }
-    }
-
-    pub fn gradient(width: f32, gradient: impl Into<Fill<'a>>) -> Self {
-        Self {
-            width,
-            fill: gradient.into(),
-        }
+blit::builder! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Border<'a> {
+        new(width: f32, #[into] fill: Fill<'a>),
     }
 }
 

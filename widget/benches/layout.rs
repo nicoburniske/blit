@@ -24,7 +24,10 @@ fn flex_layout(bencher: divan::Bencher, sizing: &str) {
                 let width = match sizing {
                     "fit" => Sizing::fit(),
                     "grow" => Sizing::grow(),
-                    "capped" => Sizing::grow_range(0.0, 8.0 + (index % 3) as f32 * 8.0),
+                    "capped" => Sizing::Grow {
+                        min: 0.0,
+                        max: 8.0 + (index % 3) as f32 * 8.0,
+                    },
                     _ => unreachable!(),
                 };
                 root.child()

@@ -35,23 +35,14 @@ pub enum Sizing<T> {
 
 impl<T: Scalar> Sizing<T> {
     pub const fn fit() -> Self {
-        Self::fit_range(T::ZERO, T::UNBOUNDED)
-    }
-
-    pub const fn fit_range(min: T, max: T) -> Self {
-        Self::Fit { min, max }
-    }
-
-    pub const fn fixed(size: T) -> Self {
-        Self::Fixed(size)
-    }
-
-    pub const fn percent(fraction: f32) -> Self {
-        Self::Percent(fraction)
+        Self::Fit {
+            min: T::ZERO,
+            max: T::UNBOUNDED,
+        }
     }
 
     pub const fn full() -> Self {
-        Self::percent(1.0)
+        Self::Percent(1.0)
     }
 }
 

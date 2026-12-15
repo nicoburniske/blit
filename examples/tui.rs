@@ -732,7 +732,7 @@ impl TextPage {
                     input_preview.insert(panel(colors::TRACK, " input "));
                     TextInput::new(input_state)
                         .placeholder("type here")
-                        .padding(Sides::all(1))
+                        .padding(1)
                         .color(colors::TEXT)
                         .placeholder_color(colors::TEXT_DIM)
                         .selection_background(colors::SELECTED)
@@ -745,7 +745,7 @@ impl TextPage {
                     TextInput::new(area_state)
                         .multiline(true)
                         .placeholder("type a few lines")
-                        .padding(Sides::all(1))
+                        .padding(1)
                         .color(colors::TEXT)
                         .placeholder_color(colors::TEXT_DIM)
                         .selection_background(colors::SELECTED)
@@ -1046,7 +1046,7 @@ fn canvas_view(mut ui: Ui<'_>, config: CanvasConfig) {
     match config.layout {
         CanvasLayout::Flex => {
             let mut canvas = ui.layout(
-                flex::layout(config.axis)
+                flex::new(config.axis)
                     .gap(gap(config.axis))
                     .align(config.align)
                     .justify(config.justify),

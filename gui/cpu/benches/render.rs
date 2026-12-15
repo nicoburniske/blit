@@ -6,7 +6,7 @@ use blit_gui::{
     color::Color,
     rectangle::Rectangle,
     shadow::Shadow,
-    style::{Border, BorderRadius},
+    style::Border,
     text::{FontId, Text, TextOptions, TextOverflow, TextStyle, TextWrap},
 };
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
@@ -135,13 +135,13 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
                         Shadow::new(Color::rgba(0, 0, 0, 90))
                             .blur(10.0)
                             .offset(blit::LogicalPoint::new(0.0, 4.0))
-                            .radius(BorderRadius::all(8.0)),
+                            .radius(8.0),
                     );
                     card.insert(
                         Rectangle::new()
                             .background(Color::rgb(28, 31, 40))
-                            .border(Border::solid(1.0, Color::rgb(52, 58, 72)))
-                            .radius(BorderRadius::all(8.0)),
+                            .border(Border::new(1.0, Color::rgb(52, 58, 72)))
+                            .radius(8.0),
                     );
                     card.child().insert(Text::new(title).style(title_style));
                     card.child()

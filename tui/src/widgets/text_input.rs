@@ -22,6 +22,7 @@ blit::builder! {
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         #[into]
         placeholder: StrSource<'a> = StrSource::default(),
+        #[into]
         padding: Sides<i32> = Sides::all(0),
         color: Color = Color::Reset,
         placeholder_color: Color = Color::DARK_GRAY,
@@ -34,11 +35,7 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
     where
-        C: blit_widget::Context<Scalar = i32>
-            + blit_widget::Clipboard
-            + blit::HasFrameStore
-            + Paint<FrameText>
-            + AsMut<TuiContext>,
+        C: blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + Paint<FrameText> + AsMut<TuiContext>,
     {
         let Self {
             state,

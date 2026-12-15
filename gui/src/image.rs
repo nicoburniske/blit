@@ -3,7 +3,7 @@
 use alloc::{boxed::Box, rc::Rc};
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, LogicalRect, Paint, PhysicalRect, Rect, Scale2, Size, Ui};
+use blit::{Content, LogicalRect, Paint, PhysicalRect, Rect, Scale2, Sides, Size, Ui};
 
 use crate::color::Color;
 
@@ -17,8 +17,10 @@ blit::builder! {
         fit: ImageFit = ImageFit::Fill,
         sampling: ImageSampling = ImageSampling::Nearest,
         opacity: f32 = 1.0,
+        #[into]
         colorize: Option<Color> = None,
-        nine_slice: Option<NineSlice> = None,
+        #[into]
+        nine_slice: Option<Sides<u16>> = None,
         horizontal_tiling: ImageTiling = ImageTiling::None,
         vertical_tiling: ImageTiling = ImageTiling::None,
     }
@@ -334,25 +336,6 @@ impl ImageFormat {
             Self::Rgb8 => 3,
             Self::Rgba8 | Self::Rgba8Premultiplied => 4,
             Self::Luma8 | Self::Alpha8(_) => 1,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NineSlice {
-    pub top: u16,
-    pub right: u16,
-    pub bottom: u16,
-    pub left: u16,
-}
-
-impl NineSlice {
-    pub const fn uniform(value: u16) -> Self {
-        Self {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
         }
     }
 }

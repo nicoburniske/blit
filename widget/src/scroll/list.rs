@@ -417,7 +417,7 @@ impl<C: Context> Drop for List<'_, '_, C> {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct ScrollListState<T> {
     inertia: super::Inertia,
     request: Request<T>,
@@ -435,7 +435,7 @@ pub struct ScrollListState<T> {
     scrollbar: ScrollbarState,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Request<T> {
     target: Goal<T>,
     animator: Option<Animator<f32, 1>>,
@@ -443,7 +443,7 @@ struct Request<T> {
     remainder: f32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 enum Goal<T> {
     #[default]
     None,
@@ -624,7 +624,7 @@ enum Phase {
     Done,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Row<T> {
     top: T,
     extent: T,
@@ -679,7 +679,7 @@ impl<T: Scalar> Window<T> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct ScrollbarState {
     scale: f32,
     position: f64,

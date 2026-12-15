@@ -36,7 +36,7 @@ impl Dock {
             .motion(blit::Motion::new(Tween::new(0.220, Easing::EASE_IN_OUT)).size());
         shell.insert(
             blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 88))
-                .radius(BorderRadius::all(16.0))
+                .radius(16.0)
                 .offset(blit::LogicalPoint::new(0.0, 3.0))
                 .blur(12.0),
         );
@@ -46,8 +46,8 @@ impl Dock {
         toolbar.insert(
             Rectangle::new()
                 .background(LinearGradient::new(&colors::BUTTON).angle(90.0))
-                .border(Border::gradient(1.0, LinearGradient::new(&colors::RIM).angle(90.0)))
-                .radius(BorderRadius::all(16.0)),
+                .border(Border::new(1.0, LinearGradient::new(&colors::RIM).angle(90.0)))
+                .radius(16.0),
         );
         {
             let mut row = toolbar.child().layout(flex::row().gap(sz::SM).align(Align::Center));
@@ -73,11 +73,11 @@ impl Dock {
                 button.insert(
                     Rectangle::new()
                         .background(LinearGradient::new(&stops).angle(if press.active { 225.0 } else { 45.0 }))
-                        .border(Border::solid(
+                        .border(Border::new(
                             1.0,
                             if press.hovered { Color::WHITE } else { stops[0].color },
                         ))
-                        .radius(BorderRadius::all(10.0)),
+                        .radius(10.0),
                 );
                 let running = self.running;
                 let pressed = press.active;
@@ -89,7 +89,7 @@ impl Dock {
                         for offset in [-7.0, 1.0] {
                             Rectangle::new()
                                 .background(Color::WHITE)
-                                .radius(BorderRadius::all(1.5))
+                                .radius(1.5)
                                 .paint(LogicalRect::new(x + offset, y - 8.0, 6.0, 16.0), context);
                         }
                     } else {

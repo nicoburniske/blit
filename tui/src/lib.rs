@@ -262,15 +262,26 @@ where
                 }
                 _ => {}
             }
+            let to_modifiers = |value: protocol::Modifiers| {
+                let mut modifiers = Modifiers::NONE;
+                if value.shift {
+                    modifiers |= Modifiers::SHIFT;
+                }
+                if value.control {
+                    modifiers |= Modifiers::CONTROL;
+                }
+                if value.alt {
+                    modifiers |= Modifiers::ALT;
+                }
+                if value.super_key {
+                    modifiers |= Modifiers::SUPER;
+                }
+                modifiers
+            };
             let input = match event {
                 protocol::Event::Text(character) => Some(Input::Text(character.into())),
                 protocol::Event::Key(key) => {
-                    let modifiers = Modifiers::new(
-                        key.modifiers.shift,
-                        key.modifiers.control,
-                        key.modifiers.alt,
-                        key.modifiers.super_key,
-                    );
+                    let modifiers = to_modifiers(key.modifiers);
                     let logical = match key.code {
                         protocol::KeyCode::Character(character) => Some(Key::Character(if modifiers.shift() {
                             key.shifted.unwrap_or(character)
@@ -316,8 +327,7 @@ where
                     row,
                 } => {
                     let position = PhysicalPoint::new(column, row);
-                    let modifiers =
-                        Modifiers::new(modifiers.shift, modifiers.control, modifiers.alt, modifiers.super_key);
+                    let modifiers = to_modifiers(modifiers);
                     let button = |button| match button {
                         protocol::MouseButton::Left => MouseButton::Primary,
                         protocol::MouseButton::Middle => MouseButton::Middle,

@@ -88,7 +88,7 @@ fn absolute_percentages_use_the_target() {
                     target_id,
                     absolute::place()
                         .target_anchor(Anchor::BottomRight)
-                        .width(absolute::Sizing::percent(0.5))
+                        .width(absolute::Sizing::Percent(0.5))
                         .height(absolute::Sizing::full()),
                 )
                 .insert(());
@@ -328,7 +328,7 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                     let mut root = outer
                         .child()
                         .item(root_item)
-                        .layout(CountedFlex(flex::layout(axis).gap(4.0), 0))
+                        .layout(CountedFlex(flex::new(axis).gap(4.0), 0))
                         .pad(2.0);
                     let grow_item = match (axis, cross_fixed) {
                         (_, true) => flex::item().grow(),
@@ -340,13 +340,13 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                             .child()
                             .key(Scope::ROOT, branch_id)
                             .item(grow_item)
-                            .layout(CountedFlex(flex::layout(axis), 1))
+                            .layout(CountedFlex(flex::new(axis), 1))
                             .pad(1.0);
                         let mut nested = branch
                             .child()
                             .item(grow_item)
                             .layout(CountedFlex(
-                                flex::layout(axis).align(if cross_fixed { Align::Stretch } else { Align::Start }),
+                                flex::new(axis).align(if cross_fixed { Align::Stretch } else { Align::Start }),
                                 2,
                             ))
                             .pad(1.0);
@@ -356,7 +356,7 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
                             .insert(BoxContent(Size::uniform(10.0)));
                     }
                     let cross = if cross_fixed {
-                        Sizing::fixed(40.0)
+                        Sizing::Fixed(40.0)
                     } else {
                         Sizing::grow()
                     };
@@ -423,9 +423,9 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
         for minimum in [0.0, 40.0] {
             for include_fit in [false, true] {
                 for main in [
-                    Sizing::fixed(10.0),
-                    Sizing::fit_range(0.0, 10.0),
-                    Sizing::percent(0.25),
+                    Sizing::Fixed(10.0),
+                    Sizing::Fit { min: 0.0, max: 10.0 },
+                    Sizing::Percent(0.25),
                     Sizing::grow(),
                 ] {
                     let mut tree = Tree::default();
@@ -435,10 +435,10 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                         FrameInfo::new(Size::new(100.0, 80.0)),
                         |ui: Ui<'_, TestContext>| {
                             let mut outer = ui.layout(UnboundedCross(axis, minimum));
-                            let mut flex = outer.child().layout(flex::layout(axis)).pad(2.0);
+                            let mut flex = outer.child().layout(flex::new(axis)).pad(2.0);
                             for (id, main, sizing) in [
-                                (grow, main, Sizing::grow_range(0.0, 8.0)),
-                                (fit, Sizing::fixed(10.0), Sizing::fit_range(3.0, 12.0)),
+                                (grow, main, Sizing::Grow { min: 0.0, max: 8.0 }),
+                                (fit, Sizing::Fixed(10.0), Sizing::Fit { min: 3.0, max: 12.0 }),
                             ] {
                                 if id == fit && !include_fit {
                                     continue;
@@ -501,8 +501,8 @@ fn flex_respects_growth_caps() {
         |ui: Ui<'_, TestContext>| {
             let mut row = ui.layout(flex::row().align(Align::Start));
             let sizing = [
-                Sizing::grow_range(0.0, 2.0),
-                Sizing::grow_range(0.0, 4.0),
+                Sizing::Grow { min: 0.0, max: 2.0 },
+                Sizing::Grow { min: 0.0, max: 4.0 },
                 Sizing::grow(),
             ];
             for (id, sizing) in ids.into_iter().zip(sizing) {
@@ -610,7 +610,11 @@ fn wrap_grows_each_run_and_stretches_cross_grow() {
                 .layout(wrap::horizontal().align(Align::Start));
             wrap.child()
                 .key(Scope::ROOT, ids[0])
-                .item(wrap::item().width(Sizing::grow_range(0.0, 5.0)).height(Sizing::grow()))
+                .item(
+                    wrap::item()
+                        .width(Sizing::Grow { min: 0.0, max: 5.0 })
+                        .height(Sizing::grow()),
+                )
                 .insert(BoxContent(Size::new(4.0, 1.0)));
             wrap.child()
                 .key(Scope::ROOT, ids[1])
@@ -643,7 +647,7 @@ fn wrap_keeps_target_runs_during_size_motions() {
                 for id in ids {
                     wrap.child()
                         .key(Scope::ROOT, id)
-                        .item(wrap::item().width(Sizing::grow_range(2, i32::MAX)))
+                        .item(wrap::item().width(Sizing::Grow { min: 2, max: i32::MAX }))
                         .ui()
                         .motion(Motion::new(Tween::new(1.0, Easing::LINEAR)).size())
                         .insert(BoxContent(Size::uniform(1)));
@@ -710,7 +714,7 @@ fn percentage_children_share_rounded_space() {
                 for id in &ids[..2] {
                     row.child()
                         .key(Scope::ROOT, *id)
-                        .item(flex::item().width(Sizing::percent(0.5)).height(if *id == ids[0] {
+                        .item(flex::item().width(Sizing::Percent(0.5)).height(if *id == ids[0] {
                             Sizing::grow()
                         } else {
                             Sizing::fit()
@@ -722,7 +726,7 @@ fn percentage_children_share_rounded_space() {
             for id in &ids[2..] {
                 row.child()
                     .key(Scope::ROOT, *id)
-                    .item(wrap::item().width(Sizing::percent(0.5)))
+                    .item(wrap::item().width(Sizing::Percent(0.5)))
                     .insert(BoxContent(Size::uniform(1)));
             }
         },
@@ -746,7 +750,7 @@ fn parent_percentages_apply_once_before_padding() {
             let mut fit = outer
                 .child()
                 .key(Scope::ROOT, container)
-                .item(flex::item().width(Sizing::percent(0.5)).height(Sizing::percent(0.5)))
+                .item(flex::item().width(Sizing::Percent(0.5)).height(Sizing::Percent(0.5)))
                 .layout(())
                 .pad(1.0);
             fit.child()

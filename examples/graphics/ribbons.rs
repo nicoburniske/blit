@@ -108,7 +108,7 @@ impl View {
                 .pad(sz::LG);
             panel.clip();
             panel.insert(blit_gui::blur::BackdropBlur::new(5.0));
-            panel.insert(Rectangle::new().border(Border::solid(1.0, colors::TEXT_DIM)));
+            panel.insert(Rectangle::new().border(Border::new(1.0, colors::TEXT_DIM)));
             panel
                 .child()
                 .insert(Text::new("5px blur").style(TextStyle::new().size(sz::SM).color(colors::TEXT)));

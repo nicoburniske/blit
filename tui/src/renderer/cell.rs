@@ -20,23 +20,11 @@ blit::builder! {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Cell {
-    pub character: Option<char>,
-    pub style: CellStyle,
-}
-
-impl Cell {
-    pub fn new(character: char) -> Self {
-        Self {
-            character: Some(character),
-            style: CellStyle::new(),
-        }
-    }
-
-    pub const fn style(mut self, style: CellStyle) -> Self {
-        self.style = style;
-        self
+blit::builder! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Cell {
+        new(#[into] character: Option<char>),
+        style: CellStyle = CellStyle::new(),
     }
 }
 

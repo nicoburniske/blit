@@ -70,17 +70,10 @@ builder! {
             /// positive overshoots, zero is critically damped and negative is overdamped
             bounce: f32,
         ),
+        /// absolute distance tolerance below which the spring can settle
         rest_distance: f32 = 0.001,
+        /// absolute speed tolerance below which the spring can settle
         rest_speed: f32 = 0.001,
-    }
-}
-
-impl Spring {
-    /// stop when both distance and speed fall within these absolute tolerances
-    pub const fn rest(mut self, distance: f32, speed: f32) -> Self {
-        self.rest_distance = distance;
-        self.rest_speed = speed;
-        self
     }
 }
 
@@ -92,6 +85,8 @@ builder! {
         properties: MotionProps = MotionProps::NONE,
         /// discards carried velocity when retargeting
         restart: bool = false,
+        /// animate during window resize instead of snapping to the new layout
+        resize: bool = false,
         /// seconds to hold the current layout before moving toward a new one from rest
         /// ignored by zero duration animations
         delay: f32 = 0.0,
@@ -103,12 +98,6 @@ builder! {
 }
 
 impl Motion {
-    /// animate during window resize instead of snapping to the new layout
-    pub fn resize(mut self) -> Self {
-        self.properties |= MotionProps::RESIZE;
-        self
-    }
-
     pub fn x(mut self) -> Self {
         self.properties |= MotionProps::X;
         self
@@ -154,7 +143,6 @@ impl MotionProps {
     pub const Y: Self = Self(1 << 1);
     pub const WIDTH: Self = Self(1 << 2);
     pub const HEIGHT: Self = Self(1 << 3);
-    pub const RESIZE: Self = Self(1 << 4);
     pub const POSITION: Self = Self(Self::X.0 | Self::Y.0);
     pub const SIZE: Self = Self(Self::WIDTH.0 | Self::HEIGHT.0);
     pub const LAYOUT: Self = Self(Self::POSITION.0 | Self::SIZE.0);
@@ -397,7 +385,7 @@ impl<T: Scalar> MotionState<T> {
             velocity: None,
             delay: config.delay,
         };
-        if !self.initialized || (resized && !config.properties.intersects(MotionProps::RESIZE)) {
+        if !self.initialized || (resized && !config.resize) {
             if commit {
                 self.animator = Animator::new(targets, config.animation);
                 self.initialized = true;

@@ -124,8 +124,8 @@ impl<'ui, C: Context> Ui<'ui, C> {
 
     /// expands this node's hit test area outward on each side
     #[inline]
-    pub fn hit(&mut self, hit: Sides<C::Scalar>) -> &mut Self {
-        self.tree.aux_mut(self.node).hit = hit;
+    pub fn hit(&mut self, hit: impl Into<Sides<C::Scalar>>) -> &mut Self {
+        self.tree.aux_mut(self.node).hit = hit.into();
         self
     }
 

@@ -703,8 +703,8 @@ fn oversized_borders_fill_rectangle() {
         GradientStop::new(1.0, Color::WHITE),
     ];
     for border in [
-        Border::solid(f32::MAX, Color::WHITE),
-        Border::gradient(f32::MAX, LinearGradient::new(&stops)),
+        Border::new(f32::MAX, Color::WHITE),
+        Border::new(f32::MAX, LinearGradient::new(&stops)),
     ] {
         let mut renderer = new_renderer(VecBuffer::<Xrgb8888>::new(8, 8), renderer_config());
         Rectangle::new().border(border).paint(area, &mut renderer);
@@ -1137,7 +1137,7 @@ fn mesh_occlusion_uses_screen_and_ancestor_clip_bounds() {
                     Rectangle::new()
                         .background(Color::BLACK)
                         .opacity(opacity)
-                        .radius(BorderRadius::all(radius))
+                        .radius(radius)
                         .paint(cover, &mut renderer);
                     renderer.render(0);
                 }
@@ -1225,7 +1225,7 @@ fn paint_changes_invalidate_damage_without_changing_bounds() {
                         let rectangle = if case == "fill" {
                             Rectangle::new().background(gradient)
                         } else {
-                            Rectangle::new().border(Border::gradient(2.0, gradient))
+                            Rectangle::new().border(Border::new(2.0, gradient))
                         };
                         rectangle.paint(area, &mut renderer);
                     }
@@ -1307,8 +1307,8 @@ fn clear_resets_stale_pixels_before_drawing() {
         };
         let rectangle = Rectangle::new()
             .background(Color::rgba(40, 120, 220, 144))
-            .border(Border::solid(2.0, Color::rgba(240, 80, 30, 192)))
-            .radius(BorderRadius::all(5.0));
+            .border(Border::new(2.0, Color::rgba(240, 80, 30, 192)))
+            .radius(5.0);
 
         if clear {
             renderer.paint(screen.to_logical(SCALE), &Clear);
@@ -1608,7 +1608,7 @@ fn scanline_skips_commands_behind_opaque_content() {
         .paint(area, &mut renderer);
     Rectangle::new()
         .background(Color::rgb(0, 255, 0))
-        .radius(BorderRadius::all(3.0))
+        .radius(3.0)
         .paint(area, &mut renderer);
     Rectangle::new()
         .background(Color::rgba(0, 0, 255, 128))
@@ -1754,7 +1754,7 @@ fn scanline_skips_commands_behind_opaque_content() {
                 Rectangle::new()
                     .background(LinearGradient::new(&stops))
                     .opacity(opacity)
-                    .radius(BorderRadius::all(radius))
+                    .radius(radius)
                     .paint(area, &mut renderer);
                 RECTANGLE_PIXELS.store(0, core::sync::atomic::Ordering::Relaxed);
                 renderer.render(0);
@@ -1806,13 +1806,13 @@ fn gradients_match_between_strategies_and_rounded_clips() {
                 } else {
                     Color::rgba(20, 24, 32, 210).into()
                 })
-                .border(Border::gradient(3.0, LinearGradient::new(&stops).angle(135.0)))
-                .radius(BorderRadius::all(9.0))
+                .border(Border::new(3.0, LinearGradient::new(&stops).angle(135.0)))
+                .radius(9.0)
                 .paint(LogicalRect::new(4.0, 3.0, 40.0, 30.0), &mut renderer);
             Rectangle::new()
                 .background(ConicGradient::new(&stops).center([0.3, 0.65]).angle(-35.0))
-                .border(Border::gradient(2.0, ConicGradient::new(&stops).angle(75.0)))
-                .radius(BorderRadius::all(3.0))
+                .border(Border::new(2.0, ConicGradient::new(&stops).angle(75.0)))
+                .radius(3.0)
                 .paint(LogicalRect::new(8.0, 8.0, 12.0, 12.0), &mut renderer);
             Rectangle::new()
                 .background(LinearGradient::new(&[]))
@@ -2047,7 +2047,7 @@ fn dirty_paths_match_full_redraws() {
                     ] {
                         Rectangle::new()
                             .background(Color::rgba(80 + frame * 30, 90, 90, 128))
-                            .radius(BorderRadius::all(3.0))
+                            .radius(3.0)
                             .paint(area, renderer);
                     }
                 }

@@ -8,6 +8,7 @@ blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Shadow {
         new(color: Color),
+        #[into]
         radius: BorderRadius = BorderRadius::new(),
         offset: LogicalPoint = LogicalPoint::new(0.0, 0.0),
         blur: f32 = 0.0,

@@ -20,6 +20,7 @@ blit::builder! {
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         style: TextStyle<'a> = TextStyle::new(),
+        #[into]
         padding: Sides<f32> = Sides::all(0.0),
         #[into]
         placeholder: StrSource<'a> = StrSource::default(),

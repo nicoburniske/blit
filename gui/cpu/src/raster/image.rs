@@ -185,10 +185,10 @@ pub fn prepare(
 
 #[cfg(test)]
 mod tests {
-    use blit::{LogicalRect, PhysicalRect};
+    use blit::{LogicalRect, PhysicalRect, Sides};
     use blit_gui::{
         color::Color,
-        image::{ImageFormat, ImagePixels, ImageSampling, ImageTiling, NineSlice},
+        image::{ImageFormat, ImagePixels, ImageSampling, ImageTiling},
     };
 
     use super::*;
@@ -265,7 +265,7 @@ mod tests {
             width: 1.0,
             height: 1.0,
         };
-        let request = Image::new(ImageHandle::new(0, texture.size)).colorize(Some(Color::WHITE));
+        let request = Image::new(ImageHandle::new(0, texture.size)).colorize(Color::WHITE);
         let mut buffer = VecBuffer::<Xrgb8888>::new(1, 1);
 
         draw(
@@ -457,7 +457,7 @@ mod tests {
             width: 5.0,
             height: 5.0,
         };
-        let request = Image::new(ImageHandle::new(0, texture.size)).nine_slice(Some(NineSlice::uniform(1)));
+        let request = Image::new(ImageHandle::new(0, texture.size)).nine_slice(Sides::all(1));
         let mut buffer = VecBuffer::<Xrgb8888>::new(5, 5);
 
         draw(

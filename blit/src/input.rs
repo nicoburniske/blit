@@ -1,4 +1,5 @@
 use alloc::string::String;
+use core::ops::{BitOr, BitOrAssign};
 
 use crate::Point;
 
@@ -107,23 +108,6 @@ impl Modifiers {
     pub const SHIFT: Self = Self(1 << 0);
     pub const SUPER: Self = Self(1 << 3);
 
-    pub const fn new(shift: bool, control: bool, alt: bool, super_key: bool) -> Self {
-        let mut bits = 0;
-        if shift {
-            bits |= Self::SHIFT.0;
-        }
-        if control {
-            bits |= Self::CONTROL.0;
-        }
-        if alt {
-            bits |= Self::ALT.0;
-        }
-        if super_key {
-            bits |= Self::SUPER.0;
-        }
-        Self(bits)
-    }
-
     pub const fn contains(self, modifiers: Self) -> bool {
         self.0 & modifiers.0 == modifiers.0
     }
@@ -142,6 +126,20 @@ impl Modifiers {
 
     pub const fn super_key(self) -> bool {
         self.contains(Self::SUPER)
+    }
+}
+
+impl BitOr for Modifiers {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for Modifiers {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
     }
 }
 

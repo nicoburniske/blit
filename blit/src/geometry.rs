@@ -334,19 +334,18 @@ impl Scale2 {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Sides<T> {
-    pub top: T,
-    pub right: T,
-    pub bottom: T,
-    pub left: T,
+crate::builder! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Sides<T: Default> {
+        new(),
+        top: T = T::default(),
+        right: T = T::default(),
+        bottom: T = T::default(),
+        left: T = T::default(),
+    }
 }
 
 impl<T: Copy + Default> Sides<T> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn x(value: T) -> Self {
         Self::xy(value, T::default())
     }
@@ -367,35 +366,6 @@ impl<T: Copy> Sides<T> {
             right: x,
             bottom: y,
             left: x,
-        }
-    }
-
-    pub const fn top(mut self, value: T) -> Self {
-        self.top = value;
-        self
-    }
-
-    pub const fn right(mut self, value: T) -> Self {
-        self.right = value;
-        self
-    }
-
-    pub const fn bottom(mut self, value: T) -> Self {
-        self.bottom = value;
-        self
-    }
-
-    pub const fn left(mut self, value: T) -> Self {
-        self.left = value;
-        self
-    }
-
-    pub fn map<U>(self, mut map: impl FnMut(T) -> U) -> Sides<U> {
-        Sides {
-            top: map(self.top),
-            right: map(self.right),
-            bottom: map(self.bottom),
-            left: map(self.left),
         }
     }
 }
@@ -429,7 +399,7 @@ impl<T: Add<Output = T>> Sides<T> {
 
 crate::builder! {
     /// radii of a rounded rectangle
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct Corners<T: Scalar> {
         new(),
         top_left: T = T::ZERO,
@@ -457,7 +427,7 @@ impl<T: Scalar> From<T> for Corners<T> {
 }
 
 crate::builder! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct Constraints<T: Scalar> {
         new(),
         min: Size<T> = Size::ZERO,

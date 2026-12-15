@@ -141,7 +141,7 @@ impl Transition {
         let duration = 0.25;
         match self {
             Self::Off => Animation::default(),
-            Self::Spring => Animation::Spring(Spring::new(duration, 0.2).rest(0.01, 0.01)),
+            Self::Spring => Animation::Spring(Spring::new(duration, 0.2).rest_distance(0.01).rest_speed(0.01)),
             Self::Tween => Animation::Tween(Tween::new(duration, Easing::EASE_IN_OUT)),
         }
     }
@@ -185,7 +185,7 @@ impl<T: Scalar> ScrollDemo<T> {
     pub fn animation(&self) -> Animation {
         match self.transition {
             Transition::Off => Animation::default(),
-            Transition::Spring => Animation::Spring(Spring::new(0.45, 0.0).rest(0.01, 0.01)),
+            Transition::Spring => Animation::Spring(Spring::new(0.45, 0.0).rest_distance(0.01).rest_speed(0.01)),
             Transition::Tween => Animation::Tween(Tween::new(0.45, Easing::EASE_OUT_EXPO)),
         }
     }
@@ -241,14 +241,20 @@ impl CanvasConfig {
         let natural_main = T::from_f32(main_steps * main_unit * self.zoom);
         let natural_cross = T::from_f32(cross_steps * cross_unit * self.zoom);
         let main = match self.sizing {
-            ItemSizing::Fixed => Sizing::fixed(natural_main),
-            ItemSizing::Fit => Sizing::fit_range(T::from_f32(2.0 * main_unit), natural_main),
-            ItemSizing::Grow => Sizing::grow_range(T::from_f32(2.0 * main_unit), T::UNBOUNDED),
+            ItemSizing::Fixed => Sizing::Fixed(natural_main),
+            ItemSizing::Fit => Sizing::Fit {
+                min: T::from_f32(2.0 * main_unit),
+                max: natural_main,
+            },
+            ItemSizing::Grow => Sizing::Grow {
+                min: T::from_f32(2.0 * main_unit),
+                max: T::UNBOUNDED,
+            },
         };
         let cross = if self.align == Align::Stretch {
             Sizing::fit()
         } else {
-            Sizing::fixed(natural_cross)
+            Sizing::Fixed(natural_cross)
         };
         match self.axis {
             Axis::Horizontal => (main, cross),

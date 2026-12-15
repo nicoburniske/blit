@@ -92,7 +92,7 @@ fn renders_primitives_and_rebuilds_frames() {
 
     Rectangle::new()
         .background(Color::rgb(255, 0, 0))
-        .radius(BorderRadius::all(3.0))
+        .radius(3.0)
         .paint(LogicalRect::new(0.0, 0.0, 7.0, 7.0), &mut renderer);
     Rectangle::new()
         .background(Color::rgba(0, 0, 255, 128))
@@ -187,7 +187,7 @@ fn renders_primitives_and_rebuilds_frames() {
         .paint(LogicalRect::new(24.0, 1.0, 8.0, 8.0), &mut renderer);
     Rectangle::new()
         .background(LinearGradient::new(&stops))
-        .border(Border::solid(1.0, Color::rgba(0, 255, 0, 128)))
+        .border(Border::new(1.0, Color::rgba(0, 255, 0, 128)))
         .paint(LogicalRect::new(32.0, 1.0, 8.0, 8.0), &mut renderer);
     let border_stops = [
         GradientStop::new(0.0, Color::rgba(0, 255, 0, 128)),
@@ -195,8 +195,8 @@ fn renders_primitives_and_rebuilds_frames() {
     ];
     Rectangle::new()
         .background(LinearGradient::new(&stops))
-        .border(Border::gradient(1.0, LinearGradient::new(&border_stops).angle(90.0)))
-        .radius(BorderRadius::all(2.0))
+        .border(Border::new(1.0, LinearGradient::new(&border_stops).angle(90.0)))
+        .radius(2.0)
         .paint(LogicalRect::new(40.0, 1.0, 8.0, 8.0), &mut renderer);
     let translucent_stops = [
         GradientStop::new(0.0, Color::rgba(255, 0, 0, 64)),
@@ -215,7 +215,7 @@ fn renders_primitives_and_rebuilds_frames() {
     renderer.push_clip(LogicalRect::new(12.5, 1.0, 3.5, 4.0), BorderRadius::default());
     renderer.push_clip(LogicalRect::new(12.0, 1.5, 3.5, 3.5), BorderRadius::default());
     Rectangle::new()
-        .border(Border::gradient(1.0, LinearGradient::new(&stops)))
+        .border(Border::new(1.0, LinearGradient::new(&stops)))
         .paint(LogicalRect::new(12.0, 1.0, 4.0, 4.0), &mut renderer);
     renderer.pop_clip();
     renderer.pop_clip();
@@ -232,7 +232,7 @@ fn renders_primitives_and_rebuilds_frames() {
         .paint(bounds, &mut renderer);
     Rectangle::new()
         .background(conic.angle(450.0))
-        .border(Border::gradient(1.0, conic.angle(180.0)))
+        .border(Border::new(1.0, conic.angle(180.0)))
         .paint(LogicalRect::new(48.0, 22.0, 8.0, 8.0), &mut renderer);
     let width = device.limits().max_texture_dimension_2d + 1;
     let pixels = vec![255; width as usize].into_boxed_slice();

@@ -1,6 +1,6 @@
 use blit::{Content, Paint, Ui};
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Clear;
 
 impl<C: Paint<Clear, Scalar = f32>> Content<C> for Clear {

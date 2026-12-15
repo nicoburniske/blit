@@ -29,6 +29,7 @@ blit::builder! {
         width: Sizing<T> = Sizing::fit(),
         #[into]
         height: Sizing<T> = Sizing::fit(),
+        #[into]
         hit: Sides<T> = Sides::all(T::ZERO),
         flip: bool = true,
         clamp: bool = true,

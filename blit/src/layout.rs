@@ -603,9 +603,7 @@ pub fn resolve<C: Context>(
         }
         let id = stored.id;
         if stored.parent == node {
-            config.properties = config
-                .properties
-                .intersection(MotionProps::POSITION | MotionProps::RESIZE);
+            config.properties = config.properties.intersection(MotionProps::POSITION);
         }
         let found = tree.motions.binary_search_by_key(&id, |state| state.id);
         let mut initial = MotionState::new(id, node);

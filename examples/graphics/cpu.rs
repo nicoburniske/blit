@@ -42,6 +42,6 @@ impl View {
         if paused {
             self.dock.running = false;
         }
-        stage.insert(Rectangle::new().border(Border::solid(1.0, colors::BORDER)));
+        stage.insert(Rectangle::new().border(Border::new(1.0, colors::BORDER)));
     }
 }

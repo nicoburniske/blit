@@ -15,6 +15,7 @@ blit::builder! {
         #[into]
         background: Fill<'a> = Fill::Solid(Color::TRANSPARENT),
         border: Border<'a> = Border::default(),
+        #[into]
         radius: BorderRadius = BorderRadius::new(),
         opacity: f32 = 1.0,
     }
@@ -65,6 +66,7 @@ blit::builder! {
         #[into]
         border_fill: FrameFill = FrameFill::Solid(Color::TRANSPARENT),
         border_width: f32 = 0.0,
+        #[into]
         radius: BorderRadius = BorderRadius::new(),
         opacity: f32 = 1.0,
     }

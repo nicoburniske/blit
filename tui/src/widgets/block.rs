@@ -26,7 +26,7 @@ blit::builder! {
 
 impl<'a> Block<'a> {
     pub fn title(mut self, title: Title<'a>) -> Self {
-        self.titles[title.position.index()] = Some(title);
+        self.titles[title.position as usize] = Some(title);
         self
     }
 }
@@ -197,12 +197,6 @@ pub enum TitlePosition {
     BottomLeft,
     BottomCenter,
     BottomRight,
-}
-
-impl TitlePosition {
-    pub const fn index(self) -> usize {
-        self as usize
-    }
 }
 
 #[derive(Clone, Copy)]

@@ -1,10 +1,10 @@
 use alloc::vec;
 use core::hash::Hash;
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{LogicalRect, Paint, PhysicalRect, Scale2, Sides};
 use blit_gui::{
     color::Color,
-    image::{ImageData, ImageFormat, ImageHandle, ImagePixels, NineSlice},
+    image::{ImageData, ImageFormat, ImageHandle, ImagePixels},
     shadow::Shadow,
     style::BorderRadius,
 };
@@ -26,7 +26,7 @@ pub struct Renderer {
 pub struct Prepared {
     image: ImageHandle,
     bounds: PhysicalRect,
-    nine_slice: NineSlice,
+    nine_slice: Sides<u16>,
     color: Color,
 }
 
@@ -238,7 +238,7 @@ impl<P: Pixel> crate::Render<P> for Renderer {
                 }
             }
             alpha.truncate(image_width * image_height);
-            let nine_slice = NineSlice {
+            let nine_slice = Sides {
                 top: top as u16,
                 right: (width - right_start) as u16,
                 bottom: (height - bottom_start) as u16,
@@ -342,7 +342,7 @@ struct KeyData {
 struct CachedShadow {
     image: ImageHandle,
     bytes: usize,
-    nine_slice: NineSlice,
+    nine_slice: Sides<u16>,
 }
 
 struct ShadowScale;

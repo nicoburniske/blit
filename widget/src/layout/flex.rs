@@ -48,16 +48,16 @@ impl<T: Scalar> Item<T> {
     }
 }
 
-pub fn layout<T: Scalar>(axis: Axis) -> Layout<T> {
+pub fn new<T: Scalar>(axis: Axis) -> Layout<T> {
     Layout::new(axis)
 }
 
 pub fn row<T: Scalar>() -> Layout<T> {
-    layout(Axis::Horizontal)
+    new(Axis::Horizontal)
 }
 
 pub fn column<T: Scalar>() -> Layout<T> {
-    layout(Axis::Vertical)
+    new(Axis::Vertical)
 }
 
 pub fn item<T: Scalar>() -> Item<T> {

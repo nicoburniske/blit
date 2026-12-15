@@ -418,12 +418,20 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             WindowEvent::ModifiersChanged(state) => {
                 let state = state.state();
-                self.modifiers = Modifiers::new(
-                    state.shift_key(),
-                    state.control_key(),
-                    state.alt_key(),
-                    state.super_key(),
-                );
+                let mut modifiers = Modifiers::NONE;
+                if state.shift_key() {
+                    modifiers |= Modifiers::SHIFT;
+                }
+                if state.control_key() {
+                    modifiers |= Modifiers::CONTROL;
+                }
+                if state.alt_key() {
+                    modifiers |= Modifiers::ALT;
+                }
+                if state.super_key() {
+                    modifiers |= Modifiers::SUPER;
+                }
+                self.modifiers = modifiers;
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.window.request_redraw();

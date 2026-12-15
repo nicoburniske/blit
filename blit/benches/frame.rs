@@ -234,6 +234,7 @@ fn motions(bencher: divan::Bencher, count: usize, animation: Animation, size: bo
     let config = Motion {
         animation,
         restart: false,
+        resize: false,
         delay: 0.0,
         lift: None,
         properties: if size {
