@@ -39,11 +39,11 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
     ) -> ([T; N], [bool; N]) {
         let mut animation = animation.into();
         // normalize motion params
-        let (delay, restart, instant) = match &mut animation {
+        let (delay, restart) = match &mut animation {
             Animation::Tween(tween) => {
                 tween.duration = tween.duration.max(0.0);
                 tween.delay = tween.delay.max(0.0);
-                (tween.delay, tween.restart, tween.duration == 0.0)
+                (tween.delay, tween.restart)
             }
             Animation::Spring(spring) => {
                 spring.duration = spring.duration.max(0.0);
@@ -56,9 +56,10 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
                 spring.bounce = spring.bounce.clamp(-0.999, 1.0);
                 spring.rest_distance = spring.rest_distance.max(f32::EPSILON);
                 spring.rest_speed = spring.rest_speed.max(f32::EPSILON);
-                (spring.delay, spring.restart, spring.duration == 0.0)
+                (spring.delay, spring.restart)
             }
         };
+        let instant = animation.is_instant();
         let now = now.as_nanos() as u64;
         // delay and restart shape the next launch, so changing them alone does not retarget
         let mut previous_animation = self.kind.animation();
@@ -76,10 +77,7 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         if !self.is_active() && self.targets == targets && self.values == targets && !changed {
             return (targets, [false; N]);
         }
-        let (mut displacement, mut velocity, mut active) = ([0.0; N], [0.0; N], [false; N]);
-        if self.is_active() {
-            (displacement, velocity, active) = self.sample(now);
-        }
+        let (displacement, mut velocity, mut active) = self.sample(now);
         let retarget = changed || (0..N).any(|i| enabled[i] && targets[i] != self.targets[i]);
         let start = core::array::from_fn(|i| targets[i].delta(self.targets[i]) + displacement[i]);
         let values = core::array::from_fn(|i| {
@@ -131,7 +129,10 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         // resampling a curve that has not started would read its own launch velocity and drop its delay
         if time < now || !self.is_active() {
             let (displacement, velocity, _) = self.sample(now);
-            self.kind = Kind::new(self.kind.animation(), displacement, velocity, now);
+            let animation = self.kind.animation();
+            let (Animation::Tween(Tween { delay, .. }) | Animation::Spring(Spring { delay, .. })) = animation;
+            let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
+            self.kind = Kind::new(animation, displacement, velocity, time);
         }
         let (Kind::Tween { displacement, .. } | Kind::Spring { displacement, .. }) = &mut self.kind;
         displacement[channel] += amount;
@@ -141,6 +142,10 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
 
     /// launches `channel` now from its current value at `velocity` in units per second, ending any delay
     pub fn set_velocity(&mut self, channel: usize, velocity: f32, now: Duration) {
+        // an instant animation has no motion to launch
+        if self.kind.animation().is_instant() {
+            return;
+        }
         let now = now.as_nanos() as u64;
         let (displacement, mut launch, _) = self.sample(now);
         launch[channel] = if velocity.is_finite() { velocity } else { 0.0 };
@@ -159,7 +164,7 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
             }
             if let Kind::Spring { spring, .. } = self.kind {
                 let time = now.as_nanos() as u64;
-                let (mut displacement, mut velocity, _) = self.kind.sample(time);
+                let (mut displacement, mut velocity, _) = self.sample(time);
                 displacement[channel] = self.targets[channel].delta(value);
                 velocity[channel] = 0.0;
                 self.kind = Kind::Spring {
@@ -177,6 +182,9 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
 impl<T: Scalar, const N: usize> Animator<T, N> {
     // the curve at `now` with resting channels zeroed
     fn sample(&self, now: u64) -> ([f32; N], [f32; N], [bool; N]) {
+        if !self.is_active() {
+            return ([0.0; N], [0.0; N], [false; N]);
+        }
         let (mut displacement, mut velocity, mut active) = self.kind.sample(now);
         for i in 0..N {
             if !self.active[i] {

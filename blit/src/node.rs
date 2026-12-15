@@ -548,7 +548,7 @@ impl<T> CallTable<T> {
                 Err(_) => {
                     for existing in &entries[self.sorted..] {
                         if existing.call.owner == call.owner
-                            && existing.call.location == call.location
+                            && same_place(existing.call.location, call.location)
                             && existing.call.repeat >= call.repeat
                         {
                             call.repeat = existing.call.repeat + 1;

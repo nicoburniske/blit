@@ -7,6 +7,14 @@ pub enum Animation {
     Spring(Spring),
 }
 
+impl Animation {
+    /// whether targets are reached at once, as with a zero duration
+    pub fn is_instant(&self) -> bool {
+        let (Self::Tween(Tween { duration, .. }) | Self::Spring(Spring { duration, .. })) = *self;
+        duration.max(0.0) == 0.0
+    }
+}
+
 impl Default for Animation {
     fn default() -> Self {
         Self::Tween(Tween::default())

@@ -512,13 +512,9 @@ fn advance_request<C: Context>(
     overscan: C::Scalar,
     current: f64,
 ) -> (C::Scalar, Option<f64>) {
-    let instant = match animation {
-        Animation::Tween(tween) => tween.duration <= 0.0,
-        Animation::Spring(spring) => spring.duration <= 0.0,
-    };
     if let Goal::Row { index, offset } = state.request.target {
         let index = index.min(count.unwrap_or(usize::MAX).saturating_sub(1));
-        if instant {
+        if animation.is_instant() {
             state.jump_to(index, offset);
             return (C::Scalar::ZERO, None);
         }

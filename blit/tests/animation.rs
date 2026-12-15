@@ -268,6 +268,14 @@ fn delay_holds_before_moving() {
         }
         assert!(!animator.is_active());
 
+        // a displaced curve at rest holds too
+        let mut displaced = Animator::new([0.0], animation);
+        displaced.displace(0, 50.0, Duration::ZERO);
+        assert_eq!(
+            displaced.advance([0.0], [true], animation, Duration::from_millis(250), true),
+            ([50.0], [true])
+        );
+
         // an explicit velocity ends the hold
         animator.advance([100.0], [true], animation, Duration::from_secs(2), true);
         animator.set_velocity(0, 0.0, Duration::from_secs(2));
@@ -496,6 +504,8 @@ fn spring_timestep_and_bounce() {
         animator.advance([10.0], [true], instant, Duration::ZERO, true),
         ([10.0], [false])
     );
+    animator.set_velocity(0, 5.0, Duration::ZERO);
+    assert!(!animator.is_active());
 }
 
 #[test]
@@ -624,38 +634,51 @@ fn spring_sizes_stay_nonnegative_and_resize_snaps() {
 #[test]
 fn reparented_motion_continues_from_its_screen_position() {
     let card = 1001;
-    let (mut tree, mut context) = tree(Size::uniform(40.0));
-    let motion = Motion::new(Tween::new(1.0, Easing::LINEAR)).position();
-    // the card moves from the first column to the second without moving within either
-    for (millis, column, x) in [(0, 0, 0.0), (0, 1, 0.0), (500, 1, 10.0), (1000, 1, 20.0)] {
-        render_inputs(
-            &mut tree,
-            &mut context,
-            Duration::from_millis(millis),
-            [],
-            |ui: Ui<'_>| {
-                let mut board = ui.layout(Rects);
-                let scope = Scope::ROOT;
-                for index in 0..2 {
-                    let mut parent = board
-                        .child()
-                        .item(Rect::new(index as f32 * 20.0, 0.0, 10.0, 10.0))
-                        .layout(Fixed(Size::uniform(10.0)));
-                    if index == column {
-                        parent
+    // an instant motion lands in the new column at once
+    for (animation, positions) in [
+        (
+            Animation::Tween(Tween::new(1.0, Easing::LINEAR)),
+            [0.0, 0.0, 10.0, 20.0],
+        ),
+        (
+            Animation::Tween(Tween::new(0.0, Easing::LINEAR)),
+            [0.0, 20.0, 20.0, 20.0],
+        ),
+        (Animation::Spring(Spring::new(0.0, 0.3)), [0.0, 20.0, 20.0, 20.0]),
+    ] {
+        let (mut tree, mut context) = tree(Size::uniform(40.0));
+        let motion = Motion::new(animation).position();
+        // the card moves from the first column to the second without moving within either
+        for ((millis, column), x) in [(0, 0), (0, 1), (500, 1), (1000, 1)].into_iter().zip(positions) {
+            render_inputs(
+                &mut tree,
+                &mut context,
+                Duration::from_millis(millis),
+                [],
+                |ui: Ui<'_>| {
+                    let mut board = ui.layout(Rects);
+                    let scope = Scope::ROOT;
+                    for index in 0..2 {
+                        let mut parent = board
                             .child()
-                            .key(scope, card)
-                            .ui()
-                            .motion(motion)
-                            .insert(Fill('C', Size::uniform(2.0)));
+                            .item(Rect::new(index as f32 * 20.0, 0.0, 10.0, 10.0))
+                            .layout(Fixed(Size::uniform(10.0)));
+                        if index == column {
+                            parent
+                                .child()
+                                .key(scope, card)
+                                .ui()
+                                .motion(motion)
+                                .insert(Fill('C', Size::uniform(2.0)));
+                        }
                     }
-                }
-            },
-        );
-        assert_eq!(
-            tree.find(Scope::ROOT, card).and_then(|id| tree.area(id)),
-            Some(Rect::new(x, 0.0, 2.0, 2.0))
-        );
+                },
+            );
+            assert_eq!(
+                tree.find(Scope::ROOT, card).and_then(|id| tree.area(id)),
+                Some(Rect::new(x, 0.0, 2.0, 2.0))
+            );
+        }
     }
 }
 

@@ -687,6 +687,10 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
             continue;
         };
         let motion = tree.node_motions[record].motion;
+        // an instant motion lands at once
+        if motion.animation.is_instant() {
+            continue;
+        }
         // a node that changes reference continues from where it was on screen and its subtree follows
         let id = stored.id;
         let Some(old) = tree.slots.old(id) else {
