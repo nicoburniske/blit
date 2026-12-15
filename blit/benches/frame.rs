@@ -213,7 +213,7 @@ fn animate(bencher: divan::Bencher, count: usize, animation: Animation) {
             |mut ui: Ui<'_, ()>| {
                 for index in 0..count {
                     let id = ui.resolve(Scope::ROOT, index);
-                    black_box(ui.node(id).animate(target, animation, Default::default()));
+                    black_box(ui.node(id).animate(target, animation).value());
                 }
             },
         );
@@ -233,9 +233,7 @@ fn motions(bencher: divan::Bencher, count: usize, animation: Animation, size: bo
     let mut elapsed = Duration::ZERO;
     let config = Motion {
         animation,
-        restart: false,
         resize: false,
-        delay: 0.0,
         lift: None,
         properties: if size {
             blit::MotionProps::SIZE

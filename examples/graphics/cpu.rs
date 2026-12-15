@@ -19,7 +19,7 @@ impl View {
         let mut stage = ui.layout(());
         stage.clip();
         stage.insert(Rectangle::new().background(colors::TRACK));
-        self.dock.build(
+        let phase = self.dock.build(
             stage.child().ui(),
             &[
                 (ribbons::View::TITLE, 0),
@@ -33,14 +33,11 @@ impl View {
                 }
             },
         );
-        let paused = match self.dock.selected {
-            0 => self.ribbons.build(stage.child().ui(), self.dock.phase),
-            1 => self.paths.build(stage.child().ui(), self.dock.phase),
-            2 => self.knot.build(stage.child().ui(), self.dock.phase),
-            _ => self.tiles.build(stage.child().ui(), self.dock.phase),
-        };
-        if paused {
-            self.dock.running = false;
+        match self.dock.selected {
+            0 => self.ribbons.build(stage.child().ui(), phase),
+            1 => self.paths.build(stage.child().ui(), phase),
+            2 => self.knot.build(stage.child().ui(), phase),
+            _ => self.tiles.build(stage.child().ui(), phase),
         }
         stage.insert(Rectangle::new().border(Border::new(1.0, colors::BORDER)));
     }

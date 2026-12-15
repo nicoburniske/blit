@@ -26,29 +26,6 @@ impl From<Spring> for Animation {
 }
 
 builder! {
-    /// controls how scalar motion starts and retargets
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct AnimationOptions {
-        new(),
-        /// starting value when first registered with `Ui::animate`
-        #[into]
-        initial: Option<f32> = None,
-        /// discards carried velocity when retargeting
-        restart: bool = false,
-        /// initial spring speed or fading tween momentum in coordinate units per second
-        /// `None` carries the current velocity unless restarting
-        /// `Some(v)` overrides it even when `v` is zero or `restart` is true
-        /// zero removes carried momentum but a tween still follows its easing
-        #[into]
-        velocity: Option<f32> = None,
-        /// seconds to hold the current value before moving toward a new target
-        /// starts from rest unless `velocity` is set
-        /// ignored by zero duration animations
-        delay: f32 = 0.0,
-    }
-}
-
-builder! {
     /// an easing curve with a duration specifying the time to reach the target
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct Tween {
@@ -57,6 +34,11 @@ builder! {
             duration: f32,
             easing: Easing,
         ),
+        /// seconds to hold the current value before moving toward a new target from rest
+        /// ignored by zero duration animations
+        delay: f32 = 0.0,
+        /// discards carried velocity when retargeting
+        restart: bool = false,
     }
 }
 
@@ -68,12 +50,56 @@ builder! {
             /// undamped period in seconds controlling the response speed
             duration: f32,
             /// positive overshoots, zero is critically damped and negative is overdamped
+            /// 1.0 is undamped and never settles
             bounce: f32,
         ),
         /// absolute distance tolerance below which the spring can settle
         rest_distance: f32 = 0.001,
         /// absolute speed tolerance below which the spring can settle
         rest_speed: f32 = 0.001,
+        /// seconds to hold the current value before moving toward a new target from rest
+        /// ignored by zero duration animations
+        delay: f32 = 0.0,
+        /// discards carried velocity when retargeting
+        restart: bool = false,
+    }
+}
+
+/// a value moving toward its target, from [`Ui::animate`]
+#[must_use = "read the animated value with `value()`"]
+pub struct Animated<'a> {
+    animations: &'a CallTable<Animator<f32, 1>>,
+    index: usize,
+    now: Duration,
+    value: f32,
+    created: bool,
+}
+
+impl Animated<'_> {
+    /// the value at this build
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
+    /// starts from `value` rather than the target when first registered
+    pub fn initial(mut self, value: f32) -> Self {
+        if self.created {
+            let now = self.now;
+            self.value = self.animations.with_mut(self.index, |animator| {
+                let (targets, animation) = (animator.targets, animator.kind.animation());
+                *animator = Animator::new([value], animation);
+                animator.advance(targets, [true], animation, now, true).0[0]
+            });
+        }
+        self
+    }
+
+    /// launches now from the current value at `velocity` in units per second, ending any delay
+    /// a spring starts at that speed and a tween fades it out as momentum
+    pub fn set_velocity(&mut self, velocity: f32) {
+        let now = self.now;
+        self.animations
+            .with_mut(self.index, |animator| animator.set_velocity(0, velocity, now));
     }
 }
 
@@ -83,13 +109,8 @@ builder! {
     pub struct Motion {
         new(#[into] animation: Animation),
         properties: MotionProps = MotionProps::NONE,
-        /// discards carried velocity when retargeting
-        restart: bool = false,
         /// animate during window resize instead of snapping to the new layout
         resize: bool = false,
-        /// seconds to hold the current layout before moving toward a new one from rest
-        /// ignored by zero duration animations
-        delay: f32 = 0.0,
         /// while moving to a new parent or anchor, paints above everything under this target,
         /// which is ignored unless it was built before the node
         #[into]
@@ -199,6 +220,12 @@ impl Easing {
     pub const EASE_IN_OUT_CUBIC: Self = Self::Bezier([0.65, 0.0, 0.35, 1.0]);
     pub const EASE_OUT_EXPO: Self = Self::Bezier([0.16, 1.0, 0.3, 1.0]);
 
+    /// returns the eased value for progress in `0..=1`
+    #[inline]
+    pub fn value(self, progress: f32) -> f32 {
+        self.sample(progress).0
+    }
+
     /// returns the eased value and its derivative
     /// bezier slopes are capped at 1000 in either direction
     #[inline]
@@ -299,47 +326,31 @@ impl Default for Easing {
 // internals
 //
 
-pub struct AnimationState {
-    pub call: Call,
-    pub playback: Playback,
-    pub seen: bool,
-}
-
-impl AnimationState {
-    pub fn update(animations: &mut Vec<Self>, mut call: Call, initial: f32) -> &mut Self {
-        let index = loop {
-            match animations.binary_search_by_key(&call, |animation| animation.call) {
-                Ok(index) if animations[index].seen => call.repeat += 1,
-                Ok(index) => break index,
-                Err(index) => {
-                    animations.insert(
-                        index,
-                        Self {
-                            call,
-                            playback: Playback::Target(Animator::new([initial], Animation::default())),
-                            seen: false,
-                        },
-                    );
-                    break index;
-                }
-            }
-        };
-        let animation = &mut animations[index];
-        animation.seen = true;
-        animation
+#[inline(never)]
+pub fn animate_target<'a>(
+    state: &'a BuildState,
+    now: Duration,
+    target_id: Id,
+    target: f32,
+    animation: Animation,
+    location: &'static Location<'static>,
+) -> Animated<'a> {
+    let animations = &state.animations;
+    let mut created = false;
+    let index = animations.resolve(Call::new(target_id, location), || {
+        created = true;
+        Animator::new([target], animation)
+    });
+    let value = animations.with_mut(index, |animator| {
+        animator.advance([target], [true], animation, now, true).0[0]
+    });
+    Animated {
+        animations,
+        index,
+        now,
+        value,
+        created,
     }
-
-    pub fn is_active(&self) -> bool {
-        match &self.playback {
-            Playback::Target(animator) => animator.is_active(),
-            Playback::Loop { .. } => true,
-        }
-    }
-}
-
-pub enum Playback {
-    Target(Animator<f32, 1>),
-    Loop { tween: Tween, time: f64, value: f32 },
 }
 
 pub struct MotionState<T: Scalar> {
@@ -379,12 +390,6 @@ impl<T: Scalar> MotionState<T> {
         commit: bool,
     ) -> ([T; 4], MotionProps) {
         let targets = [target.x, target.y, target.width, target.height];
-        let options = AnimationOptions {
-            initial: None,
-            restart: config.restart,
-            velocity: None,
-            delay: config.delay,
-        };
         if !self.initialized || (resized && !config.resize) {
             if commit {
                 self.animator = Animator::new(targets, config.animation);
@@ -397,7 +402,6 @@ impl<T: Scalar> MotionState<T> {
             targets,
             properties.map(|p| config.properties.intersects(p)),
             config.animation,
-            options,
             now,
             commit,
         );

@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use crate::{
     Scalar,
-    animation::{Animation, AnimationOptions, Spring, Tween},
+    animation::{Animation, Spring, Tween},
     math,
 };
 
@@ -12,9 +12,6 @@ pub struct Animator<T, const N: usize> {
     pub values: [T; N],
     pub targets: [T; N],
     pub active: [bool; N],
-    // compared against the next request to detect a retarget
-    pub restart: bool,
-    pub velocity: Option<f32>,
     pub kind: Kind<N>,
 }
 
@@ -24,9 +21,7 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
             values,
             targets: values,
             active: [false; N],
-            restart: false,
-            velocity: None,
-            kind: Kind::new(animation.into(), [0.0; N], [0.0; N], 0.0),
+            kind: Kind::new(animation.into(), [0.0; N], [0.0; N], 0),
         }
     }
 
@@ -39,22 +34,20 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         targets: [T; N],
         enabled: [bool; N],
         animation: impl Into<Animation>,
-        mut options: AnimationOptions,
         now: Duration,
         commit: bool,
     ) -> ([T; N], [bool; N]) {
         let mut animation = animation.into();
         // normalize motion params
-        if let Some(velocity) = &mut options.velocity
-            && !velocity.is_finite()
-        {
-            *velocity = 0.0;
-        }
-        options.delay = options.delay.max(0.0);
-        match &mut animation {
-            Animation::Tween(tween) => tween.duration = tween.duration.max(0.0),
+        let (delay, restart, instant) = match &mut animation {
+            Animation::Tween(tween) => {
+                tween.duration = tween.duration.max(0.0);
+                tween.delay = tween.delay.max(0.0);
+                (tween.delay, tween.restart, tween.duration == 0.0)
+            }
             Animation::Spring(spring) => {
                 spring.duration = spring.duration.max(0.0);
+                spring.delay = spring.delay.max(0.0);
                 for value in [&mut spring.bounce, &mut spring.rest_distance, &mut spring.rest_speed] {
                     if !value.is_finite() {
                         *value = 0.0;
@@ -63,40 +56,31 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
                 spring.bounce = spring.bounce.clamp(-0.999, 1.0);
                 spring.rest_distance = spring.rest_distance.max(f32::EPSILON);
                 spring.rest_speed = spring.rest_speed.max(f32::EPSILON);
+                (spring.delay, spring.restart, spring.duration == 0.0)
             }
-        }
-        let now = now.as_secs_f64();
-        let previous_animation = match &self.kind {
-            Kind::Tween { tween, .. } => Animation::Tween(*tween),
-            Kind::Spring { spring, .. } => Animation::Spring(*spring),
         };
-        let relaunch = self.restart != options.restart || self.velocity != options.velocity;
+        let now = now.as_nanos() as u64;
+        // delay and restart shape the next launch, so changing them alone does not retarget
+        let mut previous_animation = self.kind.animation();
+        match (&mut previous_animation, animation) {
+            (Animation::Tween(previous), Animation::Tween(tween)) => {
+                (previous.delay, previous.restart) = (tween.delay, tween.restart);
+            }
+            (Animation::Spring(previous), Animation::Spring(spring)) => {
+                (previous.delay, previous.restart) = (spring.delay, spring.restart);
+            }
+            _ => {}
+        }
         // at rest on unchanged targets nothing can change
-        if !self.is_active()
-            && self.targets == targets
-            && self.values == targets
-            && !relaunch
-            && previous_animation == animation
-        {
+        let changed = previous_animation != animation;
+        if !self.is_active() && self.targets == targets && self.values == targets && !changed {
             return (targets, [false; N]);
         }
         let (mut displacement, mut velocity, mut active) = ([0.0; N], [0.0; N], [false; N]);
         if self.is_active() {
-            (displacement, velocity, active) = self.kind.sample(now);
-            for i in 0..N {
-                if !self.active[i] {
-                    displacement[i] = 0.0;
-                    velocity[i] = 0.0;
-                    active[i] = false;
-                }
-            }
+            (displacement, velocity, active) = self.sample(now);
         }
-        let retarget =
-            previous_animation != animation || relaunch || (0..N).any(|i| enabled[i] && targets[i] != self.targets[i]);
-        let instant = match animation {
-            Animation::Tween(tween) => tween.duration == 0.0,
-            Animation::Spring(spring) => spring.duration == 0.0,
-        };
+        let retarget = changed || (0..N).any(|i| enabled[i] && targets[i] != self.targets[i]);
         let start = core::array::from_fn(|i| targets[i].delta(self.targets[i]) + displacement[i]);
         let values = core::array::from_fn(|i| {
             if !enabled[i] || instant {
@@ -107,11 +91,9 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         });
         if retarget {
             for i in 0..N {
-                velocity[i] = options.velocity.unwrap_or(if options.restart || options.delay > 0.0 {
-                    0.0
-                } else {
-                    velocity[i]
-                });
+                if restart || delay > 0.0 {
+                    velocity[i] = 0.0;
+                }
                 active[i] = start[i] != 0.0 || velocity[i] != 0.0;
             }
         }
@@ -120,10 +102,9 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         }
         if commit {
             if retarget {
-                self.kind = Kind::new(animation, start, velocity, now + f64::from(options.delay));
+                let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
+                self.kind = Kind::new(animation, start, velocity, time);
             }
-            self.restart = options.restart;
-            self.velocity = options.velocity;
             self.values = values;
             self.targets = targets;
             self.active = active;
@@ -145,32 +126,26 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
 
     /// moves `channel` `amount` away from its target and animates it back
     pub fn displace(&mut self, channel: usize, amount: f32, now: Duration) {
-        let now = now.as_secs_f64();
+        let now = now.as_nanos() as u64;
+        let (Kind::Tween { time, .. } | Kind::Spring { time, .. }) = self.kind;
         // resampling a curve that has not started would read its own launch velocity and drop its delay
-        if let Kind::Tween { displacement, time, .. } | Kind::Spring { displacement, time, .. } = &mut self.kind
-            && *time >= now
-            && self.active.iter().any(|active| *active)
-        {
-            displacement[channel] += amount;
-            self.values[channel] = self.targets[channel].offset(displacement[channel]);
-            self.active[channel] = true;
-            return;
+        if time < now || !self.is_active() {
+            let (displacement, velocity, _) = self.sample(now);
+            self.kind = Kind::new(self.kind.animation(), displacement, velocity, now);
         }
-        let (mut displacement, mut velocity, _) = self.kind.sample(now);
-        for i in 0..N {
-            if !self.active[i] {
-                displacement[i] = 0.0;
-                velocity[i] = 0.0;
-            }
-        }
+        let (Kind::Tween { displacement, .. } | Kind::Spring { displacement, .. }) = &mut self.kind;
         displacement[channel] += amount;
         self.values[channel] = self.targets[channel].offset(displacement[channel]);
         self.active[channel] = true;
-        let animation = match self.kind {
-            Kind::Tween { tween, .. } => Animation::Tween(tween),
-            Kind::Spring { spring, .. } => Animation::Spring(spring),
-        };
-        self.kind = Kind::new(animation, displacement, velocity, now);
+    }
+
+    /// launches `channel` now from its current value at `velocity` in units per second, ending any delay
+    pub fn set_velocity(&mut self, channel: usize, velocity: f32, now: Duration) {
+        let now = now.as_nanos() as u64;
+        let (displacement, mut launch, _) = self.sample(now);
+        launch[channel] = if velocity.is_finite() { velocity } else { 0.0 };
+        self.kind = Kind::new(self.kind.animation(), displacement, launch, now);
+        self.active[channel] = displacement[channel] != 0.0 || launch[channel] != 0.0;
     }
 
     pub fn clamp(&mut self, channel: usize, min: T, max: T, now: Duration) -> T {
@@ -183,18 +158,34 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
                 self.active[channel] = false;
             }
             if let Kind::Spring { spring, .. } = self.kind {
-                let (mut displacement, mut velocity, _) = self.kind.sample(now.as_secs_f64());
+                let time = now.as_nanos() as u64;
+                let (mut displacement, mut velocity, _) = self.kind.sample(time);
                 displacement[channel] = self.targets[channel].delta(value);
                 velocity[channel] = 0.0;
                 self.kind = Kind::Spring {
                     spring,
                     displacement,
                     velocity,
-                    time: now.as_secs_f64(),
+                    time,
                 };
             }
         }
         value
+    }
+}
+
+impl<T: Scalar, const N: usize> Animator<T, N> {
+    // the curve at `now` with resting channels zeroed
+    fn sample(&self, now: u64) -> ([f32; N], [f32; N], [bool; N]) {
+        let (mut displacement, mut velocity, mut active) = self.kind.sample(now);
+        for i in 0..N {
+            if !self.active[i] {
+                displacement[i] = 0.0;
+                velocity[i] = 0.0;
+                active[i] = false;
+            }
+        }
+        (displacement, velocity, active)
     }
 }
 
@@ -204,18 +195,25 @@ pub enum Kind<const N: usize> {
         tween: Tween,
         displacement: [f32; N],
         velocity: [f32; N],
-        time: f64,
+        time: u64,
     },
     Spring {
         spring: Spring,
         displacement: [f32; N],
         velocity: [f32; N],
-        time: f64,
+        time: u64,
     },
 }
 
 impl<const N: usize> Kind<N> {
-    fn new(animation: Animation, displacement: [f32; N], velocity: [f32; N], time: f64) -> Self {
+    pub fn animation(&self) -> Animation {
+        match self {
+            Self::Tween { tween, .. } => Animation::Tween(*tween),
+            Self::Spring { spring, .. } => Animation::Spring(*spring),
+        }
+    }
+
+    fn new(animation: Animation, displacement: [f32; N], velocity: [f32; N], time: u64) -> Self {
         match animation {
             Animation::Tween(tween) => Self::Tween {
                 tween,
@@ -233,7 +231,7 @@ impl<const N: usize> Kind<N> {
     }
 
     #[inline]
-    fn sample(&self, now: f64) -> ([f32; N], [f32; N], [bool; N]) {
+    fn sample(&self, now: u64) -> ([f32; N], [f32; N], [bool; N]) {
         let (Self::Tween {
             displacement,
             velocity,
@@ -261,7 +259,7 @@ impl<const N: usize> Kind<N> {
                 velocity: launch,
                 time,
             } => {
-                let elapsed = (now - *time).max(0.0);
+                let elapsed = (now - *time) as f64 / 1e9;
                 let seconds = f64::from(tween.duration);
                 if elapsed >= seconds {
                     return ([0.0; N], [0.0; N], [false; N]);
@@ -287,7 +285,7 @@ impl<const N: usize> Kind<N> {
                 velocity: launch,
                 time,
             } => {
-                let elapsed = (now - *time).max(0.0);
+                let elapsed = (now - *time) as f64 / 1e9;
                 let omega = core::f64::consts::TAU / f64::from(spring.duration);
                 let bounce = spring.bounce as f64;
                 let damping = if bounce >= 0.0 {

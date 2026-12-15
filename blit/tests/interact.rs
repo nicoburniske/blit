@@ -142,7 +142,7 @@ fn new_kind_gets_geometry_after_layout() {
     tree.request_frame();
     assert!(!render(&mut tree, &mut context, &build));
     assert!(render(&mut tree, &mut context, &build));
-    assert!(!tree.has_pending_redraw());
+    assert_eq!(tree.next_wake(), None);
 }
 
 #[test]
@@ -262,11 +262,11 @@ fn gesture_state_lives_while_requested() {
     // row 0 returns in a recycled cell with fresh state
     rows.set((0, 3));
     assert_eq!(step(), [Some(1), Some(4), Some(4), None]);
-    assert_eq!(tree.next_timer_deadline(), Some(Duration::from_secs(1)));
+    assert_eq!(tree.next_wake(), Some(Duration::from_secs(1)));
     rows.set((0, 0));
     render(&mut tree, &mut context, &build);
     render(&mut tree, &mut context, &build);
-    assert_eq!(tree.next_timer_deadline(), None);
+    assert_eq!(tree.next_wake(), None);
 }
 
 #[test]
@@ -505,9 +505,9 @@ fn input_settles_against_its_layout() {
         [scroll],
         &build
     ));
-    assert!(tree.has_pending_redraw());
+    assert_eq!(tree.next_wake(), Some(Duration::ZERO));
     assert!(render(&mut tree, &mut context, &build));
-    assert!(!tree.has_pending_redraw());
+    assert_eq!(tree.next_wake(), None);
 }
 
 #[test]

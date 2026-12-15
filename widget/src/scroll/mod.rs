@@ -8,10 +8,7 @@ mod list;
 
 use core::time::Duration;
 
-use blit::{
-    Animation, AnimationOptions, Axis, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Ui,
-    internal::animator::Animator,
-};
+use blit::{Animation, Axis, Id, Layout, LayoutCx, NodeId, Point, Scalar, Scope, Ui, internal::animator::Animator};
 
 use crate::{Context, interact};
 
@@ -501,7 +498,7 @@ fn animate<C: Context>(
     let animator = request
         .animator
         .get_or_insert_with(|| Animator::new([state.offset], Animation::default()));
-    animator.advance([goal], [true], animation, AnimationOptions::default(), ui.time(), true);
+    animator.advance([goal], [true], animation, ui.time(), true);
     let offset = animator.clamp(0, C::Scalar::ZERO, maximum, ui.time());
     if animator.is_active() {
         state.offset = offset;
@@ -740,6 +737,6 @@ mod tests {
         state.scroll_to(300.0);
         step(&mut state, Animation::default(), 2000);
         assert_eq!(state.offset, 300.0);
-        assert!(!tree.has_pending_redraw());
+        assert_eq!(tree.next_wake(), None);
     }
 }

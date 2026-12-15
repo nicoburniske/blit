@@ -2,8 +2,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use blit::{
-    Animation, AnimationOptions, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope,
-    Size, Ui, internal::animator::Animator,
+    Animation, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
+    internal::animator::Animator,
 };
 
 use super::{Scrollbar, ScrollbarInput, THUMB, TRACK, ThumbProgress, content_input, content_motion, scrollbar_input};
@@ -548,14 +548,7 @@ fn advance_request<C: Context>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([request.applied], Animation::default()));
-            let (value, _) = animator.advance(
-                [target],
-                [true],
-                animation,
-                AnimationOptions::default(),
-                ui.time(),
-                true,
-            );
+            let (value, _) = animator.advance([target], [true], animation, ui.time(), true);
             let step = value[0] - request.applied + request.remainder;
             request.applied = value[0];
             let whole = if step == 0.0 {
@@ -583,7 +576,7 @@ fn advance_request<C: Context>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([(current - target) as f32], Animation::default()));
-            animator.advance([0.0], [true], animation, AnimationOptions::default(), ui.time(), true);
+            animator.advance([0.0], [true], animation, ui.time(), true);
             let min = -(target as f32);
             let max = count.map_or(f32::INFINITY, |count| (count.saturating_sub(1) as f64 - target) as f32);
             let remaining = animator.clamp(0, min, max, ui.time());
@@ -901,7 +894,7 @@ mod tests {
                 for phase in [TouchPhase::Down, TouchPhase::Up] {
                     render_frame(&mut tree, &mut state, count, pointer(id, phase, 79.5, 49.999), row);
                 }
-                if tree.has_pending_redraw() {
+                if tree.next_wake().is_some() {
                     settle_frame(&mut tree, &mut state, count, row);
                 }
                 if let Some(count) = count {
@@ -932,7 +925,7 @@ mod tests {
                 assert!(thumb.y >= 0.0 && thumb.y + thumb.height <= 50.00001);
                 let idle = render_frame(&mut tree, &mut state, None, Input::None, row).1.unwrap();
                 assert_eq!(idle, thumb);
-                assert!(!tree.has_pending_redraw());
+                assert_eq!(tree.next_wake(), None);
                 previous = thumb;
             }
         }
@@ -1056,7 +1049,7 @@ mod tests {
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         for _ in 0..8 {
             let result = render_frame(tree, state, count, Input::None, &row);
-            if !tree.has_pending_redraw() {
+            if tree.next_wake().is_none() {
                 return result;
             }
         }

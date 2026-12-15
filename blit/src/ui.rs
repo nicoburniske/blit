@@ -6,7 +6,7 @@ use crate::*;
 pub struct Ui<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
     context: &'ui mut C,
-    scratch: &'ui ScratchBuffer,
+    state: &'ui BuildState,
     node: NodeId,
     // this node's stable id
     id: Id,
@@ -207,6 +207,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.slots.keep(id);
         NodeRef {
             tree: self.tree,
+            state: self.state,
             target: id,
         }
     }
@@ -251,36 +252,45 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// animates toward `target`, keyed by this node and call site, then by call order within a frame
     #[inline]
     #[track_caller]
-    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+    pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.tree,
+            self.state,
+            self.tree.time,
             self.id,
             target,
             animation.into(),
-            options,
             Location::caller(),
         )
-    }
-
-    /// loops `tween` from 0 to 1, keyed by this node and call site
-    #[inline]
-    #[track_caller]
-    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
-        animate_loop_target(self.tree, self.id, tween, Location::caller())
     }
 
     /// fires once, `duration` after this node first calls it from this site or after a reset
     #[inline]
     #[track_caller]
-    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.id, duration, false, Location::caller())
+    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.id,
+            duration,
+            true,
+            Location::caller(),
+        )
     }
 
     /// fires every `period`, counting from when this node first calls it from this site or from a reset
+    ///
+    /// a zero `period` never fires
     #[inline]
     #[track_caller]
-    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.id, period, true, Location::caller())
+    pub fn interval(&self, period: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.id,
+            period,
+            false,
+            Location::caller(),
+        )
     }
 
     /// focuses this node from the next build while it requests an interaction
@@ -366,7 +376,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
 
     /// temporary storage that stays usable while building this node
     pub fn scratch(&self) -> &'ui ScratchBuffer {
-        self.scratch
+        &self.state.scratch
     }
 }
 
@@ -472,7 +482,7 @@ impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
         if self.item.offset().is_some() {
             self.parent.tree.nodes[node.index()].item = self.item;
         }
-        Ui::new(self.parent.tree, self.parent.context, self.parent.scratch, node, old)
+        Ui::new(self.parent.tree, self.parent.context, self.parent.state, node, old)
     }
 
     /// see [`Ui::place`]
@@ -498,10 +508,11 @@ impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
 /// another node referenced by id through [`Ui::node`], which may be built later
 pub struct NodeRef<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
+    state: &'ui BuildState,
     target: Id,
 }
 
-impl<C: Context> NodeRef<'_, C> {
+impl<'ui, C: Context> NodeRef<'ui, C> {
     /// see [`Ui::id`]
     pub fn id(&self) -> Id {
         self.target
@@ -523,36 +534,43 @@ impl<C: Context> NodeRef<'_, C> {
     /// see [`Ui::animate`]
     #[inline]
     #[track_caller]
-    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+    pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.tree,
+            self.state,
+            self.tree.time,
             self.target,
             target,
             animation.into(),
-            options,
             Location::caller(),
         )
-    }
-
-    /// see [`Ui::animate_loop`]
-    #[inline]
-    #[track_caller]
-    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
-        animate_loop_target(self.tree, self.target, tween, Location::caller())
     }
 
     /// see [`Ui::timer`]
     #[inline]
     #[track_caller]
-    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.target, duration, false, Location::caller())
+    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.target,
+            duration,
+            true,
+            Location::caller(),
+        )
     }
 
     /// see [`Ui::interval`]
     #[inline]
     #[track_caller]
-    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.target, period, true, Location::caller())
+    pub fn interval(&self, period: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.target,
+            period,
+            false,
+            Location::caller(),
+        )
     }
 
     /// see [`Ui::focus`]
@@ -570,6 +588,12 @@ impl<C: Context> NodeRef<'_, C> {
 // internals
 //
 
+pub struct BuildState {
+    pub scratch: ScratchBuffer,
+    pub animations: CallTable<Animator<f32, 1>>,
+    pub timers: CallTable<TimerState>,
+}
+
 /// the node with `target`, if it was built before `node`
 // keeps target and visual parent chains acyclic and ordered for single pass layout and paint
 pub fn resolve_target<C: Context>(tree: &Tree<C>, node: NodeId, target: Id) -> Option<NodeId> {
@@ -582,7 +606,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
     pub(crate) fn new(
         tree: &'ui mut Tree<C>,
         context: &'ui mut C,
-        scratch: &'ui ScratchBuffer,
+        state: &'ui BuildState,
         node: NodeId,
         old: u32,
     ) -> Self {
@@ -596,7 +620,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             },
             tree,
             context,
-            scratch,
+            state,
             node,
             invariant: PhantomData,
         }
@@ -614,7 +638,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             "measured widgets must stay in flow"
         );
         let bump = core::mem::take(&mut tree.bump);
-        let size = layout::resolve(tree, &bump, self.scratch, self.context, child, bounds, false);
+        let size = layout::resolve(tree, &bump, &self.state.scratch, self.context, child, bounds, false);
         tree.bump = bump;
         size
     }
@@ -677,84 +701,6 @@ impl<C: Context> Drop for Ui<'_, C> {
 fn node_area<C: Context>(tree: &Tree<C>, target: Id) -> Option<Rect<C::Scalar>> {
     let old = tree.slots.old(target)?;
     tree.old_placements.get(old).copied()
-}
-
-#[inline(never)]
-fn animate_target<C: Context>(
-    tree: &mut Tree<C>,
-    target_id: Id,
-    target: f32,
-    animation: Animation,
-    mut options: AnimationOptions,
-    location: &'static Location<'static>,
-) -> f32 {
-    let call = Call::new(target_id, location);
-    // cleared so stored options stay equal across frames and do not retarget
-    let initial = options.initial.take().unwrap_or(target);
-    let state = AnimationState::update(&mut tree.animations, call, initial);
-    match &mut state.playback {
-        Playback::Target(animator) => {
-            animator
-                .advance([target], [true], animation, options, tree.time, true)
-                .0[0]
-        }
-        Playback::Loop { value, .. } => {
-            let mut animator = Animator::new([*value], Animation::default());
-            let value = animator
-                .advance([target], [true], animation, options, tree.time, true)
-                .0[0];
-            state.playback = Playback::Target(animator);
-            value
-        }
-    }
-}
-
-#[inline(never)]
-fn animate_loop_target<C: Context>(
-    tree: &mut Tree<C>,
-    target_id: Id,
-    mut tween: Tween,
-    location: &'static Location<'static>,
-) -> f32 {
-    tween.duration = tween.duration.max(0.0);
-    if tween.duration == 0.0 {
-        return animate_target(
-            tree,
-            target_id,
-            0.0,
-            Animation::default(),
-            AnimationOptions::default(),
-            location,
-        );
-    }
-    let call = Call::new(target_id, location);
-    let state = AnimationState::update(&mut tree.animations, call, 0.0);
-    let now = tree.time.as_secs_f64();
-    let time = match state.playback {
-        Playback::Loop {
-            tween: previous, time, ..
-        } if previous == tween => time,
-        _ => now,
-    };
-    let progress = (now - time).max(0.0) as f32 / tween.duration;
-    let value = tween.easing.sample(progress % 1.0).0;
-    state.playback = Playback::Loop { tween, time, value };
-    value
-}
-
-#[inline(never)]
-fn timer_target<'a, C: Context>(
-    tree: &'a mut Tree<C>,
-    target_id: Id,
-    period: Duration,
-    repeat: bool,
-    location: &'static Location<'static>,
-) -> Timer<'a> {
-    if repeat {
-        assert!(!period.is_zero(), "an interval must be nonzero");
-    }
-    let call = Call::new(target_id, location);
-    TimerState::update(&mut tree.timers, call, period, repeat, tree.time)
 }
 
 impl<C: Context> Ui<'_, C> {

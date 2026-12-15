@@ -6,8 +6,8 @@ use std::{
 };
 
 use blit::{
-    Animation, AnimationOptions, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit,
-    FrameInfo, Id, Interact, InteractCx, Layout, LayoutCx, Motion,
+    Animation, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit, FrameInfo, Id,
+    Interact, InteractCx, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
     Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween,
     input::{

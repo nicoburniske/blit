@@ -1,7 +1,7 @@
-use std::io;
+use std::{io, time::Duration};
 
 use blit::{
-    Axis, Constraints, Easing, Fit, KeyboardEvent, Scalar, Sides, Size, Tween,
+    Axis, Constraints, Fit, KeyboardEvent, Scalar, Sides, Size,
     input::{Input, Key},
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
@@ -812,8 +812,8 @@ impl Default for WidgetsPage {
 }
 
 impl WidgetsPage {
-    fn build(&mut self, mut ui: Ui<'_>) {
-        let phase = ui.animate_loop(Tween::new(3.0, Easing::LINEAR));
+    fn build(&mut self, ui: Ui<'_>) {
+        let phase = ui.interval(Duration::from_secs(3)).phase();
         let ratio = (phase * std::f32::consts::TAU).sin() * 0.25 + 0.5;
         for (x, value) in self.sparkline.iter_mut().enumerate() {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;

@@ -17,19 +17,18 @@ impl View {
         let mut stage = ui.layout(());
         stage.clip();
         stage.insert(Rectangle::new().background(colors::TRACK));
-        self.dock.build(
+        let phase = self.dock.build(
             stage.child().ui(),
             &[("custom shader", 0), (knot::View::TITLE, 1), (tiles::View::TITLE, 2)],
             |_, _| {},
         );
         if self.dock.selected == 0 {
-            let phase = self.dock.phase;
             stage.paint(move |cx, area| cx.context_mut().paint(area, &Interference { phase }));
         } else {
             match self.dock.selected {
-                1 => self.knot.build(stage.child().ui(), self.dock.phase),
-                _ => self.tiles.build(stage.child().ui(), self.dock.phase),
-            };
+                1 => self.knot.build(stage.child().ui(), phase),
+                _ => self.tiles.build(stage.child().ui(), phase),
+            }
         }
         stage.insert(Rectangle::new().border(Border::new(1.0, colors::BORDER)));
     }
