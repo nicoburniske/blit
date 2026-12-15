@@ -53,6 +53,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             run: layout::place::<C, P>,
         });
         let stored = &mut tree.nodes[node.index()];
+        debug_assert!(stored.item.offset().is_none(), "placed nodes do not use a layout item");
         stored.target = reference.unwrap_or(stored.parent);
         stored.place = id;
         stored.place_scope = node;
@@ -392,9 +393,22 @@ impl<'ui, C: Context, L: Layout<C>> Container<'ui, C, L> {
     /// starts building a child node, identified by where `child` is called unless keyed
     #[inline]
     #[track_caller]
-    pub fn child(&mut self) -> Child<'_, 'ui, C, L> {
+    pub fn child(&mut self) -> Child<&mut Ui<'ui, C>, L> {
         Child {
             parent: &mut self.ui,
+            location: Location::caller(),
+            key: None,
+            item: BumpId::NONE,
+            layout: PhantomData,
+        }
+    }
+
+    /// starts building this node's final child, keeping the parent's lifetime so it can be returned
+    #[inline]
+    #[track_caller]
+    pub fn into_child(self) -> Child<Ui<'ui, C>, L> {
+        Child {
+            parent: self.ui,
             location: Location::caller(),
             key: None,
             item: BumpId::NONE,
@@ -441,19 +455,19 @@ impl<C: Context, L: Layout<C>> core::ops::DerefMut for Container<'_, C, L> {
     }
 }
 
-/// pending child node returned by [`Container::child`]
+/// pending child node returned by [`Container::child`] or [`Container::into_child`]
 ///
 /// nothing is added to the tree until the child is finalized
 #[must_use = "pending child is not added to the tree unless finalized"]
-pub struct Child<'a, 'ui, C: Context, L: Layout<C>> {
-    parent: &'a mut Ui<'ui, C>,
+pub struct Child<P, L> {
+    parent: P,
     location: &'static Location<'static>,
     key: Option<(Id, u64)>,
     item: BumpId,
     layout: PhantomData<L>,
 }
 
-impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
+impl<P, L> Child<P, L> {
     /// keys this child in `scope` rather than identifying it by where it is built
     ///
     /// it keeps its state as its siblings change or it moves to another parent, as its key stays.
@@ -466,42 +480,96 @@ impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
 
     /// sets this child's layout item
     #[inline]
-    pub fn item(mut self, item: L::Item) -> Self {
-        self.item = self.parent.tree.bump.store(item);
+    pub fn item<'ui, C: Context + 'ui>(mut self, item: L::Item) -> Self
+    where
+        P: core::borrow::BorrowMut<Ui<'ui, C>>,
+        L: Layout<C>,
+    {
+        self.item = self.parent.borrow_mut().tree.bump.store(item);
         self
     }
 
     /// adds this child and returns its [`Ui`]
     #[inline(always)]
-    pub fn ui(self) -> Ui<'a, C> {
-        // always inlined so constant key and item fold into a direct spawn_site or spawn_keyed call
-        let (node, old) = match self.key {
-            Some((scope, key)) => self.parent.spawn_keyed(scope, key, self.location),
-            None => self.parent.spawn_site(self.location),
-        };
-        if self.item.offset().is_some() {
-            self.parent.tree.nodes[node.index()].item = self.item;
-        }
-        Ui::new(self.parent.tree, self.parent.context, self.parent.state, node, old)
+    pub fn ui<'a, C: Context + 'a>(self) -> Ui<'a, C>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into()
     }
 
     /// see [`Ui::place`]
     #[inline]
-    pub fn place<P: Place<C>>(self, target: Id, place: P) -> Ui<'a, C> {
-        debug_assert!(self.item.offset().is_none(), "placed nodes do not use a layout item");
-        self.ui().place(target, place)
+    pub fn place<'a, C: Context + 'a, Pl: Place<C>>(self, target: Id, place: Pl) -> Ui<'a, C>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().place(target, place)
     }
 
     /// see [`Ui::layout`]
     #[inline]
-    pub fn layout<NL: Layout<C>>(self, layout: NL) -> Container<'a, C, NL> {
-        self.ui().layout(layout)
+    pub fn layout<'a, C: Context + 'a, NL: Layout<C>>(self, layout: NL) -> Container<'a, C, NL>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().layout(layout)
     }
 
     /// see [`Ui::insert`]
-    #[inline]
-    pub fn insert(self, content: impl Content<C>) {
-        self.ui().insert(content);
+    #[inline(always)]
+    pub fn insert<'a, C: Context + 'a>(self, content: impl Content<C>)
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().insert(content);
+    }
+}
+
+impl<'a, C: Context, L: Layout<C>> From<Child<&'a mut Ui<'_, C>, L>> for Ui<'a, C> {
+    #[inline(always)]
+    fn from(child: Child<&'a mut Ui<'_, C>, L>) -> Self {
+        // always inlined so constant key and item fold into a direct spawn_site or spawn_keyed call
+        let (node, old) = match child.key {
+            Some((scope, key)) => child.parent.spawn_keyed(scope, key, child.location),
+            None => child.parent.spawn_site(child.location),
+        };
+        if child.item.offset().is_some() {
+            child.parent.tree.nodes[node.index()].item = child.item;
+        }
+        Ui::new(child.parent.tree, child.parent.context, child.parent.state, node, old)
+    }
+}
+
+impl<'ui, C: Context, L: Layout<C>> From<Child<Ui<'ui, C>, L>> for Ui<'ui, C> {
+    fn from(mut child: Child<Ui<'ui, C>, L>) -> Self {
+        let (node, old) = match child.key {
+            Some((scope, key)) => child.parent.spawn_keyed(scope, key, child.location),
+            None => child.parent.spawn_site(child.location),
+        };
+        if child.item.offset().is_some() {
+            child.parent.tree.nodes[node.index()].item = child.item;
+        }
+        let tree = &mut *child.parent.tree;
+        // the parent builds no more children, so the child's sites start where the parent's did
+        let start = child.parent.sites as usize;
+        if tree.sites.get(start).is_some_and(|site| site.location.is_none()) {
+            tree.sites.truncate(start + 1);
+        } else {
+            tree.sites.truncate(start);
+            tree.sites.push(Site {
+                location: None,
+                ordinal: child.parent.node.index() as u32,
+                scan: false,
+            });
+        }
+        child.parent.id = tree.nodes[node.index()].id;
+        child.parent.node = node;
+        child.parent.cursor = Cursor {
+            old,
+            next: old.wrapping_add(1),
+        };
+        child.parent
     }
 }
 
@@ -691,9 +759,26 @@ impl<'ui, C: Context> Ui<'ui, C> {
 impl<C: Context> Drop for Ui<'_, C> {
     #[inline]
     fn drop(&mut self) {
-        self.tree.nodes[self.node.index()].subtree_end = (self.tree.nodes.len() - 1) as u32;
-        // sites nest like open nodes so this node's are always last
-        self.tree.sites.truncate(self.sites as usize);
+        #[cold]
+        #[inline(never)]
+        fn close_parents<C: Context>(tree: &mut Tree<C>, mut node: NodeId, owner: usize, end: u32) {
+            while node.index() != owner {
+                node = tree.nodes[node.index()].parent;
+                tree.nodes[node.index()].subtree_end = end;
+            }
+        }
+
+        let tree = &mut *self.tree;
+        let end = (tree.nodes.len() - 1) as u32;
+        tree.nodes[self.node.index()].subtree_end = end;
+        let start = self.sites as usize;
+        if tree.sites.len() > start {
+            if tree.sites[start].location.is_none() {
+                close_parents(tree, self.node, tree.sites[start].ordinal as usize, end);
+            }
+            // sites nest like open nodes so this node's are always last
+            tree.sites.truncate(start);
+        }
     }
 }
 
@@ -742,7 +827,7 @@ impl<C: Context> Ui<'_, C> {
         let start = self.sites as usize;
         let (site, ordinal, scan) = match tree.sites[start..]
             .iter()
-            .rposition(|site| same_place(site.location, location))
+            .rposition(|site| site.location.is_some_and(|other| same_place(other, location)))
         {
             Some(index) => {
                 let site = &mut tree.sites[start + index];
@@ -751,7 +836,7 @@ impl<C: Context> Ui<'_, C> {
             }
             None => {
                 tree.sites.push(Site {
-                    location,
+                    location: Some(location),
                     ordinal: 0,
                     scan: true,
                 });
