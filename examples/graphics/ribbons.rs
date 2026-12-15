@@ -36,7 +36,9 @@ impl View {
     pub const TITLE: &str = "ribbons";
 
     pub fn controls(&mut self, ui: Ui<'_>) {
-        let mut row = ui.layout(flex::row().gap(sz::SM).align(Align::Center)).pad(Sides::new().left(sz::SM));
+        let mut row = ui
+            .layout(flex::row().gap(sz::SM).align(Align::Center))
+            .pad(Sides::new().left(sz::SM));
         row.child()
             .item(flex::item().width(1.0).height(24.0))
             .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));

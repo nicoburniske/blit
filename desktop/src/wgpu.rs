@@ -66,7 +66,13 @@ impl Backend {
             required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
             ..Default::default()
         }))?;
-        let renderer = Renderer::new(device.clone(), queue.clone(), surface_config.format, Box::new(text), config);
+        let renderer = Renderer::new(
+            device.clone(),
+            queue.clone(),
+            surface_config.format,
+            Box::new(text),
+            config,
+        );
         Ok(Self {
             instance,
             renderer,
