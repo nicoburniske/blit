@@ -404,6 +404,31 @@ impl<'ui, C: Context, L: Layout<C>> Container<'ui, C, L> {
     }
 
     /// starts building this node's final child, keeping the parent's lifetime so it can be returned
+    ///
+    /// a component can draw its own frame and return the node its caller fills in,
+    /// like a slot or `children` in other frameworks
+    ///
+    /// ```
+    /// # use blit::{Content, Context, Ui};
+    /// # struct Border;
+    /// # struct Text(&'static str);
+    /// # impl<C: Context> Content<C> for Border { fn insert(self, _: &mut Ui<'_, C>) {} }
+    /// # impl<C: Context> Content<C> for Text { fn insert(self, _: &mut Ui<'_, C>) {} }
+    /// # fn col() {}
+    /// fn card<'a, C: Context>(ui: Ui<'a, C>, title: &'static str) -> Ui<'a, C> {
+    ///     let mut card = ui.layout(col());
+    ///     card.insert(Border);
+    ///     card.child().insert(Text(title));
+    ///     // the last child, returned to the caller
+    ///     card.into_child().ui()
+    /// }
+    ///
+    /// fn settings<C: Context>(ui: Ui<'_, C>) {
+    ///     let mut body = card(ui, "settings").layout(col());
+    ///     body.child().insert(Text("volume"));
+    ///     body.child().insert(Text("brightness"));
+    /// }
+    /// ```
     #[inline]
     #[track_caller]
     pub fn into_child(self) -> Child<Ui<'ui, C>, L> {
