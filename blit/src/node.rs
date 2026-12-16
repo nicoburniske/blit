@@ -367,10 +367,11 @@ pub struct Cursor {
     pub next: u32,
 }
 
-/// children built from one call site under an open node
+/// entry on the open node site stack
 #[derive(Clone, Copy)]
 pub struct Site {
-    pub location: &'static Location<'static>,
+    /// is `None` for a parent taken over by `Container::into_child`, with its node index in `ordinal`
+    pub location: Option<&'static Location<'static>>,
     /// the ordinal of its latest child
     pub ordinal: u32,
     /// whether its next child may still be among the previous children
@@ -471,6 +472,115 @@ impl Names {
 pub struct CallScope {
     pub call: Call,
     pub id: Id,
+}
+
+/// call keyed retained entries with stable indices during a build
+pub struct CallTable<T> {
+    entries: UnsafeCell<Vec<CallEntry<T>>>,
+    sorted: usize,
+}
+
+struct CallEntry<T> {
+    call: Call,
+    seen: bool,
+    value: T,
+}
+
+impl<T> Default for CallTable<T> {
+    fn default() -> Self {
+        Self {
+            entries: UnsafeCell::new(Vec::new()),
+            sorted: 0,
+        }
+    }
+}
+
+impl<T> CallTable<T> {
+    /// takes existing entries for a build, marking them unseen and locking their sorted prefix
+    pub fn begin(&mut self) -> Self {
+        let mut entries = core::mem::take(self.entries.get_mut());
+        for entry in &mut entries {
+            entry.seen = false;
+        }
+        let sorted = entries.len();
+        self.sorted = 0;
+        Self {
+            entries: UnsafeCell::new(entries),
+            sorted,
+        }
+    }
+
+    /// sorts any newly appended entries into place after a build
+    pub fn finish(self) -> Self {
+        let mut entries = self.entries.into_inner();
+        if entries.len() > self.sorted {
+            entries.sort_unstable_by_key(|entry| entry.call);
+        }
+        let sorted = entries.len();
+        Self {
+            entries: UnsafeCell::new(entries),
+            sorted,
+        }
+    }
+
+    /// drops entries not seen during the last build
+    pub fn retain_seen(&mut self) {
+        let entries = self.entries.get_mut();
+        entries.retain(|entry| entry.seen);
+        self.sorted = entries.len();
+    }
+
+    /// iterates values outside of a build
+    pub fn values(&self) -> impl Iterator<Item = &T> {
+        // safety: only called outside Tree::build when no mutable borrow is live
+        let entries = unsafe { &*self.entries.get() };
+        entries.iter().map(|entry| &entry.value)
+    }
+
+    /// resolves or appends an entry for `call` without shifting existing indices
+    pub fn resolve(&self, mut call: Call, make: impl FnOnce() -> T) -> usize {
+        // safety: no other reference to entries is live during this borrow
+        let entries = unsafe { &mut *self.entries.get() };
+        let index = loop {
+            match entries[..self.sorted].binary_search_by_key(&call, |entry| entry.call) {
+                Ok(index) if entries[index].seen => call.repeat += 1,
+                Ok(index) => break index,
+                Err(_) => {
+                    for existing in &entries[self.sorted..] {
+                        if existing.call.owner == call.owner
+                            && same_place(existing.call.location, call.location)
+                            && existing.call.repeat >= call.repeat
+                        {
+                            call.repeat = existing.call.repeat + 1;
+                        }
+                    }
+                    let index = entries.len();
+                    entries.push(CallEntry {
+                        call,
+                        seen: false,
+                        value: make(),
+                    });
+                    break index;
+                }
+            }
+        };
+        entries[index].seen = true;
+        index
+    }
+
+    #[inline]
+    pub fn with<R>(&self, index: usize, f: impl FnOnce(&T) -> R) -> R {
+        // safety: indices never shift during build and f does not reenter this table
+        let entries = unsafe { &*self.entries.get() };
+        f(&entries[index].value)
+    }
+
+    #[inline]
+    pub fn with_mut<R>(&self, index: usize, f: impl FnOnce(&mut T) -> R) -> R {
+        // safety: indices never shift during build and f does not reenter this table
+        let entries = unsafe { &mut *self.entries.get() };
+        f(&mut entries[index].value)
+    }
 }
 
 /// a call site on a node, the key of its animations and timers

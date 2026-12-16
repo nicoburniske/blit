@@ -11,7 +11,7 @@ pub struct View;
 impl View {
     pub const TITLE: &str = "tiles";
 
-    pub fn build(&mut self, mut ui: Ui<'_>, phase: f32) -> bool {
+    pub fn build(&mut self, mut ui: Ui<'_>, phase: f32) {
         ui.paint(move |cx, area| {
             let turn = phase * TAU;
             let tile = area.width.min(area.height) * 0.047;
@@ -68,6 +68,5 @@ impl View {
             let indices = indices.finish();
             context.paint(area, &mesh::FrameMesh { vertices, indices });
         });
-        false
     }
 }

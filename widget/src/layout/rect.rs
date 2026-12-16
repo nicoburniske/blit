@@ -20,7 +20,9 @@ impl<C: Context> blit::Layout<C> for Layout {
                 Axis::Vertical => rect.y,
             };
             let extent = axis.extent(rect.size()).max(C::Scalar::ZERO);
-            let extent = cx.limits(child, axis).map_or(extent, |(min, max)| extent.clamp(min, max));
+            let extent = cx
+                .limits(child, axis)
+                .map_or(extent, |(min, max)| extent.clamp(min, max));
             natural = natural.max(origin + extent);
         }
         Fit::exact(natural)

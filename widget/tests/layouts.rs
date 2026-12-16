@@ -1025,7 +1025,9 @@ fn center_layout() {
         FrameInfo::new(Size::new(200.0, 100.0)),
         |ui: Ui<'_, TestContext>| {
             let mut root = ui.layout(center::new());
-            root.child().key(Scope::ROOT, 1).insert(BoxContent(Size::new(40.0, 20.0)));
+            root.child()
+                .key(Scope::ROOT, 1)
+                .insert(BoxContent(Size::new(40.0, 20.0)));
             let mut constrained = root.child().key(Scope::ROOT, 2).ui();
             constrained.constrain(Constraints::tight(Size::new(60.0, 30.0)));
         },

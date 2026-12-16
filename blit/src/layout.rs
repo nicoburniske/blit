@@ -268,7 +268,6 @@ pub struct PlaceCx<'a, C: Context> {
     frame_requested: &'a mut bool,
     animated: &'a [MotionProps],
     node: NodeId,
-    parent: Size<C::Scalar>,
 }
 
 impl<C: Context> PlaceCx<'_, C> {
@@ -276,9 +275,17 @@ impl<C: Context> PlaceCx<'_, C> {
         self.node
     }
 
-    /// the visual parent's size
-    pub fn parent(&self) -> Size<C::Scalar> {
-        self.parent
+    /// the visual parent's area in frame coordinates
+    pub fn parent(&self) -> Rect<C::Scalar> {
+        let visual = visual_parent(&self.tree.aux, &self.tree.nodes[self.node.index()]);
+        frame_rect(self.tree, self.placements, visual)
+    }
+
+    /// another node's area in frame coordinates if already laid out
+    pub fn area(&self, id: Id) -> Option<Rect<C::Scalar>> {
+        let node = self.tree.slots.node(id)?;
+        let scope = self.tree.nodes[node.index()].place_scope;
+        (scope.index() < self.node.index()).then(|| frame_rect(self.tree, self.placements, node))
     }
 
     pub fn screen(&self) -> Rect<C::Scalar> {
@@ -603,7 +610,7 @@ pub fn resolve<C: Context>(
         }
         let id = stored.id;
         if stored.parent == node {
-            config.properties = config.properties.intersection(MotionProps::POSITION);
+            config.properties &= MotionProps::POSITION;
         }
         let found = tree.motions.binary_search_by_key(&id, |state| state.id);
         let mut initial = MotionState::new(id, node);
@@ -617,7 +624,7 @@ pub fn resolve<C: Context>(
             state.properties = config.properties;
             state.seen = true;
         }
-        let properties = animated.intersection(MotionProps::SIZE);
+        let properties = animated & MotionProps::SIZE;
         if !properties.is_empty() {
             let sizes = sizes.get_or_insert_with(|| {
                 let mut sizes = scratch.alloc(end);
@@ -680,6 +687,10 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
             continue;
         };
         let motion = tree.node_motions[record].motion;
+        // an instant motion lands at once
+        if motion.animation.is_instant() {
+            continue;
+        }
         // a node that changes reference continues from where it was on screen and its subtree follows
         let id = stored.id;
         let Some(old) = tree.slots.old(id) else {
@@ -707,12 +718,12 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
     }
 }
 
-pub fn fit<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis) -> Fit<C::Scalar> {
+pub fn fit<C: Context, L: Layout<C>>(cx: &mut LayoutCx<'_, C>, id: BumpId, axis: Axis) -> Fit<C::Scalar> {
     let layout = cx.inner.bump.load::<L>(id);
     layout.fit(cx.inner.as_cx(), axis)
 }
 
-pub fn distribute<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis, extent: C::Scalar) {
+pub fn distribute<C: Context, L: Layout<C>>(cx: &mut LayoutCx<'_, C>, id: BumpId, axis: Axis, extent: C::Scalar) {
     let layout = cx.inner.bump.load::<L>(id);
     layout.distribute(cx.inner.as_cx(), axis, extent);
 }
@@ -776,20 +787,7 @@ fn arrange<C: Context>(
             };
             let place = tree.places[place];
             // earlier areas are resolved and relative to their targets
-            let mut reference = stored.target;
-            let mut origin = Point::ZERO;
-            loop {
-                let area = placements[reference.index()];
-                origin = Point::new(origin.x + area.x, origin.y + area.y);
-                let next = tree.nodes[reference.index()].target;
-                if next == reference {
-                    break;
-                }
-                debug_assert!(next.index() < reference.index());
-                reference = next;
-            }
-            let size = placements[stored.target.index()].size();
-            let parent = placements[visual_parent(&tree.aux, stored).index()].size();
+            let target = frame_rect(tree, &placements, stored.target);
             let mut place_cx = PlaceCx {
                 tree,
                 bump,
@@ -801,13 +799,11 @@ fn arrange<C: Context>(
                 frame_requested: &mut requested,
                 animated,
                 node: NodeId::new(index),
-                parent,
             };
-            let target = Rect::new(origin.x, origin.y, size.width, size.height);
             let position = (place.run)(&mut place_cx, place.bump_id, target);
             let area = &mut placements[index];
-            area.x = position.x - origin.x;
-            area.y = position.y - origin.y;
+            area.x = position.x - target.x;
+            area.y = position.y - target.y;
         }
     }
     tree.placements = placements;
@@ -1025,4 +1021,21 @@ fn solve_subtree<C: Context>(
     }
 
     cx.placements[start].size()
+}
+
+fn frame_rect<C: Context>(tree: &Tree<C>, placements: &[Rect<C::Scalar>], start: NodeId) -> Rect<C::Scalar> {
+    let mut reference = start;
+    let mut origin = Point::ZERO;
+    loop {
+        let area = placements[reference.index()];
+        origin = Point::new(origin.x + area.x, origin.y + area.y);
+        let next = tree.nodes[reference.index()].target;
+        if next == reference {
+            break;
+        }
+        debug_assert!(next.index() < reference.index());
+        reference = next;
+    }
+    let size = placements[start.index()].size();
+    Rect::new(origin.x, origin.y, size.width, size.height)
 }

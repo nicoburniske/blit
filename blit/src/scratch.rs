@@ -208,6 +208,13 @@ pub enum StrSource<'a> {
     Formatted(fmt::Arguments<'a>),
 }
 
+impl StrSource<'_> {
+    /// whether this is an empty borrowed string
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Borrowed(""))
+    }
+}
+
 impl Default for StrSource<'_> {
     fn default() -> Self {
         Self::Borrowed("")

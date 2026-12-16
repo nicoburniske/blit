@@ -6,7 +6,7 @@ use crate::*;
 pub struct Ui<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
     context: &'ui mut C,
-    scratch: &'ui ScratchBuffer,
+    state: &'ui BuildState,
     node: NodeId,
     // this node's stable id
     id: Id,
@@ -53,6 +53,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             run: layout::place::<C, P>,
         });
         let stored = &mut tree.nodes[node.index()];
+        debug_assert!(stored.item.offset().is_none(), "placed nodes do not use a layout item");
         stored.target = reference.unwrap_or(stored.parent);
         stored.place = id;
         stored.place_scope = node;
@@ -207,6 +208,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.slots.keep(id);
         NodeRef {
             tree: self.tree,
+            state: self.state,
             target: id,
         }
     }
@@ -251,36 +253,45 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// animates toward `target`, keyed by this node and call site, then by call order within a frame
     #[inline]
     #[track_caller]
-    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+    pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.tree,
+            self.state,
+            self.tree.time,
             self.id,
             target,
             animation.into(),
-            options,
             Location::caller(),
         )
-    }
-
-    /// loops `tween` from 0 to 1, keyed by this node and call site
-    #[inline]
-    #[track_caller]
-    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
-        animate_loop_target(self.tree, self.id, tween, Location::caller())
     }
 
     /// fires once, `duration` after this node first calls it from this site or after a reset
     #[inline]
     #[track_caller]
-    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.id, duration, false, Location::caller())
+    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.id,
+            duration,
+            true,
+            Location::caller(),
+        )
     }
 
     /// fires every `period`, counting from when this node first calls it from this site or from a reset
+    ///
+    /// a zero `period` never fires
     #[inline]
     #[track_caller]
-    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.id, period, true, Location::caller())
+    pub fn interval(&self, period: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.id,
+            period,
+            false,
+            Location::caller(),
+        )
     }
 
     /// focuses this node from the next build while it requests an interaction
@@ -366,7 +377,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
 
     /// temporary storage that stays usable while building this node
     pub fn scratch(&self) -> &'ui ScratchBuffer {
-        self.scratch
+        &self.state.scratch
     }
 }
 
@@ -382,9 +393,47 @@ impl<'ui, C: Context, L: Layout<C>> Container<'ui, C, L> {
     /// starts building a child node, identified by where `child` is called unless keyed
     #[inline]
     #[track_caller]
-    pub fn child(&mut self) -> Child<'_, 'ui, C, L> {
+    pub fn child(&mut self) -> Child<&mut Ui<'ui, C>, L> {
         Child {
             parent: &mut self.ui,
+            location: Location::caller(),
+            key: None,
+            item: BumpId::NONE,
+            layout: PhantomData,
+        }
+    }
+
+    /// starts building this node's final child, keeping the parent's lifetime so it can be returned
+    ///
+    /// a component can draw its own frame and return the node its caller fills in,
+    /// like a slot or `children` in other frameworks
+    ///
+    /// ```
+    /// # use blit::{Content, Context, Ui};
+    /// # struct Border;
+    /// # struct Text(&'static str);
+    /// # impl<C: Context> Content<C> for Border { fn insert(self, _: &mut Ui<'_, C>) {} }
+    /// # impl<C: Context> Content<C> for Text { fn insert(self, _: &mut Ui<'_, C>) {} }
+    /// # fn col() {}
+    /// fn card<'a, C: Context>(ui: Ui<'a, C>, title: &'static str) -> Ui<'a, C> {
+    ///     let mut card = ui.layout(col());
+    ///     card.insert(Border);
+    ///     card.child().insert(Text(title));
+    ///     // the last child, returned to the caller
+    ///     card.into_child().ui()
+    /// }
+    ///
+    /// fn settings<C: Context>(ui: Ui<'_, C>) {
+    ///     let mut body = card(ui, "settings").layout(col());
+    ///     body.child().insert(Text("volume"));
+    ///     body.child().insert(Text("brightness"));
+    /// }
+    /// ```
+    #[inline]
+    #[track_caller]
+    pub fn into_child(self) -> Child<Ui<'ui, C>, L> {
+        Child {
+            parent: self.ui,
             location: Location::caller(),
             key: None,
             item: BumpId::NONE,
@@ -431,19 +480,19 @@ impl<C: Context, L: Layout<C>> core::ops::DerefMut for Container<'_, C, L> {
     }
 }
 
-/// pending child node returned by [`Container::child`]
+/// pending child node returned by [`Container::child`] or [`Container::into_child`]
 ///
 /// nothing is added to the tree until the child is finalized
 #[must_use = "pending child is not added to the tree unless finalized"]
-pub struct Child<'a, 'ui, C: Context, L: Layout<C>> {
-    parent: &'a mut Ui<'ui, C>,
+pub struct Child<P, L> {
+    parent: P,
     location: &'static Location<'static>,
     key: Option<(Id, u64)>,
     item: BumpId,
     layout: PhantomData<L>,
 }
 
-impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
+impl<P, L> Child<P, L> {
     /// keys this child in `scope` rather than identifying it by where it is built
     ///
     /// it keeps its state as its siblings change or it moves to another parent, as its key stays.
@@ -456,52 +505,107 @@ impl<'a, C: Context, L: Layout<C>> Child<'a, '_, C, L> {
 
     /// sets this child's layout item
     #[inline]
-    pub fn item(mut self, item: L::Item) -> Self {
-        self.item = self.parent.tree.bump.store(item);
+    pub fn item<'ui, C: Context + 'ui>(mut self, item: L::Item) -> Self
+    where
+        P: core::borrow::BorrowMut<Ui<'ui, C>>,
+        L: Layout<C>,
+    {
+        self.item = self.parent.borrow_mut().tree.bump.store(item);
         self
     }
 
     /// adds this child and returns its [`Ui`]
     #[inline(always)]
-    pub fn ui(self) -> Ui<'a, C> {
-        // always inlined so constant key and item fold into a direct spawn_site or spawn_keyed call
-        let (node, old) = match self.key {
-            Some((scope, key)) => self.parent.spawn_keyed(scope, key, self.location),
-            None => self.parent.spawn_site(self.location),
-        };
-        if self.item.offset().is_some() {
-            self.parent.tree.nodes[node.index()].item = self.item;
-        }
-        Ui::new(self.parent.tree, self.parent.context, self.parent.scratch, node, old)
+    pub fn ui<'a, C: Context + 'a>(self) -> Ui<'a, C>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into()
     }
 
     /// see [`Ui::place`]
     #[inline]
-    pub fn place<P: Place<C>>(self, target: Id, place: P) -> Ui<'a, C> {
-        debug_assert!(self.item.offset().is_none(), "placed nodes do not use a layout item");
-        self.ui().place(target, place)
+    pub fn place<'a, C: Context + 'a, Pl: Place<C>>(self, target: Id, place: Pl) -> Ui<'a, C>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().place(target, place)
     }
 
     /// see [`Ui::layout`]
     #[inline]
-    pub fn layout<NL: Layout<C>>(self, layout: NL) -> Container<'a, C, NL> {
-        self.ui().layout(layout)
+    pub fn layout<'a, C: Context + 'a, NL: Layout<C>>(self, layout: NL) -> Container<'a, C, NL>
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().layout(layout)
     }
 
     /// see [`Ui::insert`]
-    #[inline]
-    pub fn insert(self, content: impl Content<C>) {
-        self.ui().insert(content);
+    #[inline(always)]
+    pub fn insert<'a, C: Context + 'a>(self, content: impl Content<C>)
+    where
+        Self: Into<Ui<'a, C>>,
+    {
+        self.into().insert(content);
+    }
+}
+
+impl<'a, C: Context, L: Layout<C>> From<Child<&'a mut Ui<'_, C>, L>> for Ui<'a, C> {
+    #[inline(always)]
+    fn from(child: Child<&'a mut Ui<'_, C>, L>) -> Self {
+        // always inlined so constant key and item fold into a direct spawn_site or spawn_keyed call
+        let (node, old) = match child.key {
+            Some((scope, key)) => child.parent.spawn_keyed(scope, key, child.location),
+            None => child.parent.spawn_site(child.location),
+        };
+        if child.item.offset().is_some() {
+            child.parent.tree.nodes[node.index()].item = child.item;
+        }
+        Ui::new(child.parent.tree, child.parent.context, child.parent.state, node, old)
+    }
+}
+
+impl<'ui, C: Context, L: Layout<C>> From<Child<Ui<'ui, C>, L>> for Ui<'ui, C> {
+    fn from(mut child: Child<Ui<'ui, C>, L>) -> Self {
+        let (node, old) = match child.key {
+            Some((scope, key)) => child.parent.spawn_keyed(scope, key, child.location),
+            None => child.parent.spawn_site(child.location),
+        };
+        if child.item.offset().is_some() {
+            child.parent.tree.nodes[node.index()].item = child.item;
+        }
+        let tree = &mut *child.parent.tree;
+        // the parent builds no more children, so the child's sites start where the parent's did
+        let start = child.parent.sites as usize;
+        if tree.sites.get(start).is_some_and(|site| site.location.is_none()) {
+            tree.sites.truncate(start + 1);
+        } else {
+            tree.sites.truncate(start);
+            tree.sites.push(Site {
+                location: None,
+                ordinal: child.parent.node.index() as u32,
+                scan: false,
+            });
+        }
+        child.parent.id = tree.nodes[node.index()].id;
+        child.parent.node = node;
+        child.parent.cursor = Cursor {
+            old,
+            next: old.wrapping_add(1),
+        };
+        child.parent
     }
 }
 
 /// another node referenced by id through [`Ui::node`], which may be built later
 pub struct NodeRef<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
+    state: &'ui BuildState,
     target: Id,
 }
 
-impl<C: Context> NodeRef<'_, C> {
+impl<'ui, C: Context> NodeRef<'ui, C> {
     /// see [`Ui::id`]
     pub fn id(&self) -> Id {
         self.target
@@ -523,36 +627,43 @@ impl<C: Context> NodeRef<'_, C> {
     /// see [`Ui::animate`]
     #[inline]
     #[track_caller]
-    pub fn animate(&mut self, target: f32, animation: impl Into<Animation>, options: AnimationOptions) -> f32 {
+    pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.tree,
+            self.state,
+            self.tree.time,
             self.target,
             target,
             animation.into(),
-            options,
             Location::caller(),
         )
-    }
-
-    /// see [`Ui::animate_loop`]
-    #[inline]
-    #[track_caller]
-    pub fn animate_loop(&mut self, tween: Tween) -> f32 {
-        animate_loop_target(self.tree, self.target, tween, Location::caller())
     }
 
     /// see [`Ui::timer`]
     #[inline]
     #[track_caller]
-    pub fn timer(&mut self, duration: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.target, duration, false, Location::caller())
+    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.target,
+            duration,
+            true,
+            Location::caller(),
+        )
     }
 
     /// see [`Ui::interval`]
     #[inline]
     #[track_caller]
-    pub fn interval(&mut self, period: Duration) -> Timer<'_> {
-        timer_target(self.tree, self.target, period, true, Location::caller())
+    pub fn interval(&self, period: Duration) -> Timer<'ui> {
+        TimerState::update(
+            &self.state.timers,
+            self.tree.time,
+            self.target,
+            period,
+            false,
+            Location::caller(),
+        )
     }
 
     /// see [`Ui::focus`]
@@ -570,6 +681,12 @@ impl<C: Context> NodeRef<'_, C> {
 // internals
 //
 
+pub struct BuildState {
+    pub scratch: ScratchBuffer,
+    pub animations: CallTable<Animator<f32, 1>>,
+    pub timers: CallTable<TimerState>,
+}
+
 /// the node with `target`, if it was built before `node`
 // keeps target and visual parent chains acyclic and ordered for single pass layout and paint
 pub fn resolve_target<C: Context>(tree: &Tree<C>, node: NodeId, target: Id) -> Option<NodeId> {
@@ -582,7 +699,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
     pub(crate) fn new(
         tree: &'ui mut Tree<C>,
         context: &'ui mut C,
-        scratch: &'ui ScratchBuffer,
+        state: &'ui BuildState,
         node: NodeId,
         old: u32,
     ) -> Self {
@@ -596,7 +713,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             },
             tree,
             context,
-            scratch,
+            state,
             node,
             invariant: PhantomData,
         }
@@ -614,7 +731,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             "measured widgets must stay in flow"
         );
         let bump = core::mem::take(&mut tree.bump);
-        let size = layout::resolve(tree, &bump, self.scratch, self.context, child, bounds, false);
+        let size = layout::resolve(tree, &bump, &self.state.scratch, self.context, child, bounds, false);
         tree.bump = bump;
         size
     }
@@ -667,9 +784,26 @@ impl<'ui, C: Context> Ui<'ui, C> {
 impl<C: Context> Drop for Ui<'_, C> {
     #[inline]
     fn drop(&mut self) {
-        self.tree.nodes[self.node.index()].subtree_end = (self.tree.nodes.len() - 1) as u32;
-        // sites nest like open nodes so this node's are always last
-        self.tree.sites.truncate(self.sites as usize);
+        #[cold]
+        #[inline(never)]
+        fn close_parents<C: Context>(tree: &mut Tree<C>, mut node: NodeId, owner: usize, end: u32) {
+            while node.index() != owner {
+                node = tree.nodes[node.index()].parent;
+                tree.nodes[node.index()].subtree_end = end;
+            }
+        }
+
+        let tree = &mut *self.tree;
+        let end = (tree.nodes.len() - 1) as u32;
+        tree.nodes[self.node.index()].subtree_end = end;
+        let start = self.sites as usize;
+        if tree.sites.len() > start {
+            if tree.sites[start].location.is_none() {
+                close_parents(tree, self.node, tree.sites[start].ordinal as usize, end);
+            }
+            // sites nest like open nodes so this node's are always last
+            tree.sites.truncate(start);
+        }
     }
 }
 
@@ -677,84 +811,6 @@ impl<C: Context> Drop for Ui<'_, C> {
 fn node_area<C: Context>(tree: &Tree<C>, target: Id) -> Option<Rect<C::Scalar>> {
     let old = tree.slots.old(target)?;
     tree.old_placements.get(old).copied()
-}
-
-#[inline(never)]
-fn animate_target<C: Context>(
-    tree: &mut Tree<C>,
-    target_id: Id,
-    target: f32,
-    animation: Animation,
-    mut options: AnimationOptions,
-    location: &'static Location<'static>,
-) -> f32 {
-    let call = Call::new(target_id, location);
-    // cleared so stored options stay equal across frames and do not retarget
-    let initial = options.initial.take().unwrap_or(target);
-    let state = AnimationState::update(&mut tree.animations, call, initial);
-    match &mut state.playback {
-        Playback::Target(animator) => {
-            animator
-                .advance([target], [true], animation, options, tree.time, true)
-                .0[0]
-        }
-        Playback::Loop { value, .. } => {
-            let mut animator = Animator::new([*value], Animation::default());
-            let value = animator
-                .advance([target], [true], animation, options, tree.time, true)
-                .0[0];
-            state.playback = Playback::Target(animator);
-            value
-        }
-    }
-}
-
-#[inline(never)]
-fn animate_loop_target<C: Context>(
-    tree: &mut Tree<C>,
-    target_id: Id,
-    mut tween: Tween,
-    location: &'static Location<'static>,
-) -> f32 {
-    tween.duration = tween.duration.max(0.0);
-    if tween.duration == 0.0 {
-        return animate_target(
-            tree,
-            target_id,
-            0.0,
-            Animation::default(),
-            AnimationOptions::default(),
-            location,
-        );
-    }
-    let call = Call::new(target_id, location);
-    let state = AnimationState::update(&mut tree.animations, call, 0.0);
-    let now = tree.time.as_secs_f64();
-    let time = match state.playback {
-        Playback::Loop {
-            tween: previous, time, ..
-        } if previous == tween => time,
-        _ => now,
-    };
-    let progress = (now - time).max(0.0) as f32 / tween.duration;
-    let value = tween.easing.sample(progress % 1.0).0;
-    state.playback = Playback::Loop { tween, time, value };
-    value
-}
-
-#[inline(never)]
-fn timer_target<'a, C: Context>(
-    tree: &'a mut Tree<C>,
-    target_id: Id,
-    period: Duration,
-    repeat: bool,
-    location: &'static Location<'static>,
-) -> Timer<'a> {
-    if repeat {
-        assert!(!period.is_zero(), "an interval must be nonzero");
-    }
-    let call = Call::new(target_id, location);
-    TimerState::update(&mut tree.timers, call, period, repeat, tree.time)
 }
 
 impl<C: Context> Ui<'_, C> {
@@ -796,7 +852,7 @@ impl<C: Context> Ui<'_, C> {
         let start = self.sites as usize;
         let (site, ordinal, scan) = match tree.sites[start..]
             .iter()
-            .rposition(|site| same_place(site.location, location))
+            .rposition(|site| site.location.is_some_and(|other| same_place(other, location)))
         {
             Some(index) => {
                 let site = &mut tree.sites[start + index];
@@ -805,7 +861,7 @@ impl<C: Context> Ui<'_, C> {
             }
             None => {
                 tree.sites.push(Site {
-                    location,
+                    location: Some(location),
                     ordinal: 0,
                     scan: true,
                 });

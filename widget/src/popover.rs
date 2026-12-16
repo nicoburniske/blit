@@ -19,7 +19,7 @@ pub enum PopoverClose {
 
 blit::builder! {
     pub struct Popover<'a, T: Scalar> {
-        new(state: &'a mut PopoverState),
+        new(open: &'a mut bool),
         parent: Id = Id::ROOT,
         target_anchor: Anchor = Anchor::BottomLeft,
         child_anchor: Anchor = Anchor::TopLeft,
@@ -38,21 +38,12 @@ blit::builder! {
     }
 }
 
-blit::builder! {
-    /// persistent popover visibility
-    #[derive(Debug)]
-    pub struct PopoverState {
-        new(),
-        open: bool = false,
-    }
-}
-
 impl<T: Scalar> Popover<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> PopoverTrigger<'a, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> PopoverParts<'_, C>
     where
         C: Context<Scalar = T>,
     {
-        let state = self.state;
+        let open = self.open;
         let scope = ui.scope();
         let trigger_id = ui.resolve(scope, TRIGGER);
         let content_id = ui.resolve(scope, CONTENT);
@@ -61,13 +52,13 @@ impl<T: Scalar> Popover<'_, T> {
             (part.interact(interact::press()), part.area())
         };
         if self.open_on_hover && press.hovered {
-            state.open = true;
+            *open = true;
         } else if !self.open_on_hover && press.activated {
-            state.open = !state.open;
+            *open = !*open;
         }
         // requested while closed too so the opening frame knows where the trigger is
         let areas = [trigger_area, ui.node(content_id).area()];
-        if state.open {
+        if *open {
             let backdrop_id = ui.resolve(scope, BACKDROP);
             let backdrop = {
                 let mut part = ui.node(backdrop_id);
@@ -85,10 +76,10 @@ impl<T: Scalar> Popover<'_, T> {
                 (PopoverClose::Exit, Input::MouseMove { .. } | Input::MouseLeave) => !pointer_inside,
                 _ => false,
             } {
-                state.open = false;
+                *open = false;
             }
         }
-        let open = state.open;
+        let open = *open;
         let mut root = ui.layout(flex::column().align(Align::Start));
         if open && self.close != PopoverClose::Manual {
             root.child()
@@ -100,92 +91,86 @@ impl<T: Scalar> Popover<'_, T> {
                 .parent(self.parent)
                 .z_index(1);
         }
-        PopoverTrigger {
+        PopoverParts {
+            root,
+            scope,
+            trigger_id,
+            open,
             press,
-            hit: self.hit,
-            next: PopoverContent {
-                root,
-                scope,
-                trigger_id,
-                open,
-                parent: self.parent,
-                hit: if self.flip {
-                    let horizontal = self.x.max(T::ZERO - self.x);
-                    let vertical = self.y.max(T::ZERO - self.y);
-                    Sides::new()
-                        .top(vertical)
-                        .right(horizontal)
-                        .bottom(vertical)
-                        .left(horizontal)
-                } else {
-                    Sides::new()
-                        .top(self.y.max(T::ZERO))
-                        .right((-self.x).max(T::ZERO))
-                        .bottom((-self.y).max(T::ZERO))
-                        .left(self.x.max(T::ZERO))
-                },
-                place: absolute::place()
-                    .target_anchor(self.target_anchor)
-                    .child_anchor(self.child_anchor)
-                    .x(self.x)
-                    .y(self.y)
-                    .width(self.width)
-                    .height(self.height)
-                    .flip(self.flip)
-                    .clamp(self.clamp),
+            parent: self.parent,
+            trigger_hit: self.hit,
+            content_hit: if self.flip {
+                let horizontal = self.x.max(T::ZERO - self.x);
+                let vertical = self.y.max(T::ZERO - self.y);
+                Sides::new()
+                    .top(vertical)
+                    .right(horizontal)
+                    .bottom(vertical)
+                    .left(horizontal)
+            } else {
+                Sides::new()
+                    .top(self.y.max(T::ZERO))
+                    .right((-self.x).max(T::ZERO))
+                    .bottom((-self.y).max(T::ZERO))
+                    .left(self.x.max(T::ZERO))
             },
+            place: absolute::place()
+                .target_anchor(self.target_anchor)
+                .child_anchor(self.child_anchor)
+                .x(self.x)
+                .y(self.y)
+                .width(self.width)
+                .height(self.height)
+                .flip(self.flip)
+                .clamp(self.clamp),
         }
     }
 }
 
 #[must_use]
 pub struct PopoverTrigger<'a, C: Context> {
-    press: interact::press::Response,
-    hit: Sides<C::Scalar>,
-    next: PopoverContent<'a, C>,
-}
-
-impl<'a, C: Context> PopoverTrigger<'a, C> {
-    pub fn trigger(
-        mut self,
-        trigger: impl FnOnce(Ui<'_, C>, interact::press::Response, bool),
-    ) -> PopoverContent<'a, C> {
-        let press = self.press;
-        let open = self.next.open;
-        {
-            let mut node = self.next.root.child().key(self.next.scope, TRIGGER).layout(());
-            node.hit(self.hit);
-            trigger(node.child().ui(), press, open);
-        }
-        self.next
-    }
+    pub ui: Ui<'a, C>,
+    pub open: bool,
+    pub press: interact::press::Response,
 }
 
 #[must_use]
-pub struct PopoverContent<'a, C: Context> {
-    root: Container<'a, C, flex::Layout<C::Scalar>>,
+pub struct PopoverParts<'ui, C: Context> {
+    root: Container<'ui, C, flex::Layout<C::Scalar>>,
     scope: Scope,
     trigger_id: Id,
     open: bool,
+    press: interact::press::Response,
     parent: Id,
-    hit: Sides<C::Scalar>,
+    trigger_hit: Sides<C::Scalar>,
+    content_hit: Sides<C::Scalar>,
     place: absolute::Place<C::Scalar>,
 }
 
-impl<C: Context> PopoverContent<'_, C> {
-    pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) {
+impl<'ui, C: Context> PopoverParts<'ui, C> {
+    pub fn trigger(&mut self) -> PopoverTrigger<'_, C> {
+        let mut node = self.root.child().key(self.scope, TRIGGER).layout(());
+        node.hit(self.trigger_hit);
+        PopoverTrigger {
+            ui: node.into_child().ui(),
+            open: self.open,
+            press: self.press,
+        }
+    }
+
+    pub fn content(self) -> Option<Ui<'ui, C>> {
         if !self.open {
-            return;
+            return None;
         }
         // stacks above the backdrop as its later sibling
         let mut node = self
             .root
-            .child()
+            .into_child()
             .key(self.scope, CONTENT)
             .place(self.trigger_id, self.place)
             .layout(());
-        node.parent(self.parent).z_index(1).hit(self.hit);
-        content(node.child().ui());
+        node.parent(self.parent).z_index(1).hit(self.content_hit);
+        Some(node.into_child().ui())
     }
 }
 
@@ -227,17 +212,16 @@ mod tests {
     #[test]
     fn popover_blocks_background_scroll() {
         let mut tree = Tree::default();
-        let mut state = PopoverState::new().open(true);
+        let mut open = true;
         let mut next = |input| {
             step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
                 let background = ui.interact(interact::scroll()).delta;
                 let mut content = InputPoint::ZERO;
-                Popover::new(&mut state)
-                    .width(100.0)
-                    .height(100.0)
-                    .begin(ui)
-                    .trigger(|_, _, _| ())
-                    .content(|mut ui| content = ui.interact(interact::scroll().axis(Axis::Horizontal)).delta);
+                let mut popover = Popover::new(&mut open).width(100.0).height(100.0).begin(ui);
+                let _ = popover.trigger();
+                if let Some(mut ui) = popover.content() {
+                    content = ui.interact(interact::scroll().axis(Axis::Horizontal)).delta;
+                }
                 (background, content)
             })
         };
@@ -261,20 +245,18 @@ mod tests {
 
     // returns (trigger_id, content_id, popover_content_node)
     fn render(ui: Ui<'_, TestContext>, popover: Popover<'_, f32>) -> (Id, Option<Id>, Option<Id>) {
-        let mut trigger_id = Id::ROOT;
-        let mut content_id = None;
-        let mut part = None;
-        popover
-            .begin(ui)
-            .trigger(|mut ui, _, _| {
-                trigger_id = ui.id();
-                ui.constrain(Constraints::tight(Size::new(2.0, 1.0))).insert(())
-            })
-            .content(|mut ui| {
-                part = Some(ui.parent_id());
-                content_id = Some(ui.id());
-                ui.constrain(Constraints::tight(Size::new(4.0, 3.0))).insert(())
-            });
+        let mut popover = popover.begin(ui);
+        let trigger_id = {
+            let mut trigger = popover.trigger();
+            trigger.ui.constrain(Constraints::tight(Size::new(2.0, 1.0))).insert(());
+            trigger.ui.id()
+        };
+        let (content_id, part) = if let Some(mut ui) = popover.content() {
+            ui.constrain(Constraints::tight(Size::new(4.0, 3.0))).insert(());
+            (Some(ui.id()), Some(ui.parent_id()))
+        } else {
+            (None, None)
+        };
         (trigger_id, content_id, part)
     }
 
@@ -283,14 +265,14 @@ mod tests {
         let mut tree = Tree::default();
         let mut context = TestContext;
         let info = FrameInfo::new(Size::uniform(10.0));
-        let mut state = PopoverState::new();
+        let mut open = false;
 
         tree.build(
             &mut context,
             info,
             Duration::ZERO,
             Input::None,
-            |ui: Ui<'_, TestContext>| render(ui, Popover::new(&mut state)),
+            |ui: Ui<'_, TestContext>| render(ui, Popover::new(&mut open)),
         );
         tree.layout(&mut context);
         let mut expected = [true, true, false].into_iter();
@@ -311,12 +293,12 @@ mod tests {
             tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
                 render(
                     ui,
-                    Popover::new(&mut state)
+                    Popover::new(&mut open)
                         .y(1.0)
                         .open_on_hover(true)
                         .close(PopoverClose::Exit),
                 );
-                assert_eq!(state.open, expected.next().unwrap());
+                assert_eq!(open, expected.next().unwrap());
             });
             tree.layout(&mut context);
         }
@@ -344,9 +326,9 @@ mod tests {
             let released = matches!(input, Input::MouseUp { .. });
             let (trigger_id, content_id, part) =
                 tree.build(&mut context, info, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
-                    render(ui, Popover::new(&mut state).width(5.0).height(4.0))
+                    render(ui, Popover::new(&mut open).width(5.0).height(4.0))
                 });
-            assert_eq!(state.open, expected.next().unwrap());
+            assert_eq!(open, expected.next().unwrap());
             tree.layout(&mut context);
             if released {
                 content_area = part.and_then(|id| tree.area(id));

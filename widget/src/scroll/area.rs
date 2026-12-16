@@ -1,6 +1,8 @@
-use blit::{Animation, Axis, Container, Id, Rect, Scalar, Scope, Ui};
+use blit::{Animation, Axis, Container, Rect, Scalar, Scope, Ui};
 
-use super::{CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, Scrollbar, THUMB, TRACK, animate, update};
+use super::{
+    CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, TRACK, ThumbPlace, ThumbSource, animate, update,
+};
 use crate::Context;
 
 blit::builder! {
@@ -19,8 +21,8 @@ blit::builder! {
     }
 }
 
-impl<'state, T: Scalar> Scroll<'state, T> {
-    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> ScrollContent<'state, 'ui, C>
+impl<T: Scalar> Scroll<'_, T> {
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> ScrollParts<'_, C>
     where
         C: Context<Scalar = T>,
     {
@@ -34,12 +36,12 @@ impl<'state, T: Scalar> Scroll<'state, T> {
             floating,
         } = self;
         let parts = ui.scope();
+        let content_id = ui.resolve(parts, CONTENT);
         let (thumb_active, viewport_known) = update(state, &mut ui, parts, axis, scroll_speed, inertia_friction);
         // a focus change reveals the focused node wherever it is
         if ui.focus_moved()
             && let Some(focused) = ui.focus_within()
         {
-            let content_id = ui.resolve(parts, CONTENT);
             let content = ui.node(content_id).area();
             if let Some(content) = content
                 && let Some(node) = ui.node(focused).area()
@@ -47,112 +49,82 @@ impl<'state, T: Scalar> Scroll<'state, T> {
                 state.scroll_to(reveal_offset(state, axis, content, node));
             }
         }
-        let reveal = match state.request.target {
-            Goal::Node(target) => Some(target),
-            _ => {
-                animate(state, &mut ui, animation, viewport_known);
-                None
+        match state.request.target {
+            Goal::Node(target) => {
+                let revealed = ui.node(content_id).area().zip(ui.node(target).area());
+                match revealed {
+                    Some((content, node)) => {
+                        state.request.target = Goal::Offset(reveal_offset(state, axis, content, node));
+                        animate(state, &mut ui, animation, viewport_known);
+                    }
+                    None if core::mem::replace(&mut state.request.missed, true) => state.request = Request::default(),
+                    None => ui.request_frame(),
+                }
             }
-        };
+            _ => animate(state, &mut ui, animation, viewport_known),
+        }
         let offset = state.offset;
         ui.clip();
         let viewport = ui.layout(ScrollLayout {
             axis,
             offset,
             viewport_extent: state.viewport_extent,
-            scrollbar: Scrollbar {
-                minimum: minimum_thumb_extent,
-                floating,
-            },
+            floating,
         });
-        ScrollContent {
-            state,
+        ScrollParts {
             viewport,
             parts,
+            content_id,
             axis,
-            animation,
-            viewport_known,
-            thumb_active,
             offset,
-            reveal,
+            minimum: minimum_thumb_extent,
+            floating,
+            thumb_active,
         }
     }
 }
 
 #[must_use]
-pub struct ScrollContent<'state, 'ui, C: Context> {
-    state: &'state mut ScrollState<C::Scalar>,
+pub struct ScrollParts<'ui, C: Context> {
     viewport: Container<'ui, C, ScrollLayout<C::Scalar>>,
     parts: Scope,
+    content_id: blit::Id,
     axis: Axis,
-    animation: Animation,
-    viewport_known: bool,
-    thumb_active: bool,
     offset: C::Scalar,
-    reveal: Option<Id>,
-}
-
-impl<'ui, C: Context> ScrollContent<'_, 'ui, C> {
-    pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ScrollBar<'ui, C> {
-        let mut revealed = None;
-        {
-            let mut ui = self
-                .viewport
-                .child()
-                .key(self.parts, CONTENT)
-                .item(ScrollItem::Content)
-                .ui();
-            if let Some(target) = self.reveal {
-                revealed = ui.area().zip(ui.node(target).area());
-            }
-            content(ui);
-        }
-        match (self.reveal, revealed) {
-            (Some(_), Some((content, node))) => {
-                self.state.request.target = Goal::Offset(reveal_offset(self.state, self.axis, content, node));
-                animate(self.state, &mut self.viewport, self.animation, self.viewport_known);
-                if self.state.offset != self.offset {
-                    self.viewport.request_frame();
-                }
-            }
-            (Some(_), None) if core::mem::replace(&mut self.state.request.missed, true) => {
-                self.state.request = Request::default()
-            }
-            (Some(_), None) => self.viewport.request_frame(),
-            (None, _) => {}
-        }
-        ScrollBar {
-            viewport: self.viewport,
-            parts: self.parts,
-            thumb_active: self.thumb_active,
-        }
-    }
-}
-
-#[must_use]
-pub struct ScrollBar<'a, C: Context> {
-    viewport: Container<'a, C, ScrollLayout<C::Scalar>>,
-    parts: Scope,
+    minimum: C::Scalar,
+    floating: bool,
     thumb_active: bool,
 }
 
-impl<C: Context> ScrollBar<'_, C> {
-    pub fn scrollbar(mut self, track: impl FnOnce(Ui<'_, C>), thumb: impl FnOnce(Ui<'_, C>, bool)) {
-        track(
-            self.viewport
-                .child()
-                .key(self.parts, TRACK)
-                .item(ScrollItem::Track)
-                .ui(),
-        );
-        let thumb_active = self.thumb_active;
-        let ui = self
+impl<'ui, C: Context> ScrollParts<'ui, C> {
+    pub fn scrollbar(&mut self) -> super::ScrollBar<'_, C> {
+        let mut track = self
             .viewport
             .child()
-            .key(self.parts, THUMB)
-            .item(ScrollItem::Thumb)
+            .key(self.parts, TRACK)
+            .item(ScrollItem::Track)
             .ui();
-        thumb(ui, thumb_active);
+        if self.floating {
+            track.z_index(1);
+        }
+        super::ScrollBar {
+            track,
+            active: self.thumb_active,
+            parts: self.parts,
+            place: ThumbPlace {
+                axis: self.axis,
+                minimum: self.minimum,
+                source: ThumbSource::Content(self.content_id, self.offset),
+            },
+        }
+    }
+
+    pub fn content(self) -> Ui<'ui, C> {
+        self.viewport
+            .into_child()
+            .key(self.parts, CONTENT)
+            .item(ScrollItem::Content)
+            .ui()
     }
 }
 

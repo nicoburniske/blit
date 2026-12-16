@@ -83,7 +83,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Place<C> for Place<T> {
                 (size, size)
             }
         };
-        let parent = cx.parent();
+        let parent = cx.parent().size();
         let width = range(self.width, parent.width, target.width);
         let height = range(self.height, parent.height, target.height);
         let size = cx.layout(Constraints {

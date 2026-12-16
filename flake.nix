@@ -15,17 +15,32 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
     in {
       devShells = forAllSystems (system:
-        let pkgs = nixpkgs.legacyPackages.${system};
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          rust = fenix.packages.${system}.complete.withComponents [
+            "cargo"
+            "clippy"
+            "rust-src"
+            "rustc"
+            "rustfmt"
+          ];
+          hooks = pkgs.linkFarm "git-hooks" [
+            {
+              name = "pre-commit";
+              path = pkgs.writeShellScript "pre-commit" ''
+                for f in $(git diff --cached --name-only --diff-filter=ACM -- '*.rs'); do
+                  git show ":$f" | ${rust}/bin/rustfmt --check --edition 2024 || {
+                    echo "unformatted: $f" >&2
+                    exit 1
+                  }
+                done
+              '';
+            }
+          ];
         in {
           default = pkgs.mkShell ({
             packages = [
-              (fenix.packages.${system}.complete.withComponents [
-                "cargo"
-                "clippy"
-                "rust-src"
-                "rustc"
-                "rustfmt"
-              ])
+              rust
               pkgs.mononoki
               fenix.packages.${system}.rust-analyzer
             ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
@@ -33,6 +48,9 @@
               pkgs.fontconfig
             ];
             BLIT_TEST_FONT = "${pkgs.mononoki}/share/fonts/opentype/mononoki-Regular.otf";
+            shellHook = ''
+              git config --local core.hooksPath ${hooks} 2>/dev/null || true
+            '';
           } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
             VK_ADD_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (with pkgs; [

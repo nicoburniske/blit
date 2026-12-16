@@ -10,7 +10,7 @@ pub struct View;
 impl View {
     pub const TITLE: &str = "paths";
 
-    pub fn build(&mut self, mut ui: Ui<'_>, phase: f32) -> bool {
+    pub fn build(&mut self, mut ui: Ui<'_>, phase: f32) {
         ui.paint(move |cx, area| {
             const ROSE: [GradientStop; 2] = [
                 GradientStop::new(0.0, colors::ACCENT),
@@ -119,6 +119,5 @@ impl View {
                     .paint(context);
             }
         });
-        false
     }
 }

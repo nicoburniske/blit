@@ -2,11 +2,14 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use blit::{
-    Animation, AnimationOptions, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope,
-    Size, Ui, internal::animator::Animator,
+    Animation, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
+    internal::animator::Animator,
 };
 
-use super::{Scrollbar, ScrollbarInput, THUMB, TRACK, ThumbProgress, content_input, content_motion, scrollbar_input};
+use super::{
+    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, ThumbSource, content_input, content_motion,
+    scrollbar_input,
+};
 use crate::Context;
 
 blit::builder! {
@@ -30,8 +33,8 @@ blit::builder! {
 }
 
 impl<'state, T: Scalar> ScrollList<'state, T> {
-    /// starts the list in `ui`, whose rows then come from [`Rows::next`]
-    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> Rows<'state, 'ui, C>
+    /// starts the list in `ui`, whose rows then come from [`ScrollListRows::next`]
+    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> ScrollListRows<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
     {
@@ -165,10 +168,6 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             count,
             size,
             row_bounds: bounds,
-            scrollbar: Scrollbar {
-                minimum: minimum_thumb_extent,
-                floating,
-            },
         });
         state.sample.clear();
         let list = List {
@@ -184,6 +183,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             viewport,
             movement,
             direction,
+            minimum: minimum_thumb_extent,
             thumb_active,
             window: Window {
                 first: anchor.index,
@@ -195,7 +195,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             phase: Phase::Down,
             progress: None,
         };
-        Rows {
+        ScrollListRows {
             list,
             keys: |index| index,
         }
@@ -204,14 +204,14 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
 
 /// the rows of a [`ScrollList`], measured as they are built
 ///
-/// rows are keyed by their index unless [`Rows::keys`] names them.
-/// finish with [`Rows::scrollbar`] to draw a scrollbar
-pub struct Rows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
+/// rows are keyed by their index unless [`ScrollListRows::keys`] names them.
+/// finish with [`ScrollListRows::scrollbar`] to draw a scrollbar
+pub struct ScrollListRows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
     list: List<'state, 'ui, C>,
     keys: K,
 }
 
-impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
+impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
     /// the next row to build and its index, until the viewport is covered
     #[allow(clippy::should_implement_trait)]
     pub fn next<O: Key>(&mut self) -> Option<(usize, Ui<'_, C>)>
@@ -222,36 +222,35 @@ impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
     }
 
     /// names the row at each index, so a row keeps its state as rows before it come and go
-    pub fn keys<F, O>(self, keys: F) -> Rows<'state, 'ui, C, F>
+    pub fn keys<F, O>(self, keys: F) -> ScrollListRows<'state, 'ui, C, F>
     where
         F: FnMut(usize) -> O,
         O: Key,
     {
-        Rows { list: self.list, keys }
+        ScrollListRows { list: self.list, keys }
     }
 
     /// builds the scrollbar once the rows are done
-    pub fn scrollbar(mut self, track: impl FnOnce(Ui<'_, C>), thumb: impl FnOnce(Ui<'_, C>, bool)) {
+    pub fn scrollbar(&mut self) -> Option<ScrollBar<'_, C>> {
         self.list.finish();
-        if let Some(progress) = self.list.progress.filter(|progress| progress.visible_fraction < 1.0) {
-            track(
-                self.list
-                    .content
-                    .child()
-                    .key(self.list.parts, TRACK)
-                    .item(ListItem(Kind::Track(progress)))
-                    .ui(),
-            );
-            let thumb_active = self.list.thumb_active;
-            let ui = self
-                .list
-                .content
-                .child()
-                .key(self.list.parts, THUMB)
-                .item(ListItem(Kind::Thumb))
-                .ui();
-            thumb(ui, thumb_active);
-        }
+        let progress = self.list.progress.filter(|progress| progress.visible_fraction < 1.0)?;
+        let track = self
+            .list
+            .content
+            .child()
+            .key(self.list.parts, TRACK)
+            .item(ListItem(Kind::Track))
+            .ui();
+        Some(ScrollBar {
+            track,
+            active: self.list.thumb_active,
+            parts: self.list.parts,
+            place: ThumbPlace {
+                axis: self.list.axis,
+                minimum: self.list.minimum,
+                source: ThumbSource::Progress(progress),
+            },
+        })
     }
 }
 
@@ -269,6 +268,7 @@ struct List<'state, 'ui, C: Context> {
     viewport: Option<Rect<C::Scalar>>,
     movement: f32,
     direction: f64,
+    minimum: C::Scalar,
     thumb_active: bool,
     window: Window<C::Scalar>,
     // the row handed out last, measured on the next call
@@ -512,13 +512,9 @@ fn advance_request<C: Context>(
     overscan: C::Scalar,
     current: f64,
 ) -> (C::Scalar, Option<f64>) {
-    let instant = match animation {
-        Animation::Tween(tween) => tween.duration <= 0.0,
-        Animation::Spring(spring) => spring.duration <= 0.0,
-    };
     if let Goal::Row { index, offset } = state.request.target {
         let index = index.min(count.unwrap_or(usize::MAX).saturating_sub(1));
-        if instant {
+        if animation.is_instant() {
             state.jump_to(index, offset);
             return (C::Scalar::ZERO, None);
         }
@@ -548,14 +544,7 @@ fn advance_request<C: Context>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([request.applied], Animation::default()));
-            let (value, _) = animator.advance(
-                [target],
-                [true],
-                animation,
-                AnimationOptions::default(),
-                ui.time(),
-                true,
-            );
+            let (value, _) = animator.advance([target], [true], animation, ui.time(), true);
             let step = value[0] - request.applied + request.remainder;
             request.applied = value[0];
             let whole = if step == 0.0 {
@@ -583,7 +572,7 @@ fn advance_request<C: Context>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([(current - target) as f32], Animation::default()));
-            animator.advance([0.0], [true], animation, AnimationOptions::default(), ui.time(), true);
+            animator.advance([0.0], [true], animation, ui.time(), true);
             let min = -(target as f32);
             let max = count.map_or(f32::INFINITY, |count| (count.saturating_sub(1) as f64 - target) as f32);
             let remaining = animator.clamp(0, min, max, ui.time());
@@ -610,8 +599,7 @@ impl Default for ListItem {
 #[derive(Clone, Copy)]
 enum Kind {
     Row(usize),
-    Track(ThumbProgress),
-    Thumb,
+    Track,
 }
 
 const VIEWPORTS: usize = 2;
@@ -692,7 +680,6 @@ struct VirtualLayout<T> {
     count: Option<usize>,
     size: Size<T>,
     row_bounds: Constraints<T>,
-    scrollbar: Scrollbar<T>,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
@@ -736,7 +723,6 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
 
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
         let mut track = None;
-        let mut thumb = None;
         if axis == self.axis {
             let mut window = Window {
                 first: self.anchor.index,
@@ -749,8 +735,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
                         let row_extent = cx.set_extent(child, cx.fit(child, axis).natural);
                         window.push(self.anchor, index, row_extent);
                     }
-                    Kind::Track(progress) => track = Some((child, progress)),
-                    Kind::Thumb => thumb = Some(child),
+                    Kind::Track => track = Some(child),
                 }
             }
             let content_extent = window.after_anchor.endpoint(window.before_anchor);
@@ -769,8 +754,9 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
             if offset < T::ZERO || content_extent - offset < extent && self.count != Some(window.end) {
                 cx.request_frame();
             }
-            if let Some(((track, progress), thumb)) = track.zip(thumb) {
-                self.scrollbar.distribute_main(cx, extent, progress, track, thumb);
+            if let Some(track) = track {
+                cx.set_extent(track, extent);
+                cx.set_offset(track, T::ZERO);
             }
         } else {
             for child in cx.children() {
@@ -783,13 +769,13 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
                         cx.set_extent(child, assigned);
                         cx.set_offset(child, T::ZERO);
                     }
-                    Kind::Track(progress) => track = Some((child, progress)),
-                    Kind::Thumb => thumb = Some(child),
+                    Kind::Track => track = Some(child),
                 }
             }
-            if let Some(((track, _), thumb)) = track.zip(thumb) {
+            if let Some(track) = track {
                 let thickness = cx.fit(track, axis).natural.min(extent);
-                self.scrollbar.distribute_cross(cx, extent, thickness, track, thumb);
+                let thickness = cx.set_extent(track, thickness);
+                cx.set_offset(track, extent - thickness);
             }
         }
         if axis == Axis::Vertical && cx.size(cx.node()) != self.size {
@@ -901,7 +887,7 @@ mod tests {
                 for phase in [TouchPhase::Down, TouchPhase::Up] {
                     render_frame(&mut tree, &mut state, count, pointer(id, phase, 79.5, 49.999), row);
                 }
-                if tree.has_pending_redraw() {
+                if tree.next_wake().is_some() {
                     settle_frame(&mut tree, &mut state, count, row);
                 }
                 if let Some(count) = count {
@@ -932,7 +918,7 @@ mod tests {
                 assert!(thumb.y >= 0.0 && thumb.y + thumb.height <= 50.00001);
                 let idle = render_frame(&mut tree, &mut state, None, Input::None, row).1.unwrap();
                 assert_eq!(idle, thumb);
-                assert!(!tree.has_pending_redraw());
+                assert_eq!(tree.next_wake(), None);
                 previous = thumb;
             }
         }
@@ -1056,7 +1042,7 @@ mod tests {
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         for _ in 0..8 {
             let result = render_frame(tree, state, count, Input::None, &row);
-            if !tree.has_pending_redraw() {
+            if tree.next_wake().is_none() {
                 return result;
             }
         }
@@ -1077,10 +1063,6 @@ mod tests {
             Duration::ZERO,
             input,
             |ui: Ui<'_, TestContext>| {
-                // a track at least one unit thick on the right edge
-                let track = |mut ui: Ui<'_, TestContext>| {
-                    ui.fit(blit::Fit::exact(Size::uniform(1.0)));
-                };
                 let mut list = ScrollList::new(&mut *state)
                     .count(count)
                     .begin(ui)
@@ -1091,7 +1073,10 @@ mod tests {
                     ui.constrain(Constraints::tight(Size::new(79.0, extent)));
                     ui.layout(()).child().key(Scope::ROOT, id).insert(());
                 }
-                list.scrollbar(track, |ui, _| thumb = Some(ui.id()));
+                if let Some(mut bar) = list.scrollbar() {
+                    bar.track.fit(blit::Fit::exact(Size::uniform(1.0)));
+                    thumb = Some(bar.thumb().id());
+                }
             },
         );
         tree.layout(&mut TestContext);

@@ -110,7 +110,7 @@ where
     pub fn pump(&mut self, context: &mut C, mut render: impl FnMut(blit::Ui<'_, C>)) -> io::Result<bool> {
         let mut inputs = [const { Input::None }; MAX_EVENTS_PER_FRAME];
         let mut input_count = 0;
-        let mut pending = self.tree.has_pending_redraw();
+        let mut pending = false;
         let needs_frame = |poll: Poll| poll.input_count != 0 || poll.resized || poll.redraw || poll.woken;
 
         // buffer events until another frame is allowed
@@ -132,15 +132,11 @@ where
         // once allowed, wait for a reason to render
         while !pending {
             let now = self.started.elapsed();
-            let timer = self.tree.next_timer_deadline();
-            if timer.is_some_and(|deadline| deadline <= now) {
+            let wake = self.tree.next_wake();
+            if wake.is_some_and(|wake| wake <= now) {
                 break;
             }
-            let events = self.poll(
-                context,
-                timer.map(|deadline| deadline - now),
-                &mut inputs[input_count..],
-            )?;
+            let events = self.poll(context, wake.map(|wake| wake - now), &mut inputs[input_count..])?;
             input_count += events.input_count;
             pending |= needs_frame(events);
         }
@@ -283,11 +279,13 @@ where
                 protocol::Event::Key(key) => {
                     let modifiers = to_modifiers(key.modifiers);
                     let logical = match key.code {
-                        protocol::KeyCode::Character(character) => Some(Key::Character(if modifiers.shift() {
-                            key.shifted.unwrap_or(character)
-                        } else {
-                            character
-                        })),
+                        protocol::KeyCode::Character(character) => {
+                            Some(Key::Character(if modifiers.contains(Modifiers::SHIFT) {
+                                key.shifted.unwrap_or(character)
+                            } else {
+                                character
+                            }))
+                        }
                         protocol::KeyCode::Escape => Some(Key::Escape),
                         protocol::KeyCode::Enter => Some(Key::Enter),
                         protocol::KeyCode::Tab => Some(Key::Tab),
@@ -307,7 +305,7 @@ where
                     };
                     match logical {
                         Some(Key::Character(character))
-                            if !modifiers.control() && !modifiers.alt() && !modifiers.super_key() =>
+                            if !modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
                         {
                             (!key.text && key.kind != protocol::KeyKind::Release).then(|| Input::Text(character.into()))
                         }

@@ -1,26 +1,15 @@
+use std::time::Duration;
+
 use super::*;
 
+#[derive(Default)]
 pub struct Dock {
     pub selected: usize,
-    pub phase: f32,
-    pub running: bool,
-}
-
-impl Default for Dock {
-    fn default() -> Self {
-        Self {
-            selected: 0,
-            phase: 0.0,
-            running: true,
-        }
-    }
 }
 
 impl Dock {
-    pub fn build(&mut self, mut ui: Ui<'_>, tabs: &[(&str, usize)], controls: impl FnOnce(Ui<'_>, usize)) {
-        if self.running {
-            self.phase = ui.animate_loop(Tween::new(24.0, Easing::LINEAR));
-        }
+    pub fn build(&mut self, ui: Ui<'_>, tabs: &[(&str, usize)], controls: impl FnOnce(Ui<'_>, usize)) -> f32 {
+        let mut phase = ui.interval(Duration::from_secs(24));
         let target = ui.parent_id();
         let mut shell = ui
             .place(
@@ -55,9 +44,10 @@ impl Dock {
                 let mut button = row.child().item(flex::item().width(40.0).height(40.0)).ui();
                 let press = button.interact(interact::press());
                 if press.clicked {
-                    self.running = !self.running;
+                    phase.set_paused(!phase.paused());
                 }
-                let stops = if self.running {
+                let running = !phase.paused();
+                let stops = if running {
                     [
                         GradientStop::new(0.0, Color::rgb(218, 76, 87)),
                         GradientStop::new(0.5, Color::rgb(183, 43, 61)),
@@ -79,7 +69,6 @@ impl Dock {
                         ))
                         .radius(10.0),
                 );
-                let running = self.running;
                 let pressed = press.active;
                 button.paint(move |cx, area| {
                     let x = area.x + area.width * 0.5;
@@ -118,5 +107,6 @@ impl Dock {
             );
         }
         controls(toolbar.child().ui(), self.selected);
+        phase.phase()
     }
 }

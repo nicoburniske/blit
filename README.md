@@ -35,47 +35,66 @@ each frame, blit:
 - paints each node (usually recording draw commands) with its resolved area
 
 ```rust
-use blit::KeyboardEvent;
+use blit::{KeyboardEvent, Sides};
 use blit_tui::{
+    Ui,
     color::Color,
     interact,
-    layout::{Justify, flex},
-    text::{HorizontalAlign, Text, TextAttributes, TextOptions},
+    layout::{Align, center, flex},
+    text::{Text, TextAttributes},
     widgets::block::{Block, Border},
 };
 
 fn main() -> std::io::Result<()> {
-    blit_tui::run(|ui| {
-        // layout arranges the root's children in a column, pad insets them
-        let mut root = ui.layout(flex::column().gap(1)).pad(1);
+    // state is plain data that you own
+    let mut count = 0;
 
-        let quit = {
-            let mut header = root.child().layout(flex::row().justify(Justify::SpaceBetween)).pad(1);
-
-            // insert draws content directly on the node
-            header.insert(Block::new().border(Border::new(Color::BLUE)));
-
-            // title
-            header
-                .child()
-                .insert(Text::new("hello from blit!").attributes(TextAttributes::BOLD));
-
-            let mut button = header.child().item(flex::item().width(8).height(1)).ui();
-            let press = button.interact(interact::press());
-            button.insert(Block::new().background(Color::BLUE));
-            button.insert(
-                Text::new("quit").options(TextOptions::new().horizontal_align(HorizontalAlign::Center)),
-            );
-            press.clicked
-        };
-        let quit_key = root.interact(interact::keyboard(|input| match input {
+    // runs every frame and rebuilds the whole ui
+    blit_tui::run(|mut ui| {
+        // interactions return their response immediately
+        let quit = ui.interact(interact::keyboard(|input| match input {
             KeyboardEvent::Text("q") => Some(()),
             _ => None,
         }));
-        if quit || quit_key.is_some() {
-            root.context_mut().quit = true;
+        if quit.is_some() {
+            ui.context_mut().quit = true;
         }
+
+        // layouts arrange children, pad insets them
+        let mut root = ui.layout(center::new());
+        let mut card = root.child().layout(flex::column().gap(1).align(Align::Center)).pad(1);
+
+        // insert draws content on the node itself
+        card.insert(Block::new().border(Border::new(Color::BLUE)));
+        card.child()
+            .insert(Text::new("hello from blit!").attributes(TextAttributes::BOLD));
+
+        // a container borrows its parent until it goes out of scope
+        {
+            let mut row = card.child().layout(flex::row().gap(2).align(Align::Center));
+            if button(row.child().ui(), "-") {
+                count -= 1;
+            }
+            row.child().insert(Text::new(format_args!("{count}")));
+            if button(row.child().ui(), "+") {
+                count += 1;
+            }
+        }
+
+        card.child()
+            .insert(Text::new("press q to quit").color(Color::DARK_GRAY));
     })
+}
+
+// a component is a function that takes a Ui
+fn button(mut ui: Ui<'_>, label: &str) -> bool {
+    let press = ui.interact(interact::press());
+    let color = if press.hovered { Color::LIGHT_BLUE } else { Color::BLUE };
+
+    let mut button = ui.layout(flex::row()).pad(Sides::x(1));
+    button.insert(Block::new().background(color));
+    button.child().insert(Text::new(label).color(Color::BLACK));
+    press.clicked
 }
 ```
 

@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn last_child_closes_the_parents_it_took_over() {
+    // returns a node two levels below the one it was given
+    fn nested(ui: Ui<'_>) -> Ui<'_> {
+        let mut outer = ui.layout(Column);
+        outer.child().insert(Fill('T', Size::uniform(1.0)));
+        outer.into_child().layout(Column).into_child().ui()
+    }
+    let (mut tree, mut context) = tree(Size::new(4.0, 8.0));
+    let mut build = || {
+        render(&mut tree, &mut context, |ui: Ui<'_>| {
+            let mut root = ui.layout(Column);
+            let inner = {
+                let mut inner = nested(root.child().ui()).layout(Column);
+                inner.child().insert(Fill('A', Size::uniform(1.0)));
+                inner.id()
+            };
+            // a sibling built after the nested node stays outside it
+            root.child().insert(Fill('B', Size::uniform(1.0)));
+            inner
+        })
+    };
+    assert_eq!(build(), build());
+    assert_eq!(
+        context.commands,
+        [
+            Paint('T', Rect::new(0.0, 0.0, 1.0, 1.0)),
+            Paint('A', Rect::new(0.0, 1.0, 1.0, 1.0)),
+            Paint('B', Rect::new(0.0, 2.0, 1.0, 1.0)),
+        ]
+    );
+}
+
+#[test]
 fn local_bounds_apply_to_content_and_layouts() {
     let (mut tree, mut context) = tree(Size::new(8.0, 6.0));
     for with_layout in [false, true] {

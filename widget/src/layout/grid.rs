@@ -58,7 +58,10 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                     || cx.fit(child, Axis::Horizontal),
                     |w| {
                         let w = w.max(T::ZERO);
-                        Fit::exact(cx.limits(child, Axis::Horizontal).map_or(w, |(min, max)| w.clamp(min, max)))
+                        Fit::exact(
+                            cx.limits(child, Axis::Horizontal)
+                                .map_or(w, |(min, max)| w.clamp(min, max)),
+                        )
                     },
                 );
                 let span = item.column_span as usize;
@@ -171,7 +174,10 @@ impl<T: Scalar> Layout<T> {
             || cx.fit(child, Axis::Vertical),
             |h| {
                 let h = h.max(T::ZERO);
-                Fit::exact(cx.limits(child, Axis::Vertical).map_or(h, |(min, max)| h.clamp(min, max)))
+                Fit::exact(
+                    cx.limits(child, Axis::Vertical)
+                        .map_or(h, |(min, max)| h.clamp(min, max)),
+                )
             },
         )
     }

@@ -280,10 +280,8 @@ impl<A: Application> Runner<A> {
             return;
         }
         let time = self.started_at.elapsed();
-        let timer_due = self.tree.next_timer_deadline().is_some_and(|deadline| time >= deadline);
         if self.inputs.is_empty()
-            && !self.tree.has_pending_redraw()
-            && !timer_due
+            && self.tree.next_wake().is_none_or(|wake| wake > time)
             && self.context.as_mut().pending_paste.is_none()
             && !self.context.as_mut().quit
         {
@@ -553,7 +551,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                     _ => None,
                 };
                 if let Some(key) = key {
-                    if event.state == ElementState::Pressed && self.modifiers.control() {
+                    if event.state == ElementState::Pressed && self.modifiers.contains(Modifiers::CONTROL) {
                         let scale = match key {
                             Key::Character('+') | Key::Character('=') => Some(self.ui_scale + 0.25),
                             Key::Character('-') => Some(self.ui_scale - 0.25),
@@ -572,10 +570,13 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                         repeat: event.repeat,
                     }));
                 }
+                let non_text = if cfg!(target_os = "macos") {
+                    Modifiers::CONTROL | Modifiers::SUPER
+                } else {
+                    Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER
+                };
                 if event.state == ElementState::Pressed
-                    && !self.modifiers.control()
-                    && (cfg!(target_os = "macos") || !self.modifiers.alt())
-                    && !self.modifiers.super_key()
+                    && !self.modifiers.intersects(non_text)
                     && let Some(text) = event.text
                     && !text.chars().any(char::is_control)
                 {
@@ -610,14 +611,12 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             return;
         }
         let now = self.started_at.elapsed();
-        if self.tree.has_pending_redraw()
-            || self.tree.next_timer_deadline().is_some_and(|deadline| deadline <= now)
-            || !self.inputs.is_empty()
-        {
+        let wake = self.tree.next_wake();
+        if wake.is_some_and(|wake| wake <= now) || !self.inputs.is_empty() {
             self.window.request_redraw();
             event_loop.set_control_flow(ControlFlow::Wait);
-        } else if let Some(deadline) = self.tree.next_timer_deadline() {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.started_at + deadline));
+        } else if let Some(wake) = wake {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.started_at + wake));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }

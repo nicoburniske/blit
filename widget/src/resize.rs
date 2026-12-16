@@ -18,13 +18,21 @@ pub enum ResizeEdge {
     Corner,
 }
 
-/// what a grip builder needs to draw itself
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResizeGrip {
+/// grip node handle and interaction state
+#[must_use]
+pub struct ResizeGrip<'a, C: Context> {
+    pub ui: Ui<'a, C>,
     pub edge: ResizeEdge,
     pub hovered: bool,
     /// pressed or being dragged
     pub active: bool,
+}
+
+#[derive(Clone, Copy)]
+struct GripState {
+    edge: ResizeEdge,
+    hovered: bool,
+    active: bool,
 }
 
 blit::builder! {
@@ -35,7 +43,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Resize<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> ResizeContent<'a, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> ResizeParts<'_, C>
     where
         C: Context<Scalar = T>,
     {
@@ -46,7 +54,7 @@ impl<T: Scalar> Resize<'_, T> {
             let id = ui.resolve(scope, key);
             let mut part = ui.node(id);
             let (press, drag) = (part.interact(interact::press()), part.interact(interact::drag()));
-            let grip = ResizeGrip {
+            let grip = GripState {
                 edge,
                 hovered: press.hovered,
                 active: press.active || drag.active,
@@ -66,40 +74,39 @@ impl<T: Scalar> Resize<'_, T> {
             size: state.size,
             grip_size: self.grip_size,
         });
-        ResizeContent(ResizeGrips {
+        ResizeParts {
             shell,
             scope,
             grips: [right, bottom, corner],
-        })
+            next: 0,
+        }
     }
 }
 
 #[must_use]
-pub struct ResizeContent<'a, C: Context>(ResizeGrips<'a, C>);
-
-impl<'a, C: Context> ResizeContent<'a, C> {
-    pub fn content(mut self, content: impl FnOnce(Ui<'_, C>)) -> ResizeGrips<'a, C> {
-        content(self.0.shell.child().item(Item::Content).ui());
-        self.0
-    }
-}
-
-#[must_use]
-pub struct ResizeGrips<'a, C: Context> {
+pub struct ResizeParts<'a, C: Context> {
     shell: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
-    grips: [ResizeGrip; 3],
+    grips: [GripState; 3],
+    next: u8,
 }
 
-impl<C: Context> ResizeGrips<'_, C> {
-    pub fn grip(mut self, mut grip: impl FnMut(Ui<'_, C>, ResizeGrip)) {
-        for (item, grip_id, handle) in [
-            (Item::Right, 1, self.grips[0]),
-            (Item::Bottom, 2, self.grips[1]),
-            (Item::Corner, 3, self.grips[2]),
-        ] {
-            grip(self.shell.child().key(self.scope, grip_id).item(item).ui(), handle);
-        }
+impl<'a, C: Context> ResizeParts<'a, C> {
+    pub fn next_grip(&mut self) -> Option<ResizeGrip<'_, C>> {
+        let index = self.next as usize;
+        let &(item, key) = [(Item::Right, 1u8), (Item::Bottom, 2), (Item::Corner, 3)].get(index)?;
+        self.next += 1;
+        let grip = self.grips[index];
+        Some(ResizeGrip {
+            ui: self.shell.child().key(self.scope, key).item(item).ui(),
+            edge: grip.edge,
+            hovered: grip.hovered,
+            active: grip.active,
+        })
+    }
+
+    pub fn content(self) -> Ui<'a, C> {
+        self.shell.into_child().item(Item::Content).ui()
     }
 }
 

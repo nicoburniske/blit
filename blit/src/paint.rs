@@ -28,13 +28,8 @@ pub fn insert_paint<C: Context, F>(tree: &mut Tree<C>, node: NodeId, paint: F)
 where
     F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,
 {
-    fn run<C: Context, F>(
-        bump: &BumpArena,
-        scratch: &ScratchBuffer,
-        id: BumpId,
-        context: &mut C,
-        area: Rect<C::Scalar>,
-    ) where
+    fn run<C: Context, F>(bump: &BumpArena, scratch: &ScratchBuffer, id: BumpId, context: &mut C, area: Rect<C::Scalar>)
+    where
         F: Fn(&mut PaintCx<'_, C>, Rect<C::Scalar>) + 'static,
     {
         (bump.load::<F>(id))(&mut PaintCx { scratch, context }, area);

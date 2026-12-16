@@ -1,5 +1,3 @@
-use std::ops::{BitOr, BitOrAssign};
-
 use blit::{Content, Paint, PhysicalRect, StrSource};
 
 use crate::{
@@ -157,34 +155,13 @@ pub enum BorderStyle {
     Heavy,
 }
 
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BorderSides(pub u8);
-
-impl BorderSides {
-    pub const NONE: Self = Self(0);
-    pub const TOP: Self = Self(1 << 0);
-    pub const RIGHT: Self = Self(1 << 1);
-    pub const BOTTOM: Self = Self(1 << 2);
-    pub const LEFT: Self = Self(1 << 3);
-    pub const ALL: Self = Self(Self::TOP.0 | Self::RIGHT.0 | Self::BOTTOM.0 | Self::LEFT.0);
-
-    pub const fn contains(self, sides: Self) -> bool {
-        self.0 & sides.0 == sides.0
-    }
-}
-
-impl BitOr for BorderSides {
-    type Output = Self;
-
-    fn bitor(self, rhs: Self) -> Self::Output {
-        Self(self.0 | rhs.0)
-    }
-}
-
-impl BitOrAssign for BorderSides {
-    fn bitor_assign(&mut self, rhs: Self) {
-        self.0 |= rhs.0;
+blit::flags! {
+    pub BorderSides(u8) {
+        TOP = 1 << 0,
+        RIGHT = 1 << 1,
+        BOTTOM = 1 << 2,
+        LEFT = 1 << 3,
+        ALL = Self::TOP.0 | Self::RIGHT.0 | Self::BOTTOM.0 | Self::LEFT.0,
     }
 }
 

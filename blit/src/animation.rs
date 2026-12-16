@@ -7,6 +7,14 @@ pub enum Animation {
     Spring(Spring),
 }
 
+impl Animation {
+    /// whether targets are reached at once, as with a zero duration
+    pub fn is_instant(&self) -> bool {
+        let (Self::Tween(Tween { duration, .. }) | Self::Spring(Spring { duration, .. })) = *self;
+        duration.max(0.0) == 0.0
+    }
+}
+
 impl Default for Animation {
     fn default() -> Self {
         Self::Tween(Tween::default())
@@ -26,29 +34,6 @@ impl From<Spring> for Animation {
 }
 
 builder! {
-    /// controls how scalar motion starts and retargets
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct AnimationOptions {
-        new(),
-        /// starting value when first registered with `Ui::animate`
-        #[into]
-        initial: Option<f32> = None,
-        /// discards carried velocity when retargeting
-        restart: bool = false,
-        /// initial spring speed or fading tween momentum in coordinate units per second
-        /// `None` carries the current velocity unless restarting
-        /// `Some(v)` overrides it even when `v` is zero or `restart` is true
-        /// zero removes carried momentum but a tween still follows its easing
-        #[into]
-        velocity: Option<f32> = None,
-        /// seconds to hold the current value before moving toward a new target
-        /// starts from rest unless `velocity` is set
-        /// ignored by zero duration animations
-        delay: f32 = 0.0,
-    }
-}
-
-builder! {
     /// an easing curve with a duration specifying the time to reach the target
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct Tween {
@@ -57,6 +42,11 @@ builder! {
             duration: f32,
             easing: Easing,
         ),
+        /// seconds to hold the current value before moving toward a new target from rest
+        /// ignored by zero duration animations
+        delay: f32 = 0.0,
+        /// discards carried velocity when retargeting
+        restart: bool = false,
     }
 }
 
@@ -68,12 +58,56 @@ builder! {
             /// undamped period in seconds controlling the response speed
             duration: f32,
             /// positive overshoots, zero is critically damped and negative is overdamped
+            /// 1.0 is undamped and never settles
             bounce: f32,
         ),
         /// absolute distance tolerance below which the spring can settle
         rest_distance: f32 = 0.001,
         /// absolute speed tolerance below which the spring can settle
         rest_speed: f32 = 0.001,
+        /// seconds to hold the current value before moving toward a new target from rest
+        /// ignored by zero duration animations
+        delay: f32 = 0.0,
+        /// discards carried velocity when retargeting
+        restart: bool = false,
+    }
+}
+
+/// a value moving toward its target, from [`Ui::animate`]
+#[must_use = "read the animated value with `value()`"]
+pub struct Animated<'a> {
+    animations: &'a CallTable<Animator<f32, 1>>,
+    index: usize,
+    now: Duration,
+    value: f32,
+    created: bool,
+}
+
+impl Animated<'_> {
+    /// the value at this build
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
+    /// starts from `value` rather than the target when first registered
+    pub fn initial(mut self, value: f32) -> Self {
+        if self.created {
+            let now = self.now;
+            self.value = self.animations.with_mut(self.index, |animator| {
+                let (targets, animation) = (animator.targets, animator.kind.animation());
+                *animator = Animator::new([value], animation);
+                animator.advance(targets, [true], animation, now, true).0[0]
+            });
+        }
+        self
+    }
+
+    /// launches now from the current value at `velocity` in units per second, ending any delay
+    /// a spring starts at that speed and a tween fades it out as momentum
+    pub fn set_velocity(&mut self, velocity: f32) {
+        let now = self.now;
+        self.animations
+            .with_mut(self.index, |animator| animator.set_velocity(0, velocity, now));
     }
 }
 
@@ -83,13 +117,8 @@ builder! {
     pub struct Motion {
         new(#[into] animation: Animation),
         properties: MotionProps = MotionProps::NONE,
-        /// discards carried velocity when retargeting
-        restart: bool = false,
         /// animate during window resize instead of snapping to the new layout
         resize: bool = false,
-        /// seconds to hold the current layout before moving toward a new one from rest
-        /// ignored by zero duration animations
-        delay: f32 = 0.0,
         /// while moving to a new parent or anchor, paints above everything under this target,
         /// which is ignored unless it was built before the node
         #[into]
@@ -134,158 +163,54 @@ impl Motion {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MotionProps(u8);
-
-impl MotionProps {
-    pub const NONE: Self = Self(0);
-    pub const X: Self = Self(1 << 0);
-    pub const Y: Self = Self(1 << 1);
-    pub const WIDTH: Self = Self(1 << 2);
-    pub const HEIGHT: Self = Self(1 << 3);
-    pub const POSITION: Self = Self(Self::X.0 | Self::Y.0);
-    pub const SIZE: Self = Self(Self::WIDTH.0 | Self::HEIGHT.0);
-    pub const LAYOUT: Self = Self(Self::POSITION.0 | Self::SIZE.0);
-
-    pub const fn intersects(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-
-    pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
+flags! {
+    pub MotionProps(u8) {
+        X = 1 << 0,
+        Y = 1 << 1,
+        WIDTH = 1 << 2,
+        HEIGHT = 1 << 3,
+        POSITION = Self::X.0 | Self::Y.0,
+        SIZE = Self::WIDTH.0 | Self::HEIGHT.0,
+        LAYOUT = Self::POSITION.0 | Self::SIZE.0,
     }
 }
 
-impl BitOr for MotionProps {
-    type Output = Self;
-
-    fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-impl BitOrAssign for MotionProps {
-    fn bitor_assign(&mut self, other: Self) {
-        self.0 |= other.0;
-    }
-}
-
-/// easing as a cubic bezier or a function
-#[derive(Clone, Copy, Debug)]
-pub enum Easing {
-    /// control points `[x1, y1, x2, y2]`
-    /// x coordinates are between zero and one and y may overshoot
-    Bezier([f32; 4]),
-    /// receives progress in `0..=1` and returns `(value, slope)`
-    /// value must start at zero and end at one
-    /// slope is the derivative with respect to progress
-    Function(fn(f32) -> (f32, f32)),
-}
+/// easing as a cubic bezier with control points `[x1, y1, x2, y2]`
+/// x coordinates are between zero and one and y may overshoot
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Easing(pub [f32; 4]);
 
 impl Easing {
-    pub const LINEAR: Self = Self::Bezier([0.0, 0.0, 1.0, 1.0]);
-    pub const EASE_IN_QUAD: Self = Self::Bezier([1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0 / 3.0]);
-    pub const EASE_OUT_QUAD: Self = Self::Bezier([1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0]);
-    pub const EASE: Self = Self::Bezier([0.25, 0.1, 0.25, 1.0]);
-    pub const EASE_IN: Self = Self::Bezier([0.42, 0.0, 1.0, 1.0]);
-    pub const EASE_OUT: Self = Self::Bezier([0.0, 0.0, 0.58, 1.0]);
-    pub const EASE_IN_OUT: Self = Self::Bezier([0.42, 0.0, 0.58, 1.0]);
-    pub const EASE_IN_CUBIC: Self = Self::Bezier([0.32, 0.0, 0.67, 0.0]);
-    pub const EASE_OUT_CUBIC: Self = Self::Bezier([0.33, 1.0, 0.68, 1.0]);
-    pub const EASE_IN_OUT_CUBIC: Self = Self::Bezier([0.65, 0.0, 0.35, 1.0]);
-    pub const EASE_OUT_EXPO: Self = Self::Bezier([0.16, 1.0, 0.3, 1.0]);
+    pub const LINEAR: Self = Self([0.0, 0.0, 1.0, 1.0]);
+    pub const EASE_IN_QUAD: Self = Self([1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0 / 3.0]);
+    pub const EASE_OUT_QUAD: Self = Self([1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0]);
+    pub const EASE: Self = Self([0.25, 0.1, 0.25, 1.0]);
+    pub const EASE_IN: Self = Self([0.42, 0.0, 1.0, 1.0]);
+    pub const EASE_OUT: Self = Self([0.0, 0.0, 0.58, 1.0]);
+    pub const EASE_IN_OUT: Self = Self([0.42, 0.0, 0.58, 1.0]);
+    pub const EASE_IN_CUBIC: Self = Self([0.32, 0.0, 0.67, 0.0]);
+    pub const EASE_OUT_CUBIC: Self = Self([0.33, 1.0, 0.68, 1.0]);
+    pub const EASE_IN_OUT_CUBIC: Self = Self([0.65, 0.0, 0.35, 1.0]);
+    pub const EASE_OUT_EXPO: Self = Self([0.16, 1.0, 0.3, 1.0]);
 
-    /// returns the eased value and its derivative
-    /// bezier slopes are capped at 1000 in either direction
-    #[inline]
-    pub fn sample(self, value: f32) -> (f32, f32) {
-        const MAX_SLOPE: f64 = 1000.0;
-
-        let [x1, y1, x2, y2] = match self {
-            Self::Bezier(points) => points,
-            Self::Function(sample) => return sample(value),
-        };
+    /// returns the eased value for progress in `0..=1`
+    pub fn value(self, progress: f32) -> f32 {
+        let [x1, y1, x2, y2] = self.0;
         if x1 == y1 && x2 == y2 {
-            return (value, 1.0);
+            return progress;
         }
+        if progress <= 0.0 {
+            return 0.0;
+        }
+        if progress >= 1.0 {
+            return 1.0;
+        }
+        let t = solve(self, progress);
         let [y1, y2] = [y1, y2].map(f64::from);
-        let value = value as f64;
         let cy = 3.0 * y1;
         let by = 3.0 * (y2 - y1) - cy;
         let ay = 1.0 - cy - by;
-        if x1 == 1.0 / 3.0 && x2 == 2.0 / 3.0 {
-            // a linear time axis needs no inversion
-            let amount = if value <= 0.0 {
-                0.0
-            } else if value >= 1.0 {
-                1.0
-            } else {
-                ((ay * value + by) * value + cy) * value
-            };
-            let slope = ((3.0 * ay * value + 2.0 * by) * value + cy).clamp(-MAX_SLOPE, MAX_SLOPE);
-            return (amount as f32, slope as f32);
-        }
-        let [x1, x2] = [x1, x2].map(f64::from);
-        let cx = 3.0 * x1;
-        let bx = 3.0 * (x2 - x1) - cx;
-        let ax = 1.0 - cx - bx;
-        let mut low = 0.0;
-        let mut high = 1.0;
-        let mut t = value.clamp(0.0, 1.0);
-        for _ in 0..32 {
-            let error = ((ax * t + bx) * t + cx) * t - value;
-            let derivative = (3.0 * ax * t + 2.0 * bx) * t + cx;
-            if error.abs() <= derivative.abs() * 1e-10 {
-                break;
-            }
-            if error < 0.0 {
-                low = t;
-            } else {
-                high = t;
-            }
-            let next = t - error / derivative;
-            t = if next > low && next < high {
-                next
-            } else {
-                (low + high) * 0.5
-            };
-        }
-        let dx = (3.0 * ax * t + 2.0 * bx) * t + cx;
-        let dy = (3.0 * ay * t + 2.0 * by) * t + cy;
-        let slope = if dx > 0.0 {
-            dy / dx
-        } else if t == 0.0 && y1 == 0.0 && x2 > 0.0 {
-            y2 / x2
-        } else if t == 1.0 && y2 == 1.0 && x1 < 1.0 {
-            (1.0 - y1) / (1.0 - x1)
-        } else if dy == 0.0 {
-            0.0
-        } else {
-            dy.signum() * MAX_SLOPE
-        }
-        .clamp(-MAX_SLOPE, MAX_SLOPE);
-        let amount = if value <= 0.0 {
-            0.0
-        } else if value >= 1.0 {
-            1.0
-        } else {
-            ((ay * t + by) * t + cy) * t
-        };
-        (amount as f32, slope as f32)
-    }
-}
-
-impl PartialEq for Easing {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Bezier(a), Self::Bezier(b)) => a == b,
-            (Self::Function(a), Self::Function(b)) => core::ptr::fn_addr_eq(*a, *b),
-            _ => false,
-        }
+        (((ay * t + by) * t + cy) * t) as f32
     }
 }
 
@@ -299,47 +224,31 @@ impl Default for Easing {
 // internals
 //
 
-pub struct AnimationState {
-    pub call: Call,
-    pub playback: Playback,
-    pub seen: bool,
-}
-
-impl AnimationState {
-    pub fn update(animations: &mut Vec<Self>, mut call: Call, initial: f32) -> &mut Self {
-        let index = loop {
-            match animations.binary_search_by_key(&call, |animation| animation.call) {
-                Ok(index) if animations[index].seen => call.repeat += 1,
-                Ok(index) => break index,
-                Err(index) => {
-                    animations.insert(
-                        index,
-                        Self {
-                            call,
-                            playback: Playback::Target(Animator::new([initial], Animation::default())),
-                            seen: false,
-                        },
-                    );
-                    break index;
-                }
-            }
-        };
-        let animation = &mut animations[index];
-        animation.seen = true;
-        animation
+#[inline(never)]
+pub fn animate_target<'a>(
+    state: &'a BuildState,
+    now: Duration,
+    target_id: Id,
+    target: f32,
+    animation: Animation,
+    location: &'static Location<'static>,
+) -> Animated<'a> {
+    let animations = &state.animations;
+    let mut created = false;
+    let index = animations.resolve(Call::new(target_id, location), || {
+        created = true;
+        Animator::new([target], animation)
+    });
+    let value = animations.with_mut(index, |animator| {
+        animator.advance([target], [true], animation, now, true).0[0]
+    });
+    Animated {
+        animations,
+        index,
+        now,
+        value,
+        created,
     }
-
-    pub fn is_active(&self) -> bool {
-        match &self.playback {
-            Playback::Target(animator) => animator.is_active(),
-            Playback::Loop { .. } => true,
-        }
-    }
-}
-
-pub enum Playback {
-    Target(Animator<f32, 1>),
-    Loop { tween: Tween, time: f64, value: f32 },
 }
 
 pub struct MotionState<T: Scalar> {
@@ -379,12 +288,6 @@ impl<T: Scalar> MotionState<T> {
         commit: bool,
     ) -> ([T; 4], MotionProps) {
         let targets = [target.x, target.y, target.width, target.height];
-        let options = AnimationOptions {
-            initial: None,
-            restart: config.restart,
-            velocity: None,
-            delay: config.delay,
-        };
         if !self.initialized || (resized && !config.resize) {
             if commit {
                 self.animator = Animator::new(targets, config.animation);
@@ -397,7 +300,6 @@ impl<T: Scalar> MotionState<T> {
             targets,
             properties.map(|p| config.properties.intersects(p)),
             config.animation,
-            options,
             now,
             commit,
         );
@@ -417,4 +319,39 @@ impl<T: Scalar> MotionState<T> {
         }
         (values, animated)
     }
+}
+
+/// the curve parameter where the time axis of `easing` reaches `progress`
+pub fn solve(Easing([x1, _, x2, _]): Easing, progress: f32) -> f64 {
+    let progress = progress as f64;
+    // a linear time axis needs no inversion
+    if x1 == 1.0 / 3.0 && x2 == 2.0 / 3.0 {
+        return progress;
+    }
+    let [x1, x2] = [x1, x2].map(f64::from);
+    let cx = 3.0 * x1;
+    let bx = 3.0 * (x2 - x1) - cx;
+    let ax = 1.0 - cx - bx;
+    let mut low = 0.0;
+    let mut high = 1.0;
+    let mut t = progress.clamp(0.0, 1.0);
+    for _ in 0..32 {
+        let error = ((ax * t + bx) * t + cx) * t - progress;
+        let derivative = (3.0 * ax * t + 2.0 * bx) * t + cx;
+        if error.abs() <= derivative.abs() * 1e-10 {
+            break;
+        }
+        if error < 0.0 {
+            low = t;
+        } else {
+            high = t;
+        }
+        let next = t - error / derivative;
+        t = if next > low && next < high {
+            next
+        } else {
+            (low + high) * 0.5
+        };
+    }
+    t
 }

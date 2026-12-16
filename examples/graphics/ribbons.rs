@@ -36,7 +36,9 @@ impl View {
     pub const TITLE: &str = "ribbons";
 
     pub fn controls(&mut self, ui: Ui<'_>) {
-        let mut row = ui.layout(flex::row().gap(sz::SM).align(Align::Center)).pad(Sides::new().left(sz::SM));
+        let mut row = ui
+            .layout(flex::row().gap(sz::SM).align(Align::Center))
+            .pad(Sides::new().left(sz::SM));
         row.child()
             .item(flex::item().width(1.0).height(24.0))
             .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));
@@ -45,14 +47,17 @@ impl View {
         }
     }
 
-    pub fn build(&mut self, ui: Ui<'_>, phase: f32) -> bool {
-        let angle = ((phase * std::f32::consts::TAU).sin() - (self.previous_phase * std::f32::consts::TAU).sin()) * 0.3;
-        let (sine, cosine) = angle.sin_cos();
-        let [x, y, z] = self.axis;
-        self.axis = [x, y * cosine - z * sine, y * sine + z * cosine];
-        self.previous_phase = phase;
+    pub fn build(&mut self, ui: Ui<'_>, phase: f32) {
         let mut stage = ui.layout(());
         let drag = stage.interact(interact::drag());
+        if !drag.active {
+            let angle =
+                ((phase * std::f32::consts::TAU).sin() - (self.previous_phase * std::f32::consts::TAU).sin()) * 0.3;
+            let (sine, cosine) = angle.sin_cos();
+            let [x, y, z] = self.axis;
+            self.axis = [x, y * cosine - z * sine, y * sine + z * cosine];
+        }
+        self.previous_phase = phase;
         let area = stage.area();
         if (drag.delta.x != 0.0 || drag.delta.y != 0.0)
             && let Some(area) = area
@@ -113,7 +118,6 @@ impl View {
                 .child()
                 .insert(Text::new("5px blur").style(TextStyle::new().size(sz::SM).color(colors::TEXT)));
         }
-        drag.activated
     }
 }
 
