@@ -540,7 +540,7 @@ impl<C: Context> Tree<C> {
 
 impl<C: Context> Tree<C> {
     /// pushes a node and assigns `id` to it
-    #[inline(always)]
+    #[inline(always)] // fold parent branch into spawn_site and spawn_keyed
     fn push_node(&mut self, parent: Option<NodeId>, id: Id, mark: Mark) -> NodeId {
         let node = NodeId::new(self.nodes.len());
         let place_scope = parent.map_or(node, |parent| self.nodes[parent.index()].place_scope);

@@ -37,7 +37,6 @@ impl Bump {
         offset
     }
 
-    #[inline]
     pub fn extend<T: Copy>(&mut self, mut values: impl ExactSizeIterator<Item = T>) -> Slice<T> {
         let len = u32::try_from(values.len()).expect("too much bump data");
         let offset = self.allocate::<T>(len as usize);
@@ -113,7 +112,6 @@ impl Bump {
         self.blocks.len() * size_of::<Block>()
     }
 
-    #[inline]
     pub fn clear(&mut self) {
         let pointer = self.as_ptr();
         while let Some((offset, drop_value)) = self.drops.pop() {

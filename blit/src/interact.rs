@@ -717,7 +717,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         let count = tree.nodes.len();
         let placements = &tree.placements[..count];
         let mut collect = {
-            #[inline(always)]
+            #[inline(always)] // keep hit collection inside the node loop
             |index: usize, stored: &StoredNode, area: Rect<C::Scalar>| {
                 let id = stored.id;
                 if !stored.interactive {

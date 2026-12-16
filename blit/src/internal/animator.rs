@@ -244,7 +244,6 @@ impl<const N: usize> Kind<N> {
         }
     }
 
-    #[inline]
     fn sample(&self, now: u64) -> ([f32; N], [f32; N], [bool; N]) {
         let (Self::Tween {
             displacement,
