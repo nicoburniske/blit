@@ -349,10 +349,22 @@ impl<T: Scalar> InteractionState<T> {
             *response = config.update(state, cx);
         }
 
-        let kind = self.kinds.register(TypeId::of::<K>(), update::<T, C, K>);
+        fn copy<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(src: &Bump, offset: u32, dst: &mut Bump) -> u32 {
+            // safety: offset identifies a live value of this kind
+            let value = unsafe { *src.get::<(K, K::State, K::Response)>(Offset::new(offset)) };
+            dst.push(value).byte()
+        }
+
+        let kind = self
+            .kinds
+            .register(TypeId::of::<K>(), update::<T, C, K>, copy::<T, C, K>);
         match self.kinds.find(id, Some(kind)) {
             Ok(index) => {
-                self.kinds.mark_requested(index);
+                let slot = &mut self.kinds.slots[index];
+                if slot.order == UNRESOLVED {
+                    slot.order = self.kinds.requested;
+                    self.kinds.requested += 1;
+                }
                 let cell = self.kinds.get_mut::<C, K>(index);
                 cell.0 = config;
                 cell.2
@@ -378,26 +390,7 @@ impl<T: Scalar> InteractionState<T> {
                         time,
                     },
                 );
-                let value = (config, state, response);
-                // reserve first so a panic cannot lose a reused cell
-                self.kinds.slots.reserve(1);
-                let free = &mut self.kinds.kinds[kind as usize].free;
-                let offset = match *free {
-                    Some(offset) => {
-                        let offset = offset.get() - 1;
-                        // safety: free cells of this kind are dead cells of this layout holding the next link
-                        unsafe {
-                            let cell = self
-                                .kinds
-                                .state
-                                .get_mut::<Cell<(K, K::State, K::Response)>>(Offset::new(offset));
-                            *free = cell.next;
-                            *cell = Cell { value };
-                        }
-                        offset
-                    }
-                    None => self.kinds.state.push(Cell { value }).byte(),
-                };
+                let offset = self.kinds.state.push((config, state, response)).byte();
                 self.kinds.insert_requested(bucket, id, kind, offset);
                 response
             }
@@ -629,25 +622,20 @@ impl<T: Scalar> InteractionState<T> {
 
 pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     let retained = &mut tree.interaction.kinds;
-    for slot in &mut retained.slots {
-        slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
-    }
     let Kinds {
-        slots, kinds, state, ..
+        slots,
+        kinds,
+        state,
+        dead,
+        ..
     } = retained;
     let before = slots.len();
-    slots.retain(|slot| {
-        if slot.order != UNRESOLVED {
-            return true;
-        }
-        let free = &mut kinds[slot.kind as usize].free;
-        let cell = state.as_ptr().wrapping_add(slot.offset as usize);
-        // safety: unrequested cells are dead and every cell starts with room for the link
-        unsafe { cell.cast::<Option<NonZeroU32>>().write(*free) };
-        *free = NonZeroU32::new(slot.offset + 1);
-        false
-    });
-    let removed = slots.len() != before;
+    slots.retain(|slot| slot.order != UNRESOLVED);
+    let removed = before - slots.len();
+    *dead += removed;
+    for slot in slots.iter_mut() {
+        slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
+    }
     let nodes = &tree.nodes;
     let key = |slot: &Slot| {
         let end = nodes
@@ -660,8 +648,19 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     if reordered {
         slots.sort_unstable_by_key(key);
     }
+    if slots.is_empty() {
+        state.clear();
+        *dead = 0;
+    } else if *dead > slots.len() && state.used() > 4096 {
+        let mut compacted = Bump::default();
+        for slot in slots.iter_mut() {
+            slot.offset = (kinds[slot.kind as usize].copy)(state, slot.offset, &mut compacted);
+        }
+        *state = compacted;
+        *dead = 0;
+    }
     // table indices only shift when slots are removed or reordered
-    if removed || reordered {
+    if removed != 0 || reordered {
         retained.rebuild();
     }
     retained.requested = 0;
@@ -671,11 +670,13 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
             stored.interactive = true;
         }
     }
-    let retained = &*retained;
     let nodes = &tree.nodes;
+    let slots = &tree.slots;
     let node = |id| {
-        let slot = &retained.slots[retained.find(id, None).ok()?];
-        (slot.node != UNRESOLVED).then_some(slot.node as usize)
+        slots
+            .node(id)
+            .map(NodeId::index)
+            .filter(|&index| nodes[index].interactive)
     };
     // a target that disappears retires its contacts rather than passing them on
     let rebind = |HitTarget { id, .. }| node(id).map(|index| HitTarget { id, node: index as u32 });
@@ -864,35 +865,24 @@ struct Kinds<T> {
     table: Vec<u32>,
     requested: u32,
     kinds: Vec<Kind<T>>,
-    // cells of every kind, reused through each kind's free list
+    // compacted when dead slots outnumber live ones
     state: Bump,
+    dead: usize,
 }
 
 impl<T> Kinds<T> {
     #[inline(never)]
-    fn register(&mut self, type_id: TypeId, update: fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>)) -> u16 {
+    fn register(&mut self, type_id: TypeId, update: UpdateFn<T>, copy: CopyFn) -> u16 {
         let kind = self
             .kinds
             .iter()
             .position(|kind| kind.type_id == type_id)
             .unwrap_or_else(|| {
                 assert!(self.kinds.len() <= u16::MAX as usize, "too many interaction kinds");
-                self.kinds.push(Kind {
-                    type_id,
-                    update,
-                    free: None,
-                });
+                self.kinds.push(Kind { type_id, update, copy });
                 self.kinds.len() - 1
             });
         kind as u16
-    }
-
-    fn mark_requested(&mut self, index: usize) {
-        let slot = &mut self.slots[index];
-        if slot.order == UNRESOLVED {
-            slot.order = self.requested;
-            self.requested += 1;
-        }
     }
 
     #[cold]
@@ -992,15 +982,9 @@ struct Slot {
 
 struct Kind<T> {
     type_id: TypeId,
-    update: fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>),
-    // dead cells of this kind linked by byte offset plus one
-    free: Option<NonZeroU32>,
+    update: UpdateFn<T>,
+    copy: CopyFn,
 }
 
-/// a kind with its state and latest response, which holds the free link once it is dead
-#[derive(Clone, Copy)]
-#[repr(C)]
-union Cell<S: Copy> {
-    value: S,
-    next: Option<NonZeroU32>,
-}
+type UpdateFn<T> = fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>);
+type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;

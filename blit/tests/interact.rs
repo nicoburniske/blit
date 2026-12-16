@@ -634,3 +634,47 @@ fn unmounted_target_cancels_pending_contact() {
     // the ancestor does not inherit the contact
     assert_eq!(step(pointer(Some(1), Move, [30.0, 10.0])), None);
 }
+
+#[test]
+fn compacting_state_preserves_surviving_interactions() {
+    #[derive(Clone, Copy)]
+    struct Large(u64);
+
+    impl<C: Context<Scalar = f32>> Interact<C> for Large {
+        type State = [u64; 8];
+        type Response = (u64, u64);
+
+        fn update(&self, state: &mut [u64; 8], _: &mut InteractCx<'_, f32>) -> (u64, u64) {
+            state[0] += 1;
+            state[7] = self.0;
+            (state[7], state[0])
+        }
+    }
+
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let mut step = |count: usize| {
+        render(&mut tree, &mut context, |ui: Ui<'_>| {
+            let mut root = ui.layout(Overlay);
+            let mut first = (0, 0);
+            for index in 0..count {
+                let value = root
+                    .child()
+                    .key(Scope::ROOT, index)
+                    .ui()
+                    .interact(Large(index as u64 + 10));
+                if index == 0 {
+                    first = value;
+                }
+            }
+            first
+        })
+    };
+
+    assert_eq!(step(128), (10, 1));
+    // dropping almost all slots triggers compaction while keeping the surviving slot's state
+    assert_eq!(step(1), (10, 2));
+    assert_eq!(step(1), (10, 3));
+    // clearing all slots resets storage cleanly
+    assert_eq!(step(0), (0, 0));
+    assert_eq!(step(1), (10, 1));
+}
