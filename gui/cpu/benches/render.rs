@@ -63,11 +63,11 @@ fn text_scroll_churn(bencher: divan::Bencher) {
     // budget fits the 36 visible rows plus header while evicting scrolled off lines
     let mut renderer = make_renderer(48, 256 * 1024);
     let mut tree = Tree::default();
-    let pool: Vec<String> = (0..600)
+    let pool: Vec<String> = (0..600u32)
         .map(|i| {
             format!(
                 "[{i:04}] commit {:08x}  author=user{:02}  message: updated tile damage pass and text cache #{i}",
-                i * 2654435761u32,
+                i.wrapping_mul(2654435761u32),
                 i % 24
             )
         })
