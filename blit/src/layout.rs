@@ -718,12 +718,12 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
     }
 }
 
-pub fn fit<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis) -> Fit<C::Scalar> {
+pub fn fit<C: Context, L: Layout<C>>(cx: &mut LayoutCx<'_, C>, id: BumpId, axis: Axis) -> Fit<C::Scalar> {
     let layout = cx.inner.bump.load::<L>(id);
     layout.fit(cx.inner.as_cx(), axis)
 }
 
-pub fn distribute<'a, C: Context, L: Layout<C>>(cx: &mut LayoutCx<'a, C>, id: BumpId, axis: Axis, extent: C::Scalar) {
+pub fn distribute<C: Context, L: Layout<C>>(cx: &mut LayoutCx<'_, C>, id: BumpId, axis: Axis, extent: C::Scalar) {
     let layout = cx.inner.bump.load::<L>(id);
     layout.distribute(cx.inner.as_cx(), axis, extent);
 }

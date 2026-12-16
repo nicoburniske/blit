@@ -32,7 +32,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Split<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> SplitParts<'a, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> SplitParts<'_, C>
     where
         C: Context<Scalar = T>,
     {

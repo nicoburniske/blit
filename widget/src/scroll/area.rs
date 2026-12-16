@@ -22,7 +22,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Scroll<'_, T> {
-    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> ScrollParts<'ui, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> ScrollParts<'_, C>
     where
         C: Context<Scalar = T>,
     {

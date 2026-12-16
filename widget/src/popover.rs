@@ -39,7 +39,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Popover<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> PopoverParts<'a, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> PopoverParts<'_, C>
     where
         C: Context<Scalar = T>,
     {

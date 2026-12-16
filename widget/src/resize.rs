@@ -43,7 +43,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Resize<'_, T> {
-    pub fn begin<'a, C>(self, mut ui: Ui<'a, C>) -> ResizeParts<'a, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> ResizeParts<'_, C>
     where
         C: Context<Scalar = T>,
     {
