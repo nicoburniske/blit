@@ -13,12 +13,12 @@ pub use self::{
 };
 
 /// a local task queue driven by a platform event loop
-pub struct LocalExecutor<A: 'static> {
+pub struct LocalExecutor<C: 'static, A: 'static> {
     core: Rc<ExecutorCore>,
-    app: PhantomData<fn(&mut A)>,
+    marker: PhantomData<fn(&mut C, &mut A)>,
 }
 
-impl<A: 'static> LocalExecutor<A> {
+impl<C: 'static, A: 'static> LocalExecutor<C, A> {
     /// creates an executor that wakes the platform event loop when tasks are ready
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
@@ -26,17 +26,17 @@ impl<A: 'static> LocalExecutor<A> {
                 tasks: task::TaskExecutor::new(wake),
                 access: Cell::new(AppAccess::Inactive),
             }),
-            app: PhantomData,
+            marker: PhantomData,
         }
     }
 
     /// creates the root task scope for this executor
-    pub fn root(&self) -> TaskScope<A> {
+    pub fn root(&self) -> TaskScope<C, A> {
         scope::root(Rc::downgrade(&self.core))
     }
 
-    /// polls ready tasks with temporary access to `app`
-    pub fn run_ready(&self, app: &mut A) -> bool {
+    /// polls ready tasks with temporary access to `context` and `app`
+    pub fn run_ready(&self, context: &mut C, app: &mut A) -> bool {
         struct ResetAppAccess<'a>(&'a ExecutorCore);
 
         impl Drop for ResetAppAccess<'_> {
@@ -50,7 +50,10 @@ impl<A: 'static> LocalExecutor<A> {
             matches!(executor.access.get(), AppAccess::Inactive),
             "tasks already running"
         );
-        executor.access.set(AppAccess::Available(NonNull::from(app).cast()));
+        executor.access.set(AppAccess::Available {
+            context: NonNull::from(context).cast(),
+            app: NonNull::from(app).cast(),
+        });
         let _reset_app_access = ResetAppAccess(executor);
         executor.tasks.run_ready(|task| {
             if let AppAccess::Borrowed(location) = executor.access.get() {
@@ -73,6 +76,6 @@ struct ExecutorCore {
 #[derive(Clone, Copy)]
 enum AppAccess {
     Inactive,
-    Available(NonNull<()>),
+    Available { context: NonNull<()>, app: NonNull<()> },
     Borrowed(&'static Location<'static>),
 }

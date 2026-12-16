@@ -30,7 +30,11 @@ pub enum Event<T> {
 /// runs the desktop event loop, see [`Session::new`] for initialization
 pub fn run<A: Application>(
     window: WindowAttributes,
-    init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
+    init: impl FnOnce(
+        EventLoopProxy<A::Input>,
+        TaskScope<A::Context, A>,
+        Arc<Window>,
+    ) -> Result<(A, A::Context), GraphicsError>,
 ) -> Result<(), RunError> {
     let Session {
         event_loop,
@@ -55,7 +59,11 @@ impl<A: Application> Session<A> {
     /// creates a session, opens the window, and runs `init` to construct the app and its context
     pub fn new(
         window: WindowAttributes,
-        init: impl FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
+        init: impl FnOnce(
+            EventLoopProxy<A::Input>,
+            TaskScope<A::Context, A>,
+            Arc<Window>,
+        ) -> Result<(A, A::Context), GraphicsError>,
     ) -> Result<Self, RunError> {
         struct Bootstrap<A: Application, F> {
             pending: Option<(WindowAttributes, EventLoopProxy<A::Input>, F)>,
@@ -66,7 +74,11 @@ impl<A: Application> Session<A> {
         impl<A, F> ApplicationHandler<Event<A::Input>> for Bootstrap<A, F>
         where
             A: Application,
-            F: FnOnce(EventLoopProxy<A::Input>, TaskScope<A>, Arc<Window>) -> Result<(A, A::Context), GraphicsError>,
+            F: FnOnce(
+                EventLoopProxy<A::Input>,
+                TaskScope<A::Context, A>,
+                Arc<Window>,
+            ) -> Result<(A, A::Context), GraphicsError>,
         {
             fn resumed(&mut self, event_loop: &ActiveEventLoop) {
                 let Some((window, input, init)) = self.pending.take() else {
@@ -179,7 +191,7 @@ impl<A: Application> Session<A> {
 
 struct Runner<A: Application> {
     app: A,
-    executor: LocalExecutor<A>,
+    executor: LocalExecutor<A::Context, A>,
     context: A::Context,
     stages: Stages,
     tree: Tree<A::Context>,
@@ -364,7 +376,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 self.app.input(input);
                 true
             }
-            Event::TasksReady => self.executor.run_ready(&mut self.app),
+            Event::TasksReady => self.executor.run_ready(&mut self.context, &mut self.app),
             Event::Paste(text) => {
                 self.context.as_mut().pending_paste = Some(text);
                 true
