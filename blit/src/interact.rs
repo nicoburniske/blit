@@ -523,12 +523,7 @@ impl<T: Scalar> InteractionState<T> {
                     self.update(index, position, if released { Phase::Ended } else { Phase::Changed });
                 }
                 if let Input::MouseDown { button, .. } = input {
-                    let button = *button;
-                    // a press away from any focusable widget clears focus
-                    if button == MouseButton::Primary {
-                        self.focused = None;
-                    }
-                    self.press(ContactSource::Mouse(button), position, time, nodes);
+                    self.press(ContactSource::Mouse(*button), position, time, nodes);
                 }
                 if matches!(input, Input::MouseUp { leave: true, .. }) {
                     self.mouse_position = None;
@@ -665,18 +660,15 @@ impl<T: Scalar> InteractionState<T> {
                 );
             }
         }
-        // a touch release that nothing captured clears focus unless a focusable widget takes it
-        if matches!(
-            input,
-            Input::Touch {
-                phase: TouchPhase::Up,
-                ..
-            }
-        ) && self
-            .contacts
-            .iter()
-            .any(|tracked| tracked.phase == Phase::Ended && matches!(tracked.route.get(), Route::Pending { .. }))
-        {
+        // an uncaptured primary press or touch release clears focus unless a focusable widget takes it
+        if self.contacts.iter().any(|tracked| {
+            matches!(tracked.route.get(), Route::Pending { .. })
+                && match tracked.source {
+                    ContactSource::Mouse(MouseButton::Primary) => tracked.phase == Phase::Started,
+                    ContactSource::Touch(_) => tracked.phase == Phase::Ended,
+                    ContactSource::Mouse(_) => false,
+                }
+        }) {
             self.focused = None;
         }
         let mut focus_taken = false;
