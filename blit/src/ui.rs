@@ -205,7 +205,6 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.slots.keep(id);
         NodeRef {
             tree: self.tree,
-            state: self.state,
             target: id,
         }
     }
@@ -613,7 +612,6 @@ impl<'ui, C: Context, L: Layout<C>> From<Child<Ui<'ui, C>, L>> for Ui<'ui, C> {
 /// another node referenced by id through [`Ui::node`], which may be built later
 pub struct NodeRef<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
-    state: &'ui BuildState<C::Scalar>,
     target: Id,
 }
 
@@ -636,46 +634,6 @@ impl<'ui, C: Context> NodeRef<'ui, C> {
         tree.interaction.interact::<C, K>(self.target, interaction, tree.time)
     }
 
-    /// see [`Ui::animate`]
-    #[inline]
-    #[track_caller]
-    pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
-        animate_target(
-            &self.state.animations,
-            self.tree.time,
-            self.target,
-            target,
-            animation.into(),
-            Location::caller(),
-        )
-    }
-
-    /// see [`Ui::timer`]
-    #[track_caller]
-    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
-        TimerState::update(
-            &self.state.timers,
-            self.tree.time,
-            self.target,
-            duration,
-            true,
-            Location::caller(),
-        )
-    }
-
-    /// see [`Ui::interval`]
-    #[track_caller]
-    pub fn interval(&self, period: Duration) -> Timer<'ui> {
-        TimerState::update(
-            &self.state.timers,
-            self.tree.time,
-            self.target,
-            period,
-            false,
-            Location::caller(),
-        )
-    }
-
     /// see [`Ui::focus`]
     pub fn focus(&mut self) {
         self.tree.focus = FocusRequest::Focus(self.target);
@@ -684,19 +642,6 @@ impl<'ui, C: Context> NodeRef<'ui, C> {
     /// see [`Ui::focused`]
     pub fn focused(&self) -> bool {
         self.tree.interaction.focused == Some(self.target)
-    }
-
-    /// see [`Ui::keyboard`]
-    #[inline]
-    #[track_caller]
-    pub fn keyboard(
-        &mut self,
-        route: KeyRoute,
-        matcher: impl Fn(KeyboardEvent<'_>) -> bool + Copy + 'static,
-    ) -> Option<KeyboardEvent<'ui>> {
-        self.tree
-            .interaction
-            .keyboard(self.target, Location::caller(), route, matcher, &self.state.input)
     }
 }
 
