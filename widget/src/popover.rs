@@ -186,8 +186,8 @@ impl<C: Context> blit::Interact<C> for BlockInput {
     type Response = bool;
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
-        for mut contact in cx.contacts() {
-            contact.capture();
+        for contact in cx.contacts() {
+            cx.claim(contact.id);
         }
         cx.capture_scroll();
         cx.hovered()

@@ -52,7 +52,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
         let size = viewport.map_or(ui.screen().size(), |area| area.size());
         let extent = axis.extent(size);
         let overscan = extent.repeat(VIEWPORTS);
-        let motion = content_input(&mut ui, axis);
+        let motion = content_input(&mut ui, axis, !state.inertia.tracking && state.inertia.velocity != 0.0);
         // the scrollbar and the rows key into scopes of their own, so no row key meets a part
         let (parts, rows) = (ui.scope(), ui.scope());
         let (thumb_active, scrollbar) = scrollbar_input(&mut state.inertia, &mut ui, parts, axis, extent);
@@ -1085,5 +1085,69 @@ mod tests {
                 .and_then(|id| tree.area(id)),
             thumb.and_then(|id| tree.area(id)),
         )
+    }
+
+    #[test]
+    fn stopping_inertia_does_not_click_row() {
+        let mut tree = Tree::<TestContext>::default();
+        let mut state = ScrollListState::<f32>::default();
+        let mut time = Duration::ZERO;
+        // whether a row or the parent was clicked, a parent horizontal drag started, the list is moving, its position and the thumb area
+        let mut frame = |input| {
+            time += Duration::from_millis(16);
+            let (mut clicked, mut swiped, mut thumb) = (false, false, None);
+            tree.build(
+                &mut TestContext,
+                FrameInfo::new(Size::new(80.0, 50.0)),
+                time,
+                input,
+                |mut ui: Ui<'_, TestContext>| {
+                    swiped = ui.interact(crate::interact::drag().axis(Axis::Horizontal)).active;
+                    clicked = ui.interact(crate::interact::press()).clicked;
+                    let mut list = ScrollList::new(&mut state)
+                        .count(100)
+                        .begin(ui.layout(()).into_child().ui());
+                    while let Some((_, mut row)) = list.next() {
+                        row.constrain(Constraints::tight(Size::new(79.0, 20.0)));
+                        clicked |= row.interact(crate::interact::press()).clicked;
+                        row.insert(());
+                    }
+                    if let Some(mut bar) = list.scrollbar() {
+                        bar.track.fit(blit::Fit::exact(Size::uniform(1.0)));
+                        thumb = Some(bar.thumb().id());
+                    }
+                },
+            );
+            tree.layout(&mut TestContext);
+            let thumb: Option<Rect<f32>> = thumb.and_then(|id| tree.area(id));
+            (clicked, swiped, state.is_moving(), state.position(), thumb)
+        };
+        frame(Input::None);
+        frame(Input::None);
+        for touch in [1, 3, 5] {
+            frame(pointer(Some(touch), TouchPhase::Down, 40.0, 40.0));
+            frame(pointer(Some(touch), TouchPhase::Move, 40.0, 10.0));
+            assert!(!frame(pointer(Some(touch), TouchPhase::Up, 40.0, 10.0)).0);
+            let (_, _, moving, coasting, thumb) = frame(Input::None);
+            assert!(moving);
+            if touch == 1 {
+                // a tap stops the list without reaching the row under it
+                assert!(!frame(pointer(Some(2), TouchPhase::Down, 40.0, 25.0)).2);
+                assert!(!frame(pointer(Some(2), TouchPhase::Up, 40.0, 25.0)).0);
+            } else if touch == 3 {
+                // catching a coasting list resumes scrolling immediately without waiting for slop
+                assert!(!frame(pointer(Some(4), TouchPhase::Down, 20.0, 25.0)).2);
+                let (_, swiped, _, dragged, _) = frame(pointer(Some(4), TouchPhase::Move, 20.0, 23.0));
+                assert!(!swiped && dragged > coasting);
+                assert!(!frame(pointer(Some(4), TouchPhase::Up, 20.0, 23.0)).0);
+            } else {
+                // the thumb is still grabbed, moving the list with it rather than against it
+                let thumb = thumb.unwrap();
+                let y = thumb.y + thumb.height / 2.0;
+                frame(pointer(Some(6), TouchPhase::Down, 79.5, y));
+                let (_, _, moving, dragged, _) = frame(pointer(Some(6), TouchPhase::Move, 79.5, y + 5.0));
+                assert!(!moving && dragged.0 > coasting.0 + 5);
+            }
+        }
     }
 }

@@ -118,7 +118,9 @@ pub use self::{
         Constraints, Corners, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, PhysicalRect, PhysicalSize, Point,
         Rect, Scalar, Scale2, Sides, Size,
     },
-    interact::{Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent},
+    interact::{
+        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent,
+    },
     layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
     paint::PaintCx,
@@ -147,7 +149,14 @@ pub mod input;
 pub mod internal;
 
 use alloc::vec::Vec;
-use core::{any::TypeId, cell::UnsafeCell, marker::PhantomData, num::NonZeroU32, panic::Location, time::Duration};
+use core::{
+    any::TypeId,
+    cell::{Cell, UnsafeCell},
+    marker::PhantomData,
+    num::NonZeroU32,
+    panic::Location,
+    time::Duration,
+};
 
 use self::{
     animation::{MotionState, animate_target},
@@ -378,7 +387,7 @@ impl<C: Context> Tree<C> {
         self.settle = !settling;
         self.frame_requested = false;
         // interactions update against the previous build's nodes
-        self.interaction.begin(&input, time, &self.nodes);
+        self.interaction.begin(&input, time, &self.nodes, &self.aux);
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
         core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
@@ -585,6 +594,7 @@ impl<C: Context> Tree<C> {
                 stored.aux = AuxId::new(self.aux.len());
                 self.aux.push(Aux {
                     visual_parent: stored.parent,
+                    moved: false,
                     clip: None,
                     limits: Constraints::new(),
                     padding: Sides::all(C::Scalar::ZERO),

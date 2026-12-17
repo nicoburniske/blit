@@ -50,6 +50,8 @@ pub struct StoredNode {
 #[derive(Clone, Copy)]
 pub struct Aux<T> {
     pub visual_parent: NodeId,
+    // set by Ui::parent, input inside does not bubble past this node
+    pub moved: bool,
     pub clip: Option<Corners<T>>,
     pub limits: Constraints<T>,
     pub padding: Sides<T>,

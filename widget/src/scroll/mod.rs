@@ -289,7 +289,7 @@ fn update<C: Context>(
         state.content_extent = axis.extent(area.size());
     }
 
-    let motion = content_input(ui, axis);
+    let motion = content_input(ui, axis, !state.inertia.tracking && state.inertia.velocity != 0.0);
     if motion.active || motion.deactivated || motion.delta != Point::ZERO {
         state.request = Request::default();
     }
@@ -327,31 +327,24 @@ fn scrollbar_input<C: Context>(
 ) -> (bool, Option<ScrollbarInput>) {
     let thumb_id = ui.resolve(scroll, THUMB);
     let track_id = ui.resolve(scroll, TRACK);
-    let (thumb_area, thumb, thumb_drag) = {
+    let drag = interact::drag().on_press(true);
+    let (thumb_area, thumb) = {
         let mut part = ui.node(thumb_id);
-        (
-            part.area(),
-            part.interact(interact::press()),
-            part.interact(interact::drag()),
-        )
+        (part.area(), part.interact(drag))
     };
-    let (track_area, track, track_drag) = {
+    let (track_area, track) = {
         let mut part = ui.node(track_id);
-        (
-            part.area(),
-            part.interact(interact::press()),
-            part.interact(interact::drag()),
-        )
+        (part.area(), part.interact(drag))
     };
-    let active = thumb.active || track.active || thumb_drag.active || track_drag.active;
+    let active = thumb.active || track.active;
     // cancelled drags leave the offset alone
-    let thumb_moved = thumb_drag.active || thumb_drag.released;
+    let thumb_moved = thumb.active || thumb.released;
     let track_delta = match axis {
-        Axis::Horizontal => track_drag.delta.x,
-        Axis::Vertical => track_drag.delta.y,
+        Axis::Horizontal => track.delta.x,
+        Axis::Vertical => track.delta.y,
     };
-    let track_moved = track_drag.active || track_drag.released && track_delta != C::Scalar::ZERO;
-    if !thumb_moved && !track.activated && !track_moved {
+    let track_moved = track.active || track.released && track_delta != C::Scalar::ZERO;
+    if !thumb_moved && !track_moved {
         return (active, None);
     }
     state.last_frame = Some(ui.time());
@@ -365,44 +358,45 @@ fn scrollbar_input<C: Context>(
     let travel = travel.to_f32();
     let action = if thumb_moved {
         let delta = match axis {
-            Axis::Horizontal => thumb_drag.delta.x,
-            Axis::Vertical => thumb_drag.delta.y,
+            Axis::Horizontal => thumb.delta.x,
+            Axis::Vertical => thumb.delta.y,
         };
         ScrollbarInput::Thumb(delta.to_f32() / travel)
-    } else {
-        let pointer = if track_moved {
-            Some(track_drag.position)
-        } else {
-            track.contact.and_then(|id| ui.contact_position(id))
+    } else if let Some(area) = track_area {
+        let position = match axis {
+            Axis::Horizontal => track.position.x - area.x,
+            Axis::Vertical => track.position.y - area.y,
         };
-        match (track_area, pointer) {
-            (Some(track), Some(pointer)) => {
-                let position = match axis {
-                    Axis::Horizontal => pointer.x - track.x,
-                    Axis::Vertical => pointer.y - track.y,
-                };
-                ScrollbarInput::Track(((position.to_f32() - extent.to_f32() / 2.0) / travel).clamp(0.0, 1.0))
-            }
-            _ => ScrollbarInput::Idle,
-        }
+        ScrollbarInput::Track(((position.to_f32() - extent.to_f32() / 2.0) / travel).clamp(0.0, 1.0))
+    } else {
+        ScrollbarInput::Idle
     };
     (active, Some(action))
 }
 
 /// wheel scrolling and touch panning over the content
-fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis) -> interact::scroll::Response {
+fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis, coasting: bool) -> interact::scroll::Response {
     let scroll = ui.interact(interact::scroll().axis(axis));
-    let pan = ui.interact(interact::drag().axis(axis).touch_only(true));
+    let pan = ui.interact(interact::drag().axis(axis).touch_only(true).on_press(coasting));
     if !pan.active && !pan.deactivated {
         return scroll;
     }
     // touches pan the content, moving it against the finger
+    let mut delta = Point::new(-pan.delta.x.to_f32(), -pan.delta.y.to_f32());
+    if pan.activated {
+        let distance = libm::hypotf(delta.x, delta.y);
+        if distance > 0.0 {
+            let scale = (1.0 - C::SLOP.to_f32() / distance).max(0.0);
+            delta.x *= scale;
+            delta.y *= scale;
+        }
+    }
     interact::scroll::Response {
         active: pan.active,
         activated: pan.activated,
         deactivated: pan.deactivated,
         released: pan.released,
-        delta: Point::new(-pan.delta.x.to_f32(), -pan.delta.y.to_f32()),
+        delta,
         continuous: true,
     }
 }
@@ -418,13 +412,6 @@ fn content_motion<C: Context>(
     let now = ui.time();
     let previous = state.last_frame.replace(now);
     let elapsed = previous.map_or(0.0, |previous| now.saturating_sub(previous).as_secs_f32());
-    if matches!(ui.input(), blit::input::Input::Touch { phase: blit::input::TouchPhase::Down, position, .. }
-        if ui.area().is_some_and(|area| area.contains(*position)))
-    {
-        state.stop();
-        state.sample_time = Some(now);
-        return 0.0;
-    }
     let moving = motion.active || motion.deactivated || motion.delta != Point::ZERO;
     let delta = match axis {
         Axis::Horizontal => motion.delta.x,
@@ -435,16 +422,10 @@ fn content_motion<C: Context>(
         if motion.activated || motion.deactivated && !motion.released {
             state.velocity = 0.0;
             state.pending_delta = 0.0;
+            state.remainder = 0.0;
         }
         if motion.activated {
-            if matches!(ui.input(), blit::input::Input::Touch { .. }) {
-                let distance = libm::hypotf(motion.delta.x, motion.delta.y);
-                if distance > 0.0 {
-                    direct_delta *= (1.0 - C::SLOP.to_f32() / distance).max(0.0);
-                }
-            } else {
-                state.sample_time = previous;
-            }
+            state.sample_time = if delta == 0.0 { Some(now) } else { previous };
         }
         state.tracking = motion.active;
     } else if moving {

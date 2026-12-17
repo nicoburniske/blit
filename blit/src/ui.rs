@@ -90,9 +90,13 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// selects the parent for stacking, clipping and containing size
     ///
     /// positioning stays with its anchor. a target not built before this node leaves its own parent
+    ///
+    /// presses, hover, and scrolling inside this node stop bubbling here, so the widgets it was built in never see them
     pub fn parent(&mut self, target: Id) -> &mut Self {
         if let Some(parent) = resolve_target(self.tree, self.node, target) {
-            self.tree.aux_mut(self.node).visual_parent = parent;
+            let aux = self.tree.aux_mut(self.node);
+            aux.visual_parent = parent;
+            aux.moved = true;
             if parent != self.tree.nodes[self.node.index()].parent {
                 self.tree.has_custom_order = true;
             }

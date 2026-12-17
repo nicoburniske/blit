@@ -73,17 +73,24 @@ impl<C: Context> Interact<C> for Hover {
     }
 }
 
-/// claims a contact as it ends, reporting whether the claim held
+/// captures a contact as it ends, reporting whether this slot captured it
 #[derive(Clone, Copy)]
-struct ClaimEnded;
+struct CaptureEnded;
 
-impl<C: Context> Interact<C> for ClaimEnded {
+impl<C: Context> Interact<C> for CaptureEnded {
     type State = ();
     type Response = bool;
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
-        let ended = cx.contacts().find(|contact| contact.phase == Ended);
-        ended.is_some_and(|mut contact| contact.claim())
+        cx.contacts().any(|contact| contact.phase == Ended && contact.owned)
+    }
+
+    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+        for contact in cx.contacts() {
+            if contact.phase == Ended {
+                cx.capture(contact.id);
+            }
+        }
     }
 }
 
@@ -102,7 +109,7 @@ impl<C: Context> Interact<C> for Wheel {
     }
 }
 
-/// claims two contacts and reports their distance
+/// captures two contacts and reports their distance
 #[derive(Clone, Copy)]
 struct Pinch;
 
@@ -111,14 +118,24 @@ impl<C: Context<Scalar = f32>> Interact<C> for Pinch {
     type Response = Option<f32>;
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Option<f32> {
-        let mut free = cx.contacts().filter(|contact| contact.free);
-        let [mut a, mut b] = [free.next()?, free.next()?];
+        let mut owned = cx.contacts().filter(|contact| contact.owned);
+        let [a, b] = [owned.next()?, owned.next()?];
         if a.phase == Cancelled || b.phase == Cancelled {
             return None;
         }
-        a.capture();
-        b.capture();
         Some((b.position.x - a.position.x).hypot(b.position.y - a.position.y))
+    }
+
+    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, f32>) {
+        let mut pending = cx.contacts();
+        let (Some(a), Some(b)) = (pending.next(), pending.next()) else {
+            return;
+        };
+        if a.phase == Cancelled || b.phase == Cancelled {
+            return;
+        }
+        cx.capture(a.id);
+        cx.capture(b.id);
     }
 }
 
@@ -187,18 +204,19 @@ fn deepest_gesture_captures_first() {
 }
 
 #[test]
-fn gestures_on_one_widget_share_captures() {
+fn gestures_on_one_widget_own_captures_separately() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let build = |mut ui: Ui<'_>| {
-        ui.interact(CAPTURE);
-        ui.interact(Pinch)
+        let watch = ui.interact(WATCH)[0];
+        let pinch = ui.interact(Pinch);
+        (watch, pinch)
     };
     render(&mut tree, &mut context, &build);
     let mut step = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], &build);
-    assert_eq!(step(pointer(Some(1), Down, [10.0, 10.0])), None);
-    // the pinch still sees the fingers its widget captured
-    assert_eq!(step(pointer(Some(2), Down, [20.0, 10.0])), Some(10.0));
-    assert_eq!(step(pointer(Some(1), Move, [0.0, 10.0])), Some(20.0));
+    assert!(step(pointer(Some(1), Down, [10.0, 10.0])).0.is_some());
+    // once pinch captures both fingers, the sibling slot on the same widget stops seeing them
+    assert_eq!(step(pointer(Some(2), Down, [20.0, 10.0])), (None, Some(10.0)));
+    assert_eq!(step(pointer(Some(1), Move, [0.0, 10.0])), (None, Some(20.0)));
 }
 
 #[test]
@@ -312,29 +330,29 @@ fn named_kinds_follow_reordered_nodes() {
 #[test]
 fn kind_order_follows_requests() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
-    let claim_first = Cell::new(true);
+    let capture_first = Cell::new(true);
     let build = |mut ui: Ui<'_>| {
-        let capture = Watch(|contact| contact.phase == Ended);
-        if claim_first.get() {
-            let claimed = ui.interact(ClaimEnded);
-            ui.interact(capture);
-            claimed
+        let watch = Watch(|contact| contact.phase == Ended);
+        if capture_first.get() {
+            let won = ui.interact(CaptureEnded);
+            ui.interact(watch);
+            won
         } else {
-            ui.interact(capture);
-            ui.interact(ClaimEnded)
+            ui.interact(watch);
+            ui.interact(CaptureEnded)
         }
     };
     for first in [true, false] {
-        claim_first.set(first);
+        capture_first.set(first);
         render(&mut tree, &mut context, &build);
-        let claimed = render_inputs(
+        let won = render_inputs(
             &mut tree,
             &mut context,
             Duration::ZERO,
             [pointer(Some(1), Down, [10.0, 10.0]), pointer(Some(1), Up, [10.0, 10.0])],
             &build,
         );
-        assert_eq!(claimed, first);
+        assert_eq!(won, first);
     }
 }
 
@@ -677,4 +695,59 @@ fn compacting_state_preserves_surviving_interactions() {
     // clearing all slots resets storage cleanly
     assert_eq!(step(0), (0, 0));
     assert_eq!(step(1), (10, 1));
+}
+
+#[test]
+fn capture_takes_contact_from_descendants_and_ancestors() {
+    /// whether a contact is free, capturing pending contacts when set
+    #[derive(Clone, Copy)]
+    struct Take(bool);
+
+    impl<C: Context> Interact<C> for Take {
+        type State = ();
+        type Response = bool;
+
+        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+            cx.contacts().next().is_some()
+        }
+
+        fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+            if !self.0 {
+                return;
+            }
+            for contact in cx.contacts() {
+                cx.capture(contact.id);
+            }
+        }
+    }
+
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let takes = Cell::new([false; 2]);
+    // free contacts of the outer, middle and inner widgets
+    let build = |mut ui: Ui<'_>| {
+        let outer = ui.interact(Take(false));
+        let mut layout = ui.layout(Overlay);
+        let mut middle = layout.child().ui();
+        let between = middle.interact(Take(takes.get()[0]));
+        let mut layout = middle.layout(Overlay);
+        let mut inner = layout.child().ui();
+        let within = inner.interact(Take(takes.get()[1]));
+        inner.insert(Fill('B', Size::uniform(200.0)));
+        [outer, between, within]
+    };
+    render(&mut tree, &mut context, &build);
+    let mut step = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], &build);
+    for (touch, taking, down, moved) in [
+        (1, [false, false], [true, true, true], [true, true, true]),
+        // middle capturing removes the contact from both descendants and ancestors
+        (2, [true, false], [false, true, false], [false, true, false]),
+        // the innermost widget to capture wins
+        (3, [true, true], [false, false, true], [false, false, true]),
+    ] {
+        takes.set(taking);
+        step(Input::None);
+        assert_eq!(step(pointer(Some(touch), Down, [10.0, 10.0])), down);
+        assert_eq!(step(pointer(Some(touch), Move, [30.0, 10.0])), moved);
+        step(pointer(Some(touch), Up, [30.0, 10.0]));
+    }
 }
