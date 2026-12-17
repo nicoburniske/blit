@@ -1,8 +1,13 @@
 pub mod drag;
 pub mod focus;
+pub mod hover;
 pub mod keyboard;
 pub mod press;
 pub mod scroll;
+
+pub fn hover() -> hover::Interact {
+    hover::Interact
+}
 
 pub fn press() -> press::Interact {
     press::Interact
