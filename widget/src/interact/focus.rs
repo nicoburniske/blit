@@ -11,7 +11,7 @@ impl<C: Context> blit::Interact<C> for Interact {
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
         if cx.contacts().any(|contact| match contact.source {
             ContactSource::Mouse(MouseButton::Primary) => contact.phase == Phase::Started,
-            ContactSource::Touch(_) => contact.phase == Phase::Ended,
+            ContactSource::Touch(_) => contact.phase == Phase::Ended && contact.over,
             ContactSource::Mouse(_) => false,
         }) {
             cx.focus();
