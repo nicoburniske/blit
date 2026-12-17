@@ -253,10 +253,10 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
     pub fn scroll(&self) -> Option<ScrollEvent> {
         let scroll = (*self.scroll)?;
         let event = scroll.event.filter(|_| match scroll.owner {
-            Some(owner) => owner == self.owner.id,
+            Some(owner) => owner == self.owner,
             None => scroll.target.is_some_and(|target| target.reaches(self.node, self.end)),
         });
-        event.or((scroll.cancelled == Some(self.owner.id)).then_some(ScrollEvent {
+        event.or((scroll.cancelled == Some(self.owner)).then_some(ScrollEvent {
             phase: Phase::Cancelled,
             delta: Point::ZERO,
             continuous: true,
@@ -265,13 +265,13 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
 
     /// captures a continuous scroll sequence over this node until it ends
     pub fn capture_scroll(&mut self) {
-        let id = self.owner.id;
+        let owner = self.owner;
         let (node, end) = (self.node, self.end);
         if let Some(scroll) = self.scroll
             && scroll.owner.is_none()
             && scroll.target.is_some_and(|target| target.reaches(node, end))
         {
-            scroll.owner = Some(id);
+            scroll.owner = Some(owner);
         }
     }
 
@@ -869,7 +869,11 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     }
     if let Some(scroll) = &mut tree.interaction.scroll {
         scroll.target = scroll.target.and_then(rebind);
-        if scroll.owner.is_some_and(|id| node(id).is_none()) {
+        // scroll ownership lasts while its widget and interaction remain
+        if scroll
+            .owner
+            .is_some_and(|owner| node(owner.id).is_none() || kinds.find(owner.id, Some(owner.kind)).is_err())
+        {
             // cancel the owner while keeping the rest of its sequence from reaching another widget
             scroll.cancelled = scroll.owner.take();
             scroll.event = None;
@@ -1026,10 +1030,10 @@ struct TrackedContact<T> {
 struct TrackedScroll {
     // node under the pointer when the sequence started
     target: Option<HitTarget>,
-    owner: Option<Id>,
+    owner: Option<Owner>,
     event: Option<ScrollEvent>,
     active: bool,
-    cancelled: Option<Id>,
+    cancelled: Option<Owner>,
 }
 
 #[derive(Clone, Copy)]
