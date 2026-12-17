@@ -493,7 +493,7 @@ impl<T: Scalar> InteractionState<T> {
         }
     }
 
-    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode], aux: &[Aux<T>]) {
+    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode]) {
         self.contacts
             .retain(|tracked| !matches!(tracked.phase, Phase::Ended | Phase::Cancelled));
         for tracked in &mut self.contacts {
@@ -528,7 +528,7 @@ impl<T: Scalar> InteractionState<T> {
                     if button == MouseButton::Primary {
                         self.focused = None;
                     }
-                    self.press(ContactSource::Mouse(button), position, time, nodes, aux);
+                    self.press(ContactSource::Mouse(button), position, time, nodes);
                 }
                 if matches!(input, Input::MouseUp { leave: true, .. }) {
                     self.mouse_position = None;
@@ -539,7 +539,7 @@ impl<T: Scalar> InteractionState<T> {
                 position,
                 phase: TouchPhase::Down,
             } => {
-                self.press(ContactSource::Touch(id), position, time, nodes, aux);
+                self.press(ContactSource::Touch(id), position, time, nodes);
             }
             &Input::Touch { id, position, phase } => {
                 if let Some(index) = self
@@ -577,7 +577,7 @@ impl<T: Scalar> InteractionState<T> {
                     target: if continuing {
                         previous.and_then(|scroll| scroll.target)
                     } else {
-                        self.target(position, nodes, aux)
+                        self.target(position, nodes)
                     },
                     owner: previous.filter(|_| continuing).and_then(|scroll| scroll.owner),
                     event: (!stray).then_some(ScrollEvent {
@@ -617,11 +617,9 @@ impl<T: Scalar> InteractionState<T> {
             }
             Input::None | Input::Text(_) | Input::Key(_) => {}
         }
-        let hover = self
-            .mouse_position
-            .and_then(|position| self.target(position, nodes, aux));
+        let hover = self.mouse_position.and_then(|position| self.target(position, nodes));
         for index in 0..self.contacts.len() {
-            self.contacts[index].hit = self.target(self.contacts[index].position, nodes, aux);
+            self.contacts[index].hit = self.target(self.contacts[index].position, nodes);
         }
         self.deadline = None;
         let kinds = &mut self.kinds;
@@ -727,22 +725,15 @@ impl<T: Scalar> InteractionState<T> {
             .map(|contact| contact.position)
     }
 
-    fn target(&self, position: Point<T>, nodes: &[StoredNode], aux: &[Aux<T>]) -> Option<HitTarget> {
+    fn target(&self, position: Point<T>, nodes: &[StoredNode]) -> Option<HitTarget> {
         hit(&self.hits, &self.clips, position).map(|hit| HitTarget {
             id: hit.id,
             node: hit.node,
-            floor: floor(nodes, aux, hit.node),
+            floor: floor(nodes, hit.node),
         })
     }
 
-    fn press(
-        &mut self,
-        source: ContactSource,
-        position: Point<T>,
-        time: Duration,
-        nodes: &[StoredNode],
-        aux: &[Aux<T>],
-    ) {
+    fn press(&mut self, source: ContactSource, position: Point<T>, time: Duration, nodes: &[StoredNode]) {
         for index in 0..self.contacts.len() {
             if self.contacts[index].source == source {
                 self.update(index, self.contacts[index].position, Phase::Cancelled);
@@ -751,7 +742,7 @@ impl<T: Scalar> InteractionState<T> {
         // ids wrap past zero, only live contacts need distinct ids
         let id = NonZeroU32::new(self.next_contact.wrapping_add(1)).unwrap_or(NonZeroU32::MIN);
         self.next_contact = id.get();
-        let target = self.target(position, nodes, aux);
+        let target = self.target(position, nodes);
         self.contacts.push(TrackedContact {
             id: ContactId(id),
             source,
@@ -839,12 +830,11 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
             .filter(|&index| nodes[index].interactive)
     };
     // a target that disappears retires its contacts rather than passing them on
-    let aux = &tree.aux;
     let rebind = |HitTarget { id, .. }| {
         node(id).map(|index| HitTarget {
             id,
             node: index as u32,
-            floor: floor(nodes, aux, index as u32),
+            floor: floor(nodes, index as u32),
         })
     };
     let kinds = &tree.interaction.kinds;
@@ -1012,13 +1002,9 @@ impl HitTarget {
     }
 }
 
-fn floor<T>(nodes: &[StoredNode], aux: &[Aux<T>], mut node: u32) -> u32 {
-    while node != 0 {
-        let stored = &nodes[node as usize];
-        if stored.aux.index().is_some_and(|index| aux[index].moved) {
-            break;
-        }
-        node = stored.parent.index() as u32;
+pub fn floor(nodes: &[StoredNode], mut node: u32) -> u32 {
+    while node != 0 && !nodes[node as usize].moved {
+        node = nodes[node as usize].parent.index() as u32;
     }
     node
 }

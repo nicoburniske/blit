@@ -94,10 +94,10 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// presses, hover, and scrolling inside this node stop bubbling here, so the widgets it was built in never see them
     pub fn parent(&mut self, target: Id) -> &mut Self {
         if let Some(parent) = resolve_target(self.tree, self.node, target) {
-            let aux = self.tree.aux_mut(self.node);
-            aux.visual_parent = parent;
-            aux.moved = true;
-            if parent != self.tree.nodes[self.node.index()].parent {
+            self.tree.aux_mut(self.node).visual_parent = parent;
+            let stored = &mut self.tree.nodes[self.node.index()];
+            stored.moved = true;
+            if parent != stored.parent {
                 self.tree.has_custom_order = true;
             }
         }
@@ -315,7 +315,10 @@ impl<'ui, C: Context> Ui<'ui, C> {
         let focused = tree.interaction.focused?;
         let node = tree.slots.old(self.id)?;
         let inside = tree.slots.old(focused)?;
-        (node < inside && inside <= tree.old_nodes[node].subtree_end as usize).then_some(focused)
+        if node >= inside || inside > tree.old_nodes[node].subtree_end as usize {
+            return None;
+        }
+        (interact::floor(&tree.old_nodes, inside as u32) as usize <= node).then_some(focused)
     }
 
     /// the id of this node's structural parent, or its own for the root

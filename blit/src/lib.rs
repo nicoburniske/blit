@@ -391,7 +391,7 @@ impl<C: Context> Tree<C> {
         self.settle = !settling;
         self.frame_requested = false;
         // interactions update against the previous build's nodes
-        self.interaction.begin(&input, time, &self.nodes, &self.aux);
+        self.interaction.begin(&input, time, &self.nodes);
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
         core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
@@ -571,6 +571,7 @@ impl<C: Context> Tree<C> {
             item: BumpId::NONE,
             target: parent.unwrap_or(node),
             interactive: false,
+            moved: false,
         });
         node
     }
@@ -596,7 +597,6 @@ impl<C: Context> Tree<C> {
                 stored.aux = AuxId::new(self.aux.len());
                 self.aux.push(Aux {
                     visual_parent: stored.parent,
-                    moved: false,
                     clip: None,
                     limits: Constraints::new(),
                     padding: Sides::all(C::Scalar::ZERO),

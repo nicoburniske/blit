@@ -561,13 +561,18 @@ fn removed_scroll_owner_keeps_its_sequence() {
 fn focus_within_reads_the_previous_layout() {
     let (mut tree, mut context) = tree(Size::uniform(100.0));
     let focus = Cell::new(false);
+    let moved = Cell::new(false);
     let child = Cell::new(None);
     let seen = Cell::new(None);
     let build = |ui: Ui<'_>| {
-        let mut list = ui.layout(Rects);
+        let mut root = ui.layout(Rects);
+        let mut list = root.child().item(Rect::new(0.0, 0.0, 100.0, 100.0)).layout(Rects);
         // before any child is built
         seen.set(list.focus_within());
         let mut field = list.child().item(Rect::new(0.0, 0.0, 10.0, 10.0)).ui();
+        if moved.get() {
+            field.parent(Id::ROOT);
+        }
         field.interact(WATCH);
         child.set(Some(field.id()));
         if focus.get() {
@@ -580,6 +585,10 @@ fn focus_within_reads_the_previous_layout() {
     focus.set(false);
     render(&mut tree, &mut context, &build);
     assert!(seen.get().is_some() && seen.get() == child.get());
+    moved.set(true);
+    render(&mut tree, &mut context, &build);
+    render(&mut tree, &mut context, &build);
+    assert_eq!(seen.get(), None);
 }
 
 #[test]

@@ -44,14 +44,14 @@ pub struct StoredNode {
     pub item: BumpId,
     pub target: NodeId,
     pub interactive: bool,
+    // set by Ui::parent, input inside does not bubble past this node
+    pub moved: bool,
 }
 
 // settings most nodes leave unset, kept apart so nodes stay small
 #[derive(Clone, Copy)]
 pub struct Aux<T> {
     pub visual_parent: NodeId,
-    // set by Ui::parent, input inside does not bubble past this node
-    pub moved: bool,
     pub clip: Option<Corners<T>>,
     pub limits: Constraints<T>,
     pub padding: Sides<T>,
