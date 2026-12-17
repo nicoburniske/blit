@@ -6,7 +6,7 @@ use crate::*;
 pub struct Ui<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
     context: &'ui mut C,
-    state: &'ui BuildState,
+    state: &'ui BuildState<C::Scalar>,
     node: NodeId,
     // this node's stable id
     id: Id,
@@ -246,12 +246,25 @@ impl<'ui, C: Context> Ui<'ui, C> {
         tree.interaction.interact::<C, K>(self.id, interaction, tree.time)
     }
 
+    /// registers a keyboard filter on this node and returns this frame's event if it won routing
+    #[inline]
+    #[track_caller]
+    pub fn keyboard(
+        &mut self,
+        route: KeyRoute,
+        matcher: impl Fn(KeyboardEvent<'_>) -> bool + Copy + 'static,
+    ) -> Option<KeyboardEvent<'ui>> {
+        self.tree
+            .interaction
+            .keyboard(self.id, Location::caller(), route, matcher, &self.state.input)
+    }
+
     /// animates toward `target`, keyed by this node and call site, then by call order within a frame
     #[inline]
     #[track_caller]
     pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.state,
+            &self.state.animations,
             self.tree.time,
             self.id,
             target,
@@ -288,7 +301,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
         )
     }
 
-    /// focuses this node from the next build while it requests an interaction
+    /// focuses this node from the next build while it remains in the tree
     pub fn focus(&mut self) {
         self.tree.focus = FocusRequest::Focus(self.id);
     }
@@ -346,9 +359,9 @@ impl<'ui, C: Context> Ui<'ui, C> {
 
     /// this frame's input regardless of focus or claims
     ///
-    /// handle keyboard shortcuts through an interaction to respect input routing.
-    pub fn input(&self) -> &Input<C::Scalar> {
-        &self.tree.input
+    /// use [`Self::keyboard`] to handle keyboard and text input through routing
+    pub fn input(&self) -> &'ui Input<C::Scalar> {
+        &self.state.input
     }
 
     /// this frame's root bounds
@@ -600,7 +613,7 @@ impl<'ui, C: Context, L: Layout<C>> From<Child<Ui<'ui, C>, L>> for Ui<'ui, C> {
 /// another node referenced by id through [`Ui::node`], which may be built later
 pub struct NodeRef<'ui, C: Context> {
     tree: &'ui mut Tree<C>,
-    state: &'ui BuildState,
+    state: &'ui BuildState<C::Scalar>,
     target: Id,
 }
 
@@ -628,7 +641,7 @@ impl<'ui, C: Context> NodeRef<'ui, C> {
     #[track_caller]
     pub fn animate(&self, target: f32, animation: impl Into<Animation>) -> Animated<'ui> {
         animate_target(
-            self.state,
+            &self.state.animations,
             self.tree.time,
             self.target,
             target,
@@ -672,13 +685,27 @@ impl<'ui, C: Context> NodeRef<'ui, C> {
     pub fn focused(&self) -> bool {
         self.tree.interaction.focused == Some(self.target)
     }
+
+    /// see [`Ui::keyboard`]
+    #[inline]
+    #[track_caller]
+    pub fn keyboard(
+        &mut self,
+        route: KeyRoute,
+        matcher: impl Fn(KeyboardEvent<'_>) -> bool + Copy + 'static,
+    ) -> Option<KeyboardEvent<'ui>> {
+        self.tree
+            .interaction
+            .keyboard(self.target, Location::caller(), route, matcher, &self.state.input)
+    }
 }
 
 //
 // internals
 //
 
-pub struct BuildState {
+pub struct BuildState<T> {
+    pub input: Input<T>,
     pub scratch: ScratchBuffer,
     pub animations: CallTable<Animator<f32, 1>>,
     pub timers: CallTable<TimerState>,
@@ -696,7 +723,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
     pub(crate) fn new(
         tree: &'ui mut Tree<C>,
         context: &'ui mut C,
-        state: &'ui BuildState,
+        state: &'ui BuildState<C::Scalar>,
         node: NodeId,
         old: u32,
     ) -> Self {

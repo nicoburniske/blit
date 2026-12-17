@@ -181,10 +181,9 @@ fn animate(bencher: divan::Bencher, count: usize, animation: Animation) {
     let mut tree = Tree::new(Size::uniform(1000.0));
     let mut elapsed = Duration::ZERO;
     let mut render = |elapsed: Duration, target: f32| {
-        tree.build(&mut (), elapsed, Input::None, |mut ui: Ui<'_, ()>| {
-            for index in 0..count {
-                let id = ui.resolve(Scope::ROOT, index);
-                black_box(ui.node(id).animate(target, animation).value());
+        tree.build(&mut (), elapsed, Input::None, |ui: Ui<'_, ()>| {
+            for _ in 0..count {
+                black_box(ui.animate(target, animation).value());
             }
         });
         tree.layout(&mut ());

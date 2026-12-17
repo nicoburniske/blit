@@ -1,28 +1,15 @@
-use blit::KeyboardEvent;
+use blit::{
+    KeyRoute, KeyboardEvent,
+    input::{Key, KeyInput},
+};
 
 use super::*;
 
 #[test]
-fn keyboard_input_bubbles_until_claimed() {
-    #[derive(Clone, Copy)]
-    struct Keyboard(&'static str, Option<&'static str>);
-
-    impl Interact<TestContext> for Keyboard {
-        type State = ();
-        type Response = Option<&'static str>;
-
-        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Self::Response {
-            let input = cx.keyboard()?;
-            if self.1.is_some_and(|text| input != KeyboardEvent::Text(text)) {
-                return None;
-            }
-            cx.claim_keyboard();
-            Some(self.0)
-        }
-    }
-
+fn keyboard_routes_by_tier_and_call_site() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let focused = Cell::new(None);
+    let extra_global = Cell::new(false);
     let build = |mut ui: Ui<'_>| {
         if let Some(key) = focused.get() {
             let target = ui.resolve(Scope::ROOT, key);
@@ -30,34 +17,87 @@ fn keyboard_input_bubbles_until_claimed() {
         } else {
             ui.clear_focus();
         }
+        // prepending a conditional call on the same node must not steal another call's event
+        let extra = extra_global
+            .get()
+            .then(|| ui.keyboard(KeyRoute::Global, |event| event == KeyboardEvent::Text("z")))
+            .flatten()
+            .map(|_| "extra");
+        let global = ui
+            .keyboard(KeyRoute::Global, |_| true)
+            .map(|_| "global");
         let mut root = ui.layout(Overlay);
-        let mut branch = |parent_key, parent, child_key, child| {
-            let mut branch = root.child().key(Scope::ROOT, parent_key).ui();
-            let parent = branch.interact(Keyboard(parent, None));
-            let child = branch
-                .layout(Overlay)
-                .child()
-                .key(Scope::ROOT, child_key)
-                .ui()
-                .interact(Keyboard(child, Some(child)));
-            [parent, child]
-        };
-        let [a, b] = branch(1, "a", 2, "b");
-        let [c, d] = branch(3, "c", 4, "d");
-        let mut handled = [a, b, c, d].into_iter().flatten();
+        let mut branch = root.child().key(Scope::ROOT, 1).ui();
+        let bubble = branch
+            .keyboard(KeyRoute::Bubble, |_| true)
+            .map(|_| "bubble");
+        let leaf = branch
+            .layout(Overlay)
+            .child()
+            .key(Scope::ROOT, 2)
+            .ui()
+            .keyboard(KeyRoute::Focused, |event| event == KeyboardEvent::Text("a"))
+            .map(|_| "leaf");
+        let mut handled = [extra, global, bubble, leaf].into_iter().flatten();
         let winner = handled.next();
         assert_eq!(handled.next(), None, "input was handled more than once");
         winner
     };
     assert_eq!(render(&mut tree, &mut context, build), None);
     let mut next = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], build);
-    assert_eq!(next(Input::Text("b".into())), Some("b"));
-    assert_eq!(next(Input::Text("d".into())), Some("a"));
-    focused.set(Some(4));
+    assert_eq!(next(Input::Text("x".into())), Some("global"));
+    // flipping the conditional call on the same frame still delivers to the winning call site
+    extra_global.set(true);
+    assert_eq!(next(Input::Text("x".into())), Some("global"));
+    assert_eq!(next(Input::Text("z".into())), Some("extra"));
+    // focused leaf claims matched input, unmatched bubbles to parent
+    focused.set(Some(2));
     next(Input::None);
-    assert_eq!(next(Input::Text("d".into())), Some("d"));
-    assert_eq!(next(Input::Text("x".into())), Some("c"));
+    assert_eq!(next(Input::Text("a".into())), Some("leaf"));
+    assert_eq!(next(Input::Text("x".into())), Some("bubble"));
     assert_eq!(next(Input::MouseLeave), None);
+}
+
+#[test]
+fn keyboard_respects_moved_floor_and_pointer_hits() {
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let build = |mut ui: Ui<'_>| {
+        let bg_bubble = ui
+            .keyboard(KeyRoute::Bubble, |_| true)
+            .map(|_| "bg");
+        let mut root = ui.layout(Overlay);
+        let hovered = {
+            let mut under = root.child().ui();
+            under.constrain(Constraints::tight(Size::uniform(100.0)));
+            under.interact(Hover)
+        };
+        // keyboard-only overlay node does not block pointer hits underneath
+        let mut key_only = root.child().key(Scope::ROOT, 1).ui();
+        key_only
+            .constrain(Constraints::tight(Size::uniform(100.0)))
+            .parent(Id::ROOT)
+            .z_index(1);
+        key_only.focus();
+        let moved_key = key_only
+            .keyboard(KeyRoute::Focused, |event| {
+                matches!(event, KeyboardEvent::Key(key) if key.pressed && key.key == Key::Enter)
+            })
+            .map(|_| "moved");
+        (hovered, bg_bubble.or(moved_key))
+    };
+    render(&mut tree, &mut context, build);
+    let mut next = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], build);
+    assert!(
+        next(Input::MouseMove {
+            position: Point::new(50.0, 50.0),
+            modifiers: Modifiers::NONE,
+        })
+        .0,
+        "keyboard-only node blocked pointer hover"
+    );
+    // unmatched key in moved node does not bubble past its floor to root
+    assert_eq!(next(Input::Key(KeyInput::new(Key::Escape))).1, None);
+    assert_eq!(next(Input::Key(KeyInput::new(Key::Enter))).1, Some("moved"));
 }
 
 /// whether the pointer is over this widget

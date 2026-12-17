@@ -226,14 +226,13 @@ impl Default for Easing {
 
 #[inline(never)]
 pub fn animate_target<'a>(
-    state: &'a BuildState,
+    animations: &'a CallTable<Animator<f32, 1>>,
     now: Duration,
     target_id: Id,
     target: f32,
     animation: Animation,
     location: &'static Location<'static>,
 ) -> Animated<'a> {
-    let animations = &state.animations;
     let mut created = false;
     let index = animations.resolve(Call::new(target_id, location), || {
         created = true;

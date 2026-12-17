@@ -35,7 +35,7 @@ each frame, blit:
 - paints each node (usually recording draw commands) with its resolved area
 
 ```rust
-use blit::{KeyboardEvent, Sides};
+use blit::{KeyRoute, KeyboardEvent, Sides};
 use blit_tui::{
     Ui,
     color::Color,
@@ -51,11 +51,8 @@ fn main() -> std::io::Result<()> {
 
     // runs every frame and rebuilds the whole ui
     blit_tui::run(|mut ui| {
-        // interactions return their response immediately
-        let quit = ui.interact(interact::keyboard(|input| match input {
-            KeyboardEvent::Text("q") => Some(()),
-            _ => None,
-        }));
+        // keyboard events route declaratively without stealing pointer hits
+        let quit = ui.keyboard(KeyRoute::Global, |input| input == KeyboardEvent::Text("q"));
         if quit.is_some() {
             ui.context_mut().quit = true;
         }

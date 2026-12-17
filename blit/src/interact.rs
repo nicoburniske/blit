@@ -20,10 +20,8 @@ use crate::*;
 /// 2. [`Self::update`] returns the response. [`InteractCx::claim`] claims a pending contact
 ///    for this frame so ancestors leave it alone, e.g. a click
 ///
-/// # keyboard and scroll
+/// # scroll
 ///
-/// - **keyboard** ([`InteractCx::keyboard`]): bubbles from the focused node to its ancestors
-///   until [`InteractCx::claim_keyboard`], or reaches all mounted handlers without focus
 /// - **scroll** ([`InteractCx::scroll`]): follows the pointer and stays with a node after
 ///   [`InteractCx::capture_scroll`]
 ///
@@ -106,11 +104,22 @@ pub enum ContactSource {
     Touch(u64),
 }
 
-/// keyboard and text input routed through focus
+/// keyboard and text input routed through [`Ui::keyboard`]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyboardEvent<'a> {
     Key(KeyInput),
     Text(&'a str),
+}
+
+/// routing tier for [`Ui::keyboard`]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyRoute {
+    /// only when this node itself is focused
+    Focused,
+    /// focused node and its ancestors up to the nearest moved ancestor, child before parent
+    Bubble,
+    /// fallback when nothing else matched
+    Global,
 }
 
 /// wheel or trackpad input for this node
@@ -147,8 +156,6 @@ pub struct InteractCx<'a, T> {
     hover: Option<HitTarget>,
     deadline: &'a mut Option<Duration>,
     input: &'a Input<T>,
-    keyboard_target: Option<u32>,
-    keyboard_claimed: &'a mut bool,
     time: Duration,
     slop: Slop<T>,
 }
@@ -219,31 +226,6 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
         }
     }
 
-    /// unclaimed keyboard or text input for this node
-    ///
-    /// starts at the focused node and bubbles through its ancestors, or reaches all mounted
-    /// handlers without focus
-    pub fn keyboard(&self) -> Option<KeyboardEvent<'a>> {
-        if *self.keyboard_claimed
-            || self.node == UNRESOLVED
-            || self.keyboard_target.is_some_and(|target| !self.contains(target))
-        {
-            return None;
-        }
-        match self.input {
-            Input::Key(key) => Some(KeyboardEvent::Key(*key)),
-            Input::Text(text) => Some(KeyboardEvent::Text(text.as_str())),
-            _ => None,
-        }
-    }
-
-    /// stops this keyboard or text event from reaching another interaction
-    pub fn claim_keyboard(&mut self) {
-        if self.keyboard().is_some() {
-            *self.keyboard_claimed = true;
-        }
-    }
-
     /// this frame's input regardless of focus or claims
     pub fn input(&self) -> &'a Input<T> {
         self.input
@@ -273,10 +255,6 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
         {
             scroll.owner = Some(owner);
         }
-    }
-
-    fn contains(&self, node: u32) -> bool {
-        self.node <= node && node <= self.end
     }
 }
 
@@ -414,6 +392,7 @@ pub struct InteractionState<T> {
     scroll: Option<TrackedScroll>,
     hits: Vec<HitItem<T>>,
     kinds: Kinds<T>,
+    keys: KeyRouter,
 }
 
 impl<T: Scalar> InteractionState<T> {
@@ -480,8 +459,6 @@ impl<T: Scalar> InteractionState<T> {
                         hover: None,
                         deadline: &mut self.deadline,
                         input: &Input::None,
-                        keyboard_target: None,
-                        keyboard_claimed: &mut true,
                         time,
                         slop: self.slop,
                     },
@@ -493,7 +470,44 @@ impl<T: Scalar> InteractionState<T> {
         }
     }
 
-    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode]) {
+    pub fn keyboard<'a, F: Fn(KeyboardEvent<'_>) -> bool + Copy + 'static>(
+        &mut self,
+        id: Id,
+        location: &'static Location<'static>,
+        route: KeyRoute,
+        matcher: F,
+        input: &'a Input<T>,
+    ) -> Option<KeyboardEvent<'a>> {
+        fn check<F: Fn(KeyboardEvent<'_>) -> bool + Copy + 'static>(
+            matchers: &Bump,
+            offset: u32,
+            event: KeyboardEvent<'_>,
+        ) -> bool {
+            // safety: offset identifies a live matcher pushed into this bump
+            let matcher = unsafe { matchers.get::<F>(Offset::new(offset)) };
+            matcher(event)
+        }
+
+        let mut call = Call::new(id, location);
+        for slot in &self.keys.slots {
+            if slot.call == call {
+                call.repeat += 1;
+            }
+        }
+        let offset = self.keys.matchers.push(matcher).byte();
+        self.keys.slots.push(KeySlot {
+            call,
+            route,
+            check: check::<F>,
+            offset,
+        });
+        if self.keys.winner != Some(call) {
+            return None;
+        }
+        keyboard_event(input)
+    }
+
+    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode], slots: &Slots) {
         self.contacts
             .retain(|tracked| !matches!(tracked.phase, Phase::Ended | Phase::Cancelled));
         for tracked in &mut self.contacts {
@@ -672,13 +686,6 @@ impl<T: Scalar> InteractionState<T> {
             self.focused = None;
         }
         let mut focus_taken = false;
-        let (keyboard_target, mut keyboard_claimed) = match self.focused {
-            Some(id) => match kinds.find(id, None) {
-                Ok(index) => (Some(kinds.slots[index].node), false),
-                Err(_) => (None, true),
-            },
-            None => (None, false),
-        };
         for index in 0..kinds.slots.len() {
             let slot = kinds.slots[index];
             (kinds.kinds[slot.kind as usize].update)(
@@ -698,13 +705,49 @@ impl<T: Scalar> InteractionState<T> {
                     hover,
                     deadline: &mut self.deadline,
                     input,
-                    keyboard_target,
-                    keyboard_claimed: &mut keyboard_claimed,
                     time,
                     slop: self.slop,
                 },
             );
         }
+        self.keys.winner = None;
+        if let Some(event) = keyboard_event(input) {
+            let focused = self
+                .focused
+                .and_then(|id| slots.node(id))
+                .map(|node| node.index() as u32);
+            let floor = focused.map_or(0, |node| floor(nodes, node));
+            let mut best: Option<((u8, u32), Call)> = None;
+            for slot in &self.keys.slots {
+                let Some(node) = slots.node(slot.call.owner) else {
+                    continue;
+                };
+                let Some(stored) = nodes.get(node.index()) else {
+                    continue;
+                };
+                let index = node.index() as u32;
+                let priority = match slot.route {
+                    KeyRoute::Focused if focused == Some(index) => (0u8, u32::MAX - index),
+                    KeyRoute::Bubble
+                        if focused.is_some_and(|target| {
+                            floor <= index && index <= target && target <= stored.subtree_end
+                        }) =>
+                    {
+                        (0u8, u32::MAX - index)
+                    }
+                    KeyRoute::Global => (1u8, 0),
+                    _ => continue,
+                };
+                if best.is_none_or(|(best_priority, _)| priority < best_priority)
+                    && (slot.check)(&self.keys.matchers, slot.offset, event)
+                {
+                    best = Some((priority, slot.call));
+                }
+            }
+            self.keys.winner = best.map(|(_, call)| call);
+        }
+        self.keys.slots.clear();
+        self.keys.matchers.clear();
         if let Some(scroll) = &mut self.scroll {
             scroll.cancelled = None;
         }
@@ -855,8 +898,8 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         FocusRequest::Clear => tree.interaction.focused = None,
         FocusRequest::Focus(id) => tree.interaction.focused = Some(id),
     }
-    // focus lasts while its widget requests an interaction
-    if tree.interaction.focused.is_some_and(|id| node(id).is_none()) {
+    // focus lasts while its node remains in the tree
+    if tree.interaction.focused.is_some_and(|id| slots.node(id).is_none()) {
         tree.interaction.focused = None;
     }
     if let Some(scroll) = &mut tree.interaction.scroll {
@@ -1186,3 +1229,26 @@ struct Kind<T> {
 type UpdateFn<T> = fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>);
 type CaptureFn<T> = fn(&Kinds<T>, usize, &mut CaptureCx<'_, T>);
 type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;
+
+fn keyboard_event<T>(input: &Input<T>) -> Option<KeyboardEvent<'_>> {
+    match input {
+        Input::Key(key) => Some(KeyboardEvent::Key(*key)),
+        Input::Text(text) => Some(KeyboardEvent::Text(text.as_str())),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct KeyRouter {
+    slots: Vec<KeySlot>,
+    matchers: Bump,
+    winner: Option<Call>,
+}
+
+#[derive(Clone, Copy)]
+struct KeySlot {
+    call: Call,
+    route: KeyRoute,
+    check: fn(&Bump, u32, KeyboardEvent<'_>) -> bool,
+    offset: u32,
+}

@@ -119,7 +119,7 @@ pub use self::{
         Rect, Scalar, Scale2, Sides, Size,
     },
     interact::{
-        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase,
+        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyRoute, KeyboardEvent, Phase,
         ScrollEvent, Slop,
     },
     layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
@@ -297,7 +297,6 @@ pub struct Tree<C: Context> {
     //
     // frame inputs
     //
-    input: Input<C::Scalar>,
     time: Duration,
     screen: Rect<C::Scalar>,
 
@@ -343,7 +342,6 @@ impl<C: Context> Tree<C> {
             bump: BumpArena::default(),
             scratch: ScratchBuffer::default(),
 
-            input: Input::None,
             time: Duration::ZERO,
             screen: Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height),
 
@@ -391,7 +389,7 @@ impl<C: Context> Tree<C> {
         self.settle = !settling;
         self.frame_requested = false;
         // interactions update against the previous build's nodes
-        self.interaction.begin(&input, time, &self.nodes);
+        self.interaction.begin(&input, time, &self.nodes, &self.slots);
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
         core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
@@ -414,7 +412,6 @@ impl<C: Context> Tree<C> {
             kind.default_item = BumpId::NONE;
         }
         self.paint_order.clear();
-        self.input = input;
         self.time = time;
         for state in &mut self.motions {
             state.seen = false;
@@ -422,6 +419,7 @@ impl<C: Context> Tree<C> {
 
         let root = self.push_node(None, Id::ROOT, Mark::Named);
         let mut state = BuildState {
+            input,
             scratch: core::mem::take(&mut self.scratch),
             animations: self.animations.begin(),
             timers: self.timers.begin(),

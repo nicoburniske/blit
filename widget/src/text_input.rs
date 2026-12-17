@@ -2,7 +2,7 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 use core::time::Duration;
 
 use blit::{
-    Axis, Context, KeyboardEvent, Point, Rect, Scalar, Sides, Ui,
+    Axis, Context, KeyRoute, KeyboardEvent, Point, Rect, Scalar, Sides, Ui,
     input::{Input, Key, Modifiers, MouseButton, TouchPhase},
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
@@ -182,7 +182,8 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
     } else {
         interact::drag().axis(Axis::Horizontal)
     });
-    let editing = ui.interact(interact::keyboard(move |event| keymap(event, multiline)).require_focus(true));
+    let event = ui.keyboard(KeyRoute::Focused, move |event| keymap(event, multiline).is_some());
+    let editing = event.and_then(|event| keymap(event, multiline));
     let mut focused = focus;
     if focused && editing == Some(Edit::Blur) {
         ui.clear_focus();
@@ -200,8 +201,8 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
             _ => {}
         }
     }
-    let input_text = match ui.input() {
-        Input::Text(text) => text.as_str(),
+    let input_text = match event {
+        Some(KeyboardEvent::Text(text)) => text,
         _ => "",
     };
     // line moves start from the caret as drawn before the edit clears upstream

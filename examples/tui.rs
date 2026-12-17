@@ -1,7 +1,7 @@
 use std::{io, time::Duration};
 
 use blit::{
-    Axis, Constraints, Fit, KeyboardEvent, Scalar, Sides, Size,
+    Axis, Constraints, Fit, KeyRoute, KeyboardEvent, Scalar, Sides, Size,
     input::{Input, Key},
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
@@ -65,10 +65,7 @@ impl Default for Demo {
 
 impl Demo {
     fn show(&mut self, mut ui: Ui<'_>) {
-        let quit = ui.interact(interact::keyboard(|input| match input {
-            KeyboardEvent::Text("q") => Some(()),
-            _ => None,
-        }));
+        let quit = ui.keyboard(KeyRoute::Global, |input| input == KeyboardEvent::Text("q"));
         if !self.modal.open && quit.is_some() {
             ui.context_mut().quit = true;
             return;
