@@ -258,7 +258,7 @@ fn owned_values_and_culling() {
     // nodes paint past the screen since painters may draw outside their area
     // while an empty clip hides everything under it
     let results = [0; 2].map(|_| Rc::new(Cell::new(ProbeResult::default())));
-    context.info = FrameInfo::new(Size::new(3.0, 1.0));
+    tree.set_size(Size::new(3.0, 1.0));
     render(&mut tree, &mut context, |ui: Ui<'_>| {
         let mut root = ui.layout(Overlay);
         root.child()
@@ -300,7 +300,7 @@ fn anchors_and_clip_parents() {
             Paint('A', Rect::new(5.0, 3.5, 1.0, 1.0)),
         ]
     );
-    context.info = FrameInfo::new(Size::uniform(3.0));
+    tree.set_size(Size::uniform(3.0));
     for escape in [true, false] {
         render(&mut tree, &mut context, |ui: Ui<'_>| {
             let mut root = ui.layout(Overlay);

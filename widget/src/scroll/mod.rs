@@ -534,7 +534,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{Fit, FrameInfo, Size, Spring, Tree, input::Input};
+    use blit::{Fit, Size, Spring, Tree, input::Input};
 
     use super::*;
     use crate::test::TestContext;
@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn release_preserves_recent_velocity() {
         for gap in [0, 16, 33, 100, 500] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::uniform(200.0));
             let mut inertia = Inertia {
                 velocity: 1000.0,
                 tracking: true,
@@ -552,7 +552,6 @@ mod tests {
             };
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::uniform(200.0)),
                 Duration::from_millis(64 + gap),
                 Input::None,
                 |mut ui: Ui<'_, TestContext>| {
@@ -580,12 +579,11 @@ mod tests {
         use blit::input::TouchPhase;
 
         for held in [false, true] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::uniform(200.0));
             let mut state = ScrollState::<f32>::new();
             let mut step = |millis, phase: Option<TouchPhase>, y| {
                 tree.build(
                     &mut TestContext,
-                    FrameInfo::new(Size::uniform(200.0)),
                     Duration::from_millis(millis),
                     phase.map_or(Input::None, |phase| Input::Touch {
                         id: 1,
@@ -622,7 +620,7 @@ mod tests {
     #[test]
     fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
         for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 199.0)] {
-            let mut tree = Tree::default();
+            let mut tree = crate::test::tree();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
@@ -651,7 +649,7 @@ mod tests {
 
     #[test]
     fn requests_and_focus_reveal_content() {
-        let mut tree = Tree::default();
+        let mut tree = crate::test::tree();
         let mut state = ScrollState::<f32>::new();
         let focused = Cell::new(None);
         let target = Cell::new(None);
@@ -691,7 +689,7 @@ mod tests {
 
     #[test]
     fn animated_requests_retarget_bound_and_settle() {
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::uniform(100.0));
         let mut state = ScrollState {
             content_extent: 1000.0,
             viewport_extent: 100.0,
@@ -701,7 +699,6 @@ mod tests {
         let mut step = |state: &mut ScrollState<f32>, animation: Animation, millis| {
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::uniform(100.0)),
                 Duration::from_millis(millis),
                 Input::None,
                 |mut ui: Ui<'_, TestContext>| animate(state, &mut ui, animation, true),

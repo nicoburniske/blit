@@ -43,7 +43,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, PhysicalPoint, PhysicalSize, Point, Tree,
+    PhysicalPoint, PhysicalSize, Point, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use terminal::{Size, Terminal};
@@ -87,13 +87,14 @@ where
         wake_writer.set_nonblocking(true)?;
         let terminal = Terminal::new(wake)?;
         let config = renderer_config(terminal.size()?, RendererConfig::new())?;
+        let tree = Tree::new(PhysicalSize::new(i32::from(config.columns), i32::from(config.rows)));
         Ok(Self {
             terminal,
             config,
             wake: WakeHandle {
                 writer: Arc::new(wake_writer),
             },
-            tree: Tree::default(),
+            tree,
             started: Instant::now(),
             next_frame: Duration::ZERO,
             frame_interval: Duration::from_nanos(4_166_667),
@@ -144,14 +145,17 @@ where
         // replay the collected inputs and draw the final resulting tree
         let now = self.started.elapsed();
         context.as_mut().renderer.resize(self.config);
-        let info = self.frame_info();
+        self.tree.set_size(PhysicalSize::new(
+            i32::from(self.config.columns),
+            i32::from(self.config.rows),
+        ));
         // the prefilled Input::None runs one pass when no events were collected
         let stages = context.as_mut().stages;
         context.as_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             context.as_mut().store.clear();
-            self.tree.build(context, info, now, input, |mut ui: blit::Ui<'_, C>| {
+            self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
                 if !ui.context_mut().as_mut().quit {
                     render(ui);
                 }
@@ -197,13 +201,6 @@ where
     /// returns a handle that interrupts a pending [`Session::poll`]
     pub fn wake_handle(&self) -> WakeHandle {
         self.wake.clone()
-    }
-
-    pub fn frame_info(&self) -> FrameInfo<i32> {
-        FrameInfo::new(blit::PhysicalSize::new(
-            i32::from(self.config.columns),
-            i32::from(self.config.rows),
-        ))
     }
 
     pub fn poll(

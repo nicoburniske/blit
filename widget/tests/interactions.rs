@@ -1,7 +1,7 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Axis, CaptureCx, Fit, FrameInfo, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Tree, Ui,
+    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Tree, Ui,
     input::{
         Input, Modifiers, MouseButton, ScrollPhase,
         TouchPhase::{self, Cancel, Down, Move, Up},
@@ -24,19 +24,17 @@ impl blit_widget::Context for TestContext {
     const MOUSE_SLOP: f32 = 2.0;
 }
 
+fn new_tree() -> Tree<TestContext> {
+    Tree::new(Size::uniform(200.0))
+}
+
 fn step<O>(
     tree: &mut Tree<TestContext>,
     time: Duration,
     input: Input<f32>,
     build: impl FnOnce(Ui<'_, TestContext>) -> O,
 ) -> O {
-    let output = tree.build(
-        &mut TestContext,
-        FrameInfo::new(Size::uniform(200.0)),
-        time,
-        input,
-        build,
-    );
+    let output = tree.build(&mut TestContext, time, input, build);
     tree.layout(&mut TestContext);
     output
 }
@@ -171,7 +169,7 @@ impl<C: blit::Context<Scalar = f32>> Interact<C> for Pinch {
 #[test]
 fn presses() {
     for id in [None, Some(1)] {
-        let mut tree = Tree::default();
+        let mut tree = new_tree();
         let mut last_contact = None;
         let mut press = |input| {
             step(&mut tree, Duration::ZERO, input, |mut ui| {
@@ -223,7 +221,7 @@ fn presses() {
 #[test]
 fn button_inside_scroll_clicks_or_cancels_on_pan() {
     for ending in [Up, Cancel] {
-        let mut tree = Tree::default();
+        let mut tree = new_tree();
         let mut scroll_state = ScrollState::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
@@ -271,7 +269,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
         released: true,
         ..dragging(x, y, dx, dy)
     };
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let build = |mut ui: Ui<'_, TestContext>| {
         let pan = ui.interact(interact::drag().axis(Axis::Vertical));
         let slider = ui
@@ -317,7 +315,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     assert_eq!(next(Input::Cancel), (cancelled, idle));
 
     // removing the dragged widget cancels without release
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mounted = Cell::new(true);
     let build = |mut ui: Ui<'_, TestContext>| {
         let handle = ui.resolve(Scope::ROOT, 1000u32);
@@ -339,7 +337,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
 
 #[test]
 fn nested_scroll_touch_and_wheel() {
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut outer = ScrollState::<f32>::new();
     let mut inner = ScrollState::<f32>::new();
     let mut time = 0u64;
@@ -421,7 +419,7 @@ fn nested_scroll_touch_and_wheel() {
 
 #[test]
 fn nested_buttons_inside_vertical_scroll() {
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut scroll_state = ScrollState::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
@@ -457,7 +455,7 @@ fn nested_buttons_inside_vertical_scroll() {
 #[test]
 fn swipe_to_delete_row_inside_vertical_scroll() {
     for drag_first in [false, true] {
-        let mut tree = Tree::default();
+        let mut tree = new_tree();
         let mut scroll_state = ScrollState::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
@@ -502,7 +500,7 @@ fn swipe_to_delete_row_inside_vertical_scroll() {
 #[test]
 fn focus_follows_presses_taps_and_scroll_captures() {
     let (left, right) = (1000u32, 1001u32);
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let change_focus = Cell::new(false);
     let clear_focus = Cell::new(false);
     let build = |mut ui: Ui<'_, TestContext>| {
@@ -543,7 +541,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
     assert_eq!(next(pointer(Some(1), Up, 110.0, 10.0)), (false, true));
 
     // focus + press on the same widget inside a vertical scroll
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut scroll_state = ScrollState::<f32>::new();
     let mut time = 0u64;
     let mut frame = |clear, input| {
@@ -589,7 +587,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
 
 #[test]
 fn long_press_and_drag_inside_vertical_scroll() {
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut scroll_state = ScrollState::<f32>::new();
     let delay = Duration::from_millis(500);
     let mut frame = |ms, input| {
@@ -629,7 +627,7 @@ fn long_press_and_drag_inside_vertical_scroll() {
 
 #[test]
 fn two_independent_fingers_simultaneously() {
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut scroll_state = ScrollState::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
@@ -677,7 +675,7 @@ fn two_independent_fingers_simultaneously() {
 
 #[test]
 fn pinch_over_button_reentry_and_after_child_drag() {
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut frame = |input| {
         step(&mut tree, Duration::ZERO, input, |mut ui| {
             let pinch = ui.interact(Pinch);
@@ -704,7 +702,7 @@ fn pinch_over_button_reentry_and_after_child_drag() {
     frame(pointer(Some(3), Up, 150.0, 50.0));
 
     // pinch arriving after child drag already captured finger 1 does not steal it
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let mut frame = |input| {
         step(&mut tree, Duration::ZERO, input, |mut ui| {
             let pinch = ui.interact(Pinch);
@@ -728,7 +726,7 @@ fn pinch_over_button_reentry_and_after_child_drag() {
 fn continuous_scroll_lifecycle_and_reordering() {
     // zero delta endings stay with the owner even outside its bounds, and cancellations end capture
     for horizontal in [true, false] {
-        let mut tree = Tree::default();
+        let mut tree = new_tree();
         let mut next = |input| {
             step(&mut tree, Duration::ZERO, input, |mut ui| {
                 ui.interact(interact::scroll())
@@ -790,7 +788,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     }
 
     // uncaptured scroll follows reordered nodes, and a new sequence ends the held one
-    let mut tree = Tree::default();
+    let mut tree = new_tree();
     let order = Cell::new([0u32, 1]);
     let build = |mut ui: Ui<'_, TestContext>| {
         let responses = [0u32, 1].map(|key| {
@@ -838,7 +836,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
         Some(ScrollPhase::Ended),
         Some(ScrollPhase::Started),
     ] {
-        let mut tree = Tree::default();
+        let mut tree = new_tree();
         let mounted = Cell::new(true);
         let build = |mut ui: Ui<'_, TestContext>| {
             let owner = ui.resolve(Scope::ROOT, 1000u32);

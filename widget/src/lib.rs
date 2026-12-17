@@ -57,7 +57,7 @@ mod test {
     use std::time::Duration;
 
     use blit::{
-        FrameInfo, Point, Size, Tree, Ui,
+        Point, Size, Tree, Ui,
         input::{Input, Modifiers, MouseButton, TouchPhase},
     };
 
@@ -72,15 +72,13 @@ mod test {
         const MOUSE_SLOP: f32 = 2.0;
     }
 
+    pub fn tree() -> Tree<TestContext> {
+        Tree::new(Size::uniform(200.0))
+    }
+
     /// builds and lays out one 200 by 200 frame
     pub fn step<O>(tree: &mut Tree<TestContext>, input: Input<f32>, build: impl FnOnce(Ui<'_, TestContext>) -> O) -> O {
-        let output = tree.build(
-            &mut TestContext,
-            FrameInfo::new(Size::uniform(200.0)),
-            Duration::ZERO,
-            input,
-            build,
-        );
+        let output = tree.build(&mut TestContext, Duration::ZERO, input, build);
         tree.layout(&mut TestContext);
         output
     }

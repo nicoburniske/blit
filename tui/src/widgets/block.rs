@@ -290,7 +290,7 @@ fn border_character(style: BorderStyle, edges: u8) -> char {
 mod tests {
     use std::time::Duration;
 
-    use blit::{Constraints, FrameInfo, Size, Tree, input::Input};
+    use blit::{Constraints, Size, Tree, input::Input};
 
     use super::*;
     use crate::{RendererConfig, TuiContext, TuiRenderer, layout::flex, widgets::shadow::Shadow};
@@ -299,11 +299,10 @@ mod tests {
     fn block_and_shadow_paint_into_cells() {
         let renderer = TuiRenderer::new(RendererConfig::new().columns(20).rows(5));
         let mut context = TuiContext::new(renderer);
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::new(20, 5));
         context.renderer.begin_frame();
         tree.build(
             &mut context,
-            FrameInfo::new(Size::new(20, 5)),
             Duration::ZERO,
             Input::None,
             |ui: crate::Ui<'_>| {

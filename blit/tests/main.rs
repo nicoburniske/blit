@@ -6,8 +6,8 @@ use std::{
 };
 
 use blit::{
-    Animation, Axis, CaptureCx, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit,
-    FrameInfo, Id, Interact, InteractCx, Layout, LayoutCx, Motion,
+    Animation, Axis, CaptureCx, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit, Id,
+    Interact, InteractCx, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
     Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween,
     input::{
@@ -24,7 +24,6 @@ mod tree;
 type Ui<'a> = blit::Ui<'a, TestContext>;
 
 struct TestContext {
-    info: FrameInfo<f32>,
     commands: Vec<Command>,
     prepared: usize,
     duplicates: Vec<u32>,
@@ -94,9 +93,8 @@ impl<C: Context<Scalar = f32>> Interact<C> for Watch {
 
 fn tree(size: Size<f32>) -> (Tree<TestContext>, TestContext) {
     (
-        Tree::default(),
+        Tree::new(size),
         TestContext {
-            info: FrameInfo::new(size),
             commands: Vec::new(),
             prepared: 0,
             duplicates: Vec::new(),
@@ -115,12 +113,11 @@ fn render_inputs<O>(
     inputs: impl IntoIterator<Item = Input<f32>>,
     mut build: impl FnMut(Ui<'_>) -> O,
 ) -> O {
-    let info = context.info;
     context.commands.clear();
     let mut inputs = inputs.into_iter();
     let mut input = inputs.next().unwrap_or(Input::None);
     let output = loop {
-        let output = tree.build(context, info, time, input, &mut build);
+        let output = tree.build(context, time, input, &mut build);
         tree.layout(context);
         match inputs.next() {
             Some(next) => input = next,

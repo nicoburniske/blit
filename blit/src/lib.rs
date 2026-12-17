@@ -191,13 +191,6 @@ pub trait Paint<T>: Context {
     fn paint(&mut self, area: Rect<Self::Scalar>, command: &T);
 }
 
-builder! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FrameInfo<T> {
-        new(size: Size<T>),
-    }
-}
-
 /// attaches visuals or behavior to a node through [`Ui::insert`]
 ///
 /// borrows `&mut Ui` so it cannot change the node's layout or placement, allowing multiple
@@ -318,8 +311,8 @@ pub struct Tree<C: Context> {
     settle: bool,
 }
 
-impl<C: Context> Default for Tree<C> {
-    fn default() -> Self {
+impl<C: Context> Tree<C> {
+    pub fn new(size: Size<C::Scalar>) -> Self {
         Self {
             nodes: Vec::new(),
             old_nodes: Vec::new(),
@@ -351,7 +344,7 @@ impl<C: Context> Default for Tree<C> {
 
             input: Input::None,
             time: Duration::ZERO,
-            screen: Rect::default(),
+            screen: Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height),
 
             has_custom_order: false,
             has_clips: false,
@@ -360,16 +353,23 @@ impl<C: Context> Default for Tree<C> {
             settle: false,
         }
     }
-}
 
-impl<C: Context> Tree<C> {
+    /// updates the root viewport size for subsequent builds
+    pub fn set_size(&mut self, size: Size<C::Scalar>) {
+        if self.screen.size() != size {
+            self.screen = Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height);
+            self.resized = true;
+            self.settle = false;
+            self.frame_requested = true;
+        }
+    }
+
     /// rebuilds the tree for one input
     ///
     /// call [`Self::layout`] after every build, as the next build reads that layout
     pub fn build<R>(
         &mut self,
         context: &mut C,
-        info: FrameInfo<C::Scalar>,
         time: Duration,
         input: Input<C::Scalar>,
         build: impl FnOnce(Ui<'_, C>) -> R,
@@ -378,9 +378,7 @@ impl<C: Context> Tree<C> {
         // unless nothing but settling built it
         let settling = match input {
             Input::None => {
-                core::mem::take(&mut self.settle)
-                    && self.screen.size() == info.size
-                    && self.next_wake().is_none_or(|wake| wake > time)
+                core::mem::take(&mut self.settle) && !self.resized && self.next_wake().is_none_or(|wake| wake > time)
             }
             _ => false,
         };
@@ -412,9 +410,6 @@ impl<C: Context> Tree<C> {
         self.paint_order.clear();
         self.input = input;
         self.time = time;
-        let size = info.size;
-        self.resized = self.screen.size() != size;
-        self.screen = Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height);
         for state in &mut self.motions {
             state.seen = false;
         }
@@ -455,6 +450,7 @@ impl<C: Context> Tree<C> {
             Constraints::tight(self.screen.size()),
             true,
         );
+        self.resized = false;
         layout::position(self);
         for state in &mut self.motions {
             state.flying &= state.is_active();

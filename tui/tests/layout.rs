@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use blit::{Constraints, FrameInfo, Scope, Size, Tree, input::Input};
+use blit::{Constraints, Scope, Size, Tree, input::Input};
 use blit_tui::{
     RendererConfig, TuiContext, TuiRenderer, Ui,
     layout::{Sizing, flex, grid},
@@ -11,33 +11,27 @@ use blit_tui::{
 fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
     for use_grid in [false, true] {
         let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(10).rows(2)));
-        let mut tree = Tree::default();
-        tree.build(
-            &mut context,
-            FrameInfo::new(Size::new(10, 2)),
-            Duration::ZERO,
-            Input::None,
-            |mut ui: Ui<'_>| {
-                ui.constrain(Constraints::tight(Size::new(10, 2)));
-                let mut root = ui.layout(());
-                if use_grid {
-                    let mut row = root.child().layout(grid::new(3));
-                    for column in 0..3 {
-                        row.child()
-                            .key(Scope::ROOT, column)
-                            .insert(Text::new("abcd").options(TextOptions::new().wrap(TextWrap::Character)));
-                    }
-                } else {
-                    let mut row = root.child().layout(flex::row());
-                    for column in 0..3 {
-                        row.child()
-                            .key(Scope::ROOT, column)
-                            .item(flex::item().width(Sizing::grow()))
-                            .insert(Text::new("abcd").options(TextOptions::new().wrap(TextWrap::Character)));
-                    }
+        let mut tree = Tree::new(Size::new(10, 2));
+        tree.build(&mut context, Duration::ZERO, Input::None, |mut ui: Ui<'_>| {
+            ui.constrain(Constraints::tight(Size::new(10, 2)));
+            let mut root = ui.layout(());
+            if use_grid {
+                let mut row = root.child().layout(grid::new(3));
+                for column in 0..3 {
+                    row.child()
+                        .key(Scope::ROOT, column)
+                        .insert(Text::new("abcd").options(TextOptions::new().wrap(TextWrap::Character)));
                 }
-            },
-        );
+            } else {
+                let mut row = root.child().layout(flex::row());
+                for column in 0..3 {
+                    row.child()
+                        .key(Scope::ROOT, column)
+                        .item(flex::item().width(Sizing::grow()))
+                        .insert(Text::new("abcd").options(TextOptions::new().wrap(TextWrap::Character)));
+                }
+            }
+        });
         tree.layout(&mut context);
         assert_eq!(
             [0, 1, 2].map(|column| tree
