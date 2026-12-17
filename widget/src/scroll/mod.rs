@@ -9,11 +9,11 @@ mod list;
 use core::time::Duration;
 
 use blit::{
-    Animation, Axis, Constraints, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope, Size, Ui,
-    internal::animator::Animator,
+    Animation, Axis, Constraints, Context, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope,
+    Size, Ui, internal::animator::Animator,
 };
 
-use crate::{Context, interact};
+use crate::interact;
 
 #[must_use]
 pub struct ScrollBar<'a, C: Context> {
@@ -386,7 +386,7 @@ fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis, coasting: bool) -> 
     if pan.activated {
         let distance = libm::hypotf(delta.x, delta.y);
         if distance > 0.0 {
-            let scale = (1.0 - C::SLOP.to_f32() / distance).max(0.0);
+            let scale = (1.0 - ui.slop().touch.to_f32() / distance).max(0.0);
             delta.x *= scale;
             delta.y *= scale;
         }
@@ -534,7 +534,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{Fit, Size, Spring, Tree, input::Input};
+    use blit::{Fit, Size, Slop, Spring, Tree, input::Input};
 
     use super::*;
     use crate::test::TestContext;
@@ -580,6 +580,7 @@ mod tests {
 
         for held in [false, true] {
             let mut tree = Tree::new(Size::uniform(200.0));
+            tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
             let mut state = ScrollState::<f32>::new();
             let mut step = |millis, phase: Option<TouchPhase>, y| {
                 tree.build(

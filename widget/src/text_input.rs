@@ -2,12 +2,12 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 use core::time::Duration;
 
 use blit::{
-    Axis, KeyboardEvent, Point, Rect, Scalar, Sides, Ui,
+    Axis, Context, KeyboardEvent, Point, Rect, Scalar, Sides, Ui,
     input::{Input, Key, Modifiers, MouseButton, TouchPhase},
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use crate::{Clipboard, Context, interact};
+use crate::{Clipboard, interact};
 
 const DEFAULT_MAX_UNDOS: usize = 100;
 const UNDO_GROUP_WINDOW: Duration = Duration::from_secs(1);

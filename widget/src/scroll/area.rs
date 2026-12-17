@@ -1,9 +1,8 @@
-use blit::{Animation, Axis, Container, Rect, Scalar, Scope, Ui};
+use blit::{Animation, Axis, Container, Context, Rect, Scalar, Scope, Ui};
 
 use super::{
     CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, TRACK, ThumbPlace, ThumbSource, animate, update,
 };
-use crate::Context;
 
 blit::builder! {
     /// use for arbitrary content such as forms and small collections

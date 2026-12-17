@@ -119,7 +119,8 @@ pub use self::{
         Rect, Scalar, Scale2, Sides, Size,
     },
     interact::{
-        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent,
+        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase,
+        ScrollEvent, Slop,
     },
     layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
@@ -362,6 +363,11 @@ impl<C: Context> Tree<C> {
             self.settle = false;
             self.frame_requested = true;
         }
+    }
+
+    /// sets the touch and mouse drag slop used by interactions
+    pub fn set_slop(&mut self, slop: Slop<C::Scalar>) {
+        self.interaction.slop = slop;
     }
 
     /// rebuilds the tree for one input

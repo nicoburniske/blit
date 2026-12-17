@@ -1,9 +1,7 @@
-use blit::{Axis, CaptureCx, ContactSource, InteractCx, Phase, Point, Scalar, builder, input::MouseButton};
-
-use crate::Context;
+use blit::{Axis, CaptureCx, ContactSource, Context, InteractCx, Phase, Point, Scalar, builder, input::MouseButton};
 
 builder! {
-    /// follows one primary mouse press once it moves [`Context::MOUSE_SLOP`] or touch once it moves [`Context::SLOP`]
+    /// follows one primary mouse press once it moves [`blit::Slop::mouse`] or touch once it moves [`blit::Slop::touch`]
     ///
     /// with an `axis`, starts only when movement is mostly along it
     #[derive(Clone, Copy, Debug)]
@@ -43,10 +41,11 @@ impl<C: Context> blit::Interact<C> for Interact {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }
+        let slop = cx.slop();
         for contact in cx.contacts() {
             let slop = match contact.source {
-                ContactSource::Touch(_) => C::SLOP,
-                ContactSource::Mouse(MouseButton::Primary) if !self.touch_only => C::MOUSE_SLOP,
+                ContactSource::Touch(_) => slop.touch,
+                ContactSource::Mouse(MouseButton::Primary) if !self.touch_only => slop.mouse,
                 ContactSource::Mouse(_) => continue,
             }
             .to_f32();

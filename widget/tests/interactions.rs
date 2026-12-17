@@ -1,7 +1,7 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Tree, Ui,
+    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Slop, Tree, Ui,
     input::{
         Input, Modifiers, MouseButton, ScrollPhase,
         TouchPhase::{self, Cancel, Down, Move, Up},
@@ -19,13 +19,10 @@ impl blit::Context for TestContext {
     type Scalar = f32;
 }
 
-impl blit_widget::Context for TestContext {
-    const SLOP: f32 = 6.0;
-    const MOUSE_SLOP: f32 = 2.0;
-}
-
 fn new_tree() -> Tree<TestContext> {
-    Tree::new(Size::uniform(200.0))
+    let mut tree = Tree::new(Size::uniform(200.0));
+    tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
+    tree
 }
 
 fn step<O>(
@@ -85,7 +82,7 @@ struct LongPressResponse {
     delta: Point<f32>,
 }
 
-impl<C: blit_widget::Context<Scalar = f32>> Interact<C> for LongPress {
+impl<C: blit::Context<Scalar = f32>> Interact<C> for LongPress {
     type State = bool;
     type Response = LongPressResponse;
 
@@ -93,13 +90,14 @@ impl<C: blit_widget::Context<Scalar = f32>> Interact<C> for LongPress {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }
+        let slop = cx.slop().touch;
         for contact in cx.contacts() {
             if matches!(contact.phase, Phase::Ended | Phase::Cancelled) {
                 continue;
             }
             let dx = contact.position.x - contact.origin.x;
             let dy = contact.position.y - contact.origin.y;
-            if dx * dx + dy * dy >= C::SLOP * C::SLOP {
+            if dx * dx + dy * dy >= slop * slop {
                 continue;
             }
             let due = contact.started + self.delay;

@@ -4,7 +4,7 @@ use std::{
 };
 
 use blit::{
-    LogicalPoint, LogicalSize, Tree,
+    LogicalPoint, LogicalSize, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use blit_executor::LocalExecutor;
@@ -102,7 +102,8 @@ impl<A: Application> Session<A> {
                         paint: desktop.profiler.register("paint"),
                     };
                     desktop.graphics.register_profiler(&mut desktop.profiler);
-                    let tree = Tree::new(logical_size(size, scale));
+                    let mut tree = Tree::new(logical_size(size, scale));
+                    tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
                     let mut runner = Runner {
                         app,
                         executor,

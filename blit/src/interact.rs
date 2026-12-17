@@ -76,6 +76,25 @@ pub trait Interact<C: Context>: Copy + 'static {
     fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response;
 }
 
+crate::builder! {
+    /// movement in frame coordinates before a press becomes a drag
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Slop<T: Default> {
+        new(),
+        touch: T = T::default(),
+        mouse: T = T::default(),
+    }
+}
+
+impl<T: Copy> Slop<T> {
+    pub const fn uniform(value: T) -> Self {
+        Self {
+            touch: value,
+            mouse: value,
+        }
+    }
+}
+
 /// identifies one press or touch within a [`Tree`]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ContactId(NonZeroU32);
@@ -131,12 +150,18 @@ pub struct InteractCx<'a, T> {
     keyboard_target: Option<u32>,
     keyboard_claimed: &'a mut bool,
     time: Duration,
+    slop: Slop<T>,
 }
 
 impl<'a, T: Scalar> InteractCx<'a, T> {
     /// the current frame time
     pub fn time(&self) -> Duration {
         self.time
+    }
+
+    /// drag thresholds configured on the [`Tree`]
+    pub fn slop(&self) -> Slop<T> {
+        self.slop
     }
 
     /// schedules another update at `time` even without new input
@@ -263,12 +288,18 @@ pub struct CaptureCx<'a, T> {
     contacts: &'a [TrackedContact<T>],
     deadline: &'a mut Option<Duration>,
     time: Duration,
+    slop: Slop<T>,
 }
 
 impl<'a, T: Scalar> CaptureCx<'a, T> {
     /// the current frame time
     pub fn time(&self) -> Duration {
         self.time
+    }
+
+    /// drag thresholds configured on the [`Tree`]
+    pub fn slop(&self) -> Slop<T> {
+        self.slop
     }
 
     /// schedules another update at `time` even without new input
@@ -377,6 +408,7 @@ pub struct InteractionState<T> {
     // focus as the latest build saw it
     pub focus_seen: Option<Id>,
     pub mouse_position: Option<Point<T>>,
+    pub slop: Slop<T>,
     contacts: Vec<TrackedContact<T>>,
     next_contact: u32,
     scroll: Option<TrackedScroll>,
@@ -451,6 +483,7 @@ impl<T: Scalar> InteractionState<T> {
                         keyboard_target: None,
                         keyboard_claimed: &mut true,
                         time,
+                        slop: self.slop,
                     },
                 );
                 let offset = self.kinds.state.push((config, state, response)).byte();
@@ -629,6 +662,7 @@ impl<T: Scalar> InteractionState<T> {
                         contacts: &self.contacts,
                         deadline: &mut self.deadline,
                         time,
+                        slop: self.slop,
                     },
                 );
             }
@@ -677,6 +711,7 @@ impl<T: Scalar> InteractionState<T> {
                     keyboard_target,
                     keyboard_claimed: &mut keyboard_claimed,
                     time,
+                    slop: self.slop,
                 },
             );
         }

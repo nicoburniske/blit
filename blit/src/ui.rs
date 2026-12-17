@@ -336,6 +336,11 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.interaction.contact_position(id)
     }
 
+    /// drag thresholds configured on the [`Tree`]
+    pub fn slop(&self) -> Slop<C::Scalar> {
+        self.tree.interaction.slop
+    }
+
     /// this frame's input regardless of focus or claims
     ///
     /// handle keyboard shortcuts through an interaction to respect input routing.

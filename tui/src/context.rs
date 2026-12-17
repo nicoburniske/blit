@@ -42,11 +42,6 @@ impl HasFrameStore for TuiContext {
     }
 }
 
-impl blit_widget::Context for TuiContext {
-    const SLOP: i32 = 1;
-    const MOUSE_SLOP: i32 = 1;
-}
-
 impl blit_widget::Clipboard for TuiContext {
     fn copy(&mut self, text: &str) {
         self.pending_copy = Some(text.into());

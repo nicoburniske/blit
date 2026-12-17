@@ -43,7 +43,7 @@ use std::{
 };
 
 use blit::{
-    PhysicalPoint, PhysicalSize, Point, Tree,
+    PhysicalPoint, PhysicalSize, Point, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use terminal::{Size, Terminal};
@@ -87,7 +87,8 @@ where
         wake_writer.set_nonblocking(true)?;
         let terminal = Terminal::new(wake)?;
         let config = renderer_config(terminal.size()?, RendererConfig::new())?;
-        let tree = Tree::new(PhysicalSize::new(i32::from(config.columns), i32::from(config.rows)));
+        let mut tree = Tree::new(PhysicalSize::new(i32::from(config.columns), i32::from(config.rows)));
+        tree.set_slop(Slop::uniform(1));
         Ok(Self {
             terminal,
             config,

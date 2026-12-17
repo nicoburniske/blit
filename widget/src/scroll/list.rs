@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use blit::{
-    Animation, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
+    Animation, Axis, Constraints, Container, Context, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
     internal::animator::Animator,
 };
 
@@ -10,7 +10,6 @@ use super::{
     ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, ThumbSource, content_input, content_motion,
     scrollbar_input,
 };
-use crate::Context;
 
 blit::builder! {
     /// use for large lists with variable or unknown row extents
@@ -810,7 +809,7 @@ mod tests {
     use std::time::Duration;
 
     use blit::{
-        Scope, Tree,
+        Scope, Slop, Tree,
         input::{Input, TouchPhase},
     };
 
@@ -1082,6 +1081,7 @@ mod tests {
     #[test]
     fn stopping_inertia_does_not_click_row() {
         let mut tree = Tree::<TestContext>::new(Size::new(80.0, 50.0));
+        tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
         let mut state = ScrollListState::<f32>::default();
         let mut time = Duration::ZERO;
         // whether a row or the parent was clicked, a parent horizontal drag started, the list is moving, its position and the thumb area

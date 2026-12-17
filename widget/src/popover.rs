@@ -1,7 +1,7 @@
-use blit::{Id, Scalar, Sides, Ui, input::Input};
+use blit::{Context, Id, Scalar, Sides, Ui, input::Input};
 
 use crate::{
-    Context, interact,
+    interact,
     layout::absolute::{self, Anchor, Sizing},
 };
 

@@ -13,8 +13,8 @@
 //! control flow flat and let themed components return [`blit::Ui`] directly:
 //!
 //! ```
-//! # use blit::{Fit, Size, Ui};
-//! # use blit_widget::{Context, scroll::{Scroll, ScrollState}};
+//! # use blit::{Context, Fit, Size, Ui};
+//! # use blit_widget::scroll::{Scroll, ScrollState};
 //! fn scroll_area<'a, C: Context<Scalar = f32>>(ui: Ui<'a, C>, state: &mut ScrollState<f32>) -> Ui<'a, C> {
 //!     let mut parts = Scroll::new(state).begin(ui);
 //!     let mut bar = parts.scrollbar();
@@ -38,14 +38,6 @@ pub mod scroll;
 pub mod split;
 pub mod text_input;
 
-/// how a backend tunes the built-in widgets
-pub trait Context: blit::Context {
-    /// movement in frame coordinates before a touch becomes a drag
-    const SLOP: Self::Scalar;
-    /// movement in frame coordinates before a mouse press becomes a drag
-    const MOUSE_SLOP: Self::Scalar;
-}
-
 pub trait Clipboard {
     fn copy(&mut self, text: &str);
     fn request_paste(&mut self);
@@ -57,7 +49,7 @@ mod test {
     use std::time::Duration;
 
     use blit::{
-        Point, Size, Tree, Ui,
+        Point, Size, Slop, Tree, Ui,
         input::{Input, Modifiers, MouseButton, TouchPhase},
     };
 
@@ -67,13 +59,10 @@ mod test {
         type Scalar = f32;
     }
 
-    impl crate::Context for TestContext {
-        const SLOP: f32 = 6.0;
-        const MOUSE_SLOP: f32 = 2.0;
-    }
-
     pub fn tree() -> Tree<TestContext> {
-        Tree::new(Size::uniform(200.0))
+        let mut tree = Tree::new(Size::uniform(200.0));
+        tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
+        tree
     }
 
     /// builds and lays out one 200 by 200 frame
