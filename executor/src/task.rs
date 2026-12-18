@@ -1,9 +1,8 @@
 use std::{
-    cell::{Cell, RefCell, RefMut},
+    cell::{RefCell, RefMut},
     collections::VecDeque,
     future::Future,
     pin::Pin,
-    rc::{Rc, Weak},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,14 +12,14 @@ use std::{
 
 use blit_util::arena::{Arena, Index};
 
-use crate::ExecutorCore;
-
 /// identifies a task within a local executor
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TaskId(Index<Task>);
 
+pub type ScopeId = Index<Option<TaskId>>;
+
 pub struct TaskExecutor {
-    tasks: RefCell<Arena<Task>>,
+    storage: RefCell<TaskStorage>,
     ready: Arc<ReadyQueue>,
     batch: RefCell<VecDeque<TaskId>>,
 }
@@ -28,7 +27,10 @@ pub struct TaskExecutor {
 impl TaskExecutor {
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         Self {
-            tasks: RefCell::new(Arena::new()),
+            storage: RefCell::new(TaskStorage {
+                tasks: Arena::new(),
+                scopes: Arena::new(),
+            }),
             ready: Arc::new(ReadyQueue {
                 tasks: Mutex::new(VecDeque::new()),
                 wake: Box::new(wake),
@@ -37,10 +39,11 @@ impl TaskExecutor {
         }
     }
 
-    pub fn spawn(&self, scope: Rc<dyn TaskListState>, future: impl Future<Output = ()> + 'static) -> TaskId {
-        let mut tasks = self.tasks.borrow_mut();
-        let next = scope.tasks().head.get();
-        let id = TaskId(tasks.insert_with(|id| Task {
+    pub fn spawn(&self, scope: &mut Option<ScopeId>, future: impl Future<Output = ()> + 'static) -> TaskId {
+        let mut storage = self.storage.borrow_mut();
+        let scope = *scope.get_or_insert_with(|| storage.scopes.insert(None));
+        let next = *storage.scopes.get(scope).unwrap();
+        let id = TaskId(storage.tasks.insert_with(|id| Task {
             future: Some(Box::pin(future)),
             wake: Arc::new(TaskWake {
                 id: TaskId(id),
@@ -52,12 +55,11 @@ impl TaskExecutor {
             next,
         }));
         if let Some(next) = next {
-            tasks.get_mut(next.0).unwrap().previous = Some(id);
+            storage.tasks.get_mut(next.0).unwrap().previous = Some(id);
         }
-        let task = tasks.get(id.0).unwrap();
-        task.scope.tasks().head.set(Some(id));
-        let wake = task.wake.clone();
-        drop(tasks);
+        *storage.scopes.get_mut(scope).unwrap() = Some(id);
+        let wake = storage.tasks.get(id.0).unwrap().wake.clone();
+        drop(storage);
         wake.notify();
         id
     }
@@ -97,8 +99,9 @@ impl TaskExecutor {
         let mut ran = false;
         while let Some(id) = batch.tasks.pop_front() {
             let Some((mut future, wake)) = ({
-                let mut tasks = self.tasks.borrow_mut();
-                tasks
+                let mut storage = self.storage.borrow_mut();
+                storage
+                    .tasks
                     .get_mut(id.0)
                     .map(|task| (task.future.take().expect("task already running"), task.wake.clone()))
             }) else {
@@ -113,8 +116,8 @@ impl TaskExecutor {
                     self.remove(id);
                 }
                 Poll::Pending => {
-                    let mut tasks = self.tasks.borrow_mut();
-                    if let Some(task) = tasks.get_mut(id.0) {
+                    let mut storage = self.storage.borrow_mut();
+                    if let Some(task) = storage.tasks.get_mut(id.0) {
                         task.future = Some(future);
                     }
                 }
@@ -126,51 +129,58 @@ impl TaskExecutor {
         ran
     }
 
-    pub fn cancel<S: ?Sized>(&self, id: TaskId, scope: &Rc<S>) -> bool {
+    pub fn cancel(&self, id: TaskId, scope: ScopeId) -> bool {
         let owned = self
-            .tasks
+            .storage
             .borrow()
+            .tasks
             .get(id.0)
-            .is_some_and(|task| std::ptr::addr_eq(Rc::as_ptr(&task.scope), Rc::as_ptr(scope)));
+            .is_some_and(|task| task.scope == scope);
         owned && self.remove(id)
     }
 
+    pub fn clear(&self, scope: ScopeId) {
+        loop {
+            let head = self.storage.borrow().scopes.get(scope).copied().flatten();
+            let Some(task) = head else {
+                break;
+            };
+            self.remove(task);
+        }
+        self.storage.borrow_mut().scopes.remove(scope);
+    }
+
     pub fn remove(&self, id: TaskId) -> bool {
-        let mut tasks = self.tasks.borrow_mut();
-        let Some(task) = tasks.remove(id.0) else {
+        let mut storage = self.storage.borrow_mut();
+        let Some(task) = storage.tasks.remove(id.0) else {
             return false;
         };
         if let Some(previous) = task.previous {
-            tasks.get_mut(previous.0).unwrap().next = task.next;
-        } else {
-            task.scope.tasks().head.set(task.next);
+            storage.tasks.get_mut(previous.0).unwrap().next = task.next;
+        } else if let Some(head) = storage.scopes.get_mut(task.scope) {
+            *head = task.next;
         }
         if let Some(next) = task.next {
-            tasks.get_mut(next.0).unwrap().previous = task.previous;
+            storage.tasks.get_mut(next.0).unwrap().previous = task.previous;
         }
         // dropping the future may cancel other tasks
-        drop(tasks);
+        drop(storage);
         drop(task);
         true
     }
 }
 
-pub struct Task {
+struct TaskStorage {
+    tasks: Arena<Task>,
+    scopes: Arena<Option<TaskId>>,
+}
+
+struct Task {
     future: Option<Pin<Box<dyn Future<Output = ()>>>>,
     wake: Arc<TaskWake>,
-    scope: Rc<dyn TaskListState>,
+    scope: ScopeId,
     previous: Option<TaskId>,
     next: Option<TaskId>,
-}
-
-#[derive(Default)]
-pub struct TaskList {
-    pub executor: Weak<ExecutorCore>,
-    pub head: Cell<Option<TaskId>>,
-}
-
-pub trait TaskListState {
-    fn tasks(&self) -> &TaskList;
 }
 
 struct TaskWake {
@@ -225,12 +235,6 @@ mod test {
 
     use super::*;
 
-    impl TaskListState for TaskList {
-        fn tasks(&self) -> &TaskList {
-            self
-        }
-    }
-
     #[test]
     fn ready_queue_skips_canceled_tasks_and_coalesces_wakes() {
         let wakes = Arc::new(AtomicUsize::new(0));
@@ -240,13 +244,13 @@ mod test {
                 wakes.fetch_add(1, Ordering::Relaxed);
             }
         });
-        let scope = Rc::new(TaskList::default());
-        let canceled = executor.spawn(scope.clone(), pending::<()>());
-        executor.cancel(canceled, &scope);
+        let mut scope = None;
+        let canceled = executor.spawn(&mut scope, pending::<()>());
+        executor.cancel(canceled, scope.unwrap());
         let polls = Arc::new(AtomicUsize::new(0));
         let stored = Arc::new(Mutex::new(None));
         let task = executor.spawn(
-            scope.clone(),
+            &mut scope,
             poll_fn({
                 let polls = polls.clone();
                 let stored = stored.clone();
@@ -272,13 +276,13 @@ mod test {
         assert_eq!(wakes.load(Ordering::Relaxed), 3);
         assert!(executor.run_ready(|_| {}));
         assert_eq!(polls.load(Ordering::Relaxed), 3);
-        executor.cancel(task, &scope);
-        let replacement = executor.spawn(scope.clone(), pending::<()>());
+        executor.cancel(task, scope.unwrap());
+        let replacement = executor.spawn(&mut scope, pending::<()>());
         assert_ne!(replacement, task);
         assert!(executor.run_ready(|id| assert_eq!(id, replacement)));
         waker.wake_by_ref();
         assert!(!executor.run_ready(|_| panic!("canceled task woke replacement")));
-        executor.cancel(replacement, &scope);
+        executor.cancel(replacement, scope.unwrap());
     }
 
     #[test]
@@ -290,15 +294,15 @@ mod test {
                 wakes.fetch_add(1, Ordering::Relaxed);
             }
         });
-        let scope = Rc::new(TaskList::default());
-        let panicking = executor.spawn(scope.clone(), async { panic!("task panicked") });
-        let remaining = executor.spawn(scope.clone(), pending::<()>());
-        let last = executor.spawn(scope.clone(), pending::<()>());
+        let mut scope = None;
+        let panicking = executor.spawn(&mut scope, async { panic!("task panicked") });
+        let remaining = executor.spawn(&mut scope, pending::<()>());
+        let last = executor.spawn(&mut scope, pending::<()>());
 
         assert_eq!(wakes.load(Ordering::Relaxed), 1);
         assert!(catch_unwind(AssertUnwindSafe(|| executor.run_ready(|_| {}))).is_err());
         assert_eq!(wakes.load(Ordering::Relaxed), 2);
-        assert!(!executor.cancel(panicking, &scope));
+        assert!(!executor.cancel(panicking, scope.unwrap()));
         assert!(
             catch_unwind(AssertUnwindSafe(|| executor.run_ready(|id| {
                 assert_eq!(id, remaining);
@@ -309,7 +313,7 @@ mod test {
         assert_eq!(wakes.load(Ordering::Relaxed), 3);
         assert!(executor.run_ready(|id| assert_eq!(id, last)));
         assert_eq!(wakes.load(Ordering::Relaxed), 3);
-        assert!(executor.cancel(remaining, &scope));
-        assert!(executor.cancel(last, &scope));
+        executor.cancel(remaining, scope.unwrap());
+        executor.cancel(last, scope.unwrap());
     }
 }

@@ -242,7 +242,7 @@ impl<'a, P> Span<'a, P> {
     }
 
     pub fn image(&self, image: &ImageHandle) -> Option<&'a ImageData> {
-        self.images.get(image.id().into()).map(|image| &image.data)
+        self.images.get(image.id().try_into().ok()?).map(|image| &image.data)
     }
 }
 
@@ -284,7 +284,7 @@ impl Image {
         bounds: PhysicalRect,
         images: &Arena<StoredImage>,
     ) -> Option<Self> {
-        let texture = images.get(request.image.id().into())?;
+        let texture = images.get(request.image.id().try_into().ok()?)?;
         let mut patches = [None; 9];
         let mut count = 0;
         image::prepare(area, request, bounds, scale, |image, bounds| {
@@ -299,7 +299,7 @@ impl Image {
 
     #[inline]
     pub fn render<P: Pixel>(&self, span: &mut Span<'_, P>) {
-        let texture = span.images.get(self.image.id().into()).unwrap();
+        let texture = span.images.get(self.image.id().try_into().unwrap()).unwrap();
         let row = PhysicalRect::new(span.x, span.y, span.pixels.len() as i32, 1);
         for (image, bounds) in self.patches.iter().flatten() {
             if span.y < bounds.y || span.y >= bounds.y + bounds.height {

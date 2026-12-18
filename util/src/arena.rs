@@ -3,7 +3,7 @@
 //! removed slots are reused, and stale indices from earlier generations miss
 
 use alloc::vec::Vec;
-use core::{fmt, marker::PhantomData, mem::ManuallyDrop};
+use core::{fmt, marker::PhantomData, mem::ManuallyDrop, num::NonZeroU64};
 
 pub struct Arena<T> {
     slots: Vec<Slot<T>>,
@@ -27,7 +27,9 @@ impl<T> Arena<T> {
     pub fn insert_with(&mut self, create: impl FnOnce(Index<T>) -> T) -> Index<T> {
         if let Some(slot) = self.slots.get_mut(self.free_head as usize) {
             let generation = slot.generation | 1;
-            let id = Index::from((u64::from(generation) << 32) | u64::from(self.free_head));
+            let id = Index::from(
+                NonZeroU64::new((u64::from(generation) << 32) | u64::from(self.free_head)).unwrap(),
+            );
             let value = create(id);
             // the free list contains only vacant slots
             self.free_head = unsafe { slot.data.next_free };
@@ -38,7 +40,7 @@ impl<T> Arena<T> {
         }
 
         assert!(self.slots.len() < u32::MAX as usize, "too many arena values");
-        let id = Index::from((1_u64 << 32) | self.slots.len() as u64);
+        let id = Index::from(NonZeroU64::new((1_u64 << 32) | self.slots.len() as u64).unwrap());
         self.slots.push(Slot {
             generation: 1,
             data: SlotData {
@@ -51,8 +53,9 @@ impl<T> Arena<T> {
     }
 
     pub fn get(&self, id: Index<T>) -> Option<&T> {
-        let slot = self.slots.get(id.0 as u32 as usize)?;
-        if slot.generation & 1 == 0 || slot.generation != (id.0 >> 32) as u32 {
+        let bits = id.0.get();
+        let slot = self.slots.get(bits as u32 as usize)?;
+        if slot.generation & 1 == 0 || slot.generation != (bits >> 32) as u32 {
             return None;
         }
         // odd generations contain an initialized value
@@ -60,8 +63,9 @@ impl<T> Arena<T> {
     }
 
     pub fn get_mut(&mut self, id: Index<T>) -> Option<&mut T> {
-        let slot = self.slots.get_mut(id.0 as u32 as usize)?;
-        if slot.generation & 1 == 0 || slot.generation != (id.0 >> 32) as u32 {
+        let bits = id.0.get();
+        let slot = self.slots.get_mut(bits as u32 as usize)?;
+        if slot.generation & 1 == 0 || slot.generation != (bits >> 32) as u32 {
             return None;
         }
         // odd generations contain an initialized value
@@ -69,9 +73,10 @@ impl<T> Arena<T> {
     }
 
     pub fn remove(&mut self, id: Index<T>) -> Option<T> {
-        let index = id.0 as u32;
+        let bits = id.0.get();
+        let index = bits as u32;
         let slot = self.slots.get_mut(index as usize)?;
-        if slot.generation & 1 == 0 || slot.generation != (id.0 >> 32) as u32 {
+        if slot.generation & 1 == 0 || slot.generation != (bits >> 32) as u32 {
             return None;
         }
         // move the occupied value out before linking the vacant slot
@@ -90,7 +95,7 @@ impl<T> Arena<T> {
                 // odd generations contain an initialized value
                 && !keep(unsafe { &mut slot.data.value })
             {
-                let id = (u64::from(slot.generation) << 32) | index as u64;
+                let id = NonZeroU64::new((u64::from(slot.generation) << 32) | index as u64).unwrap();
                 self.remove(id.into());
             }
         }
@@ -112,17 +117,25 @@ impl<T> Default for Arena<T> {
 }
 
 #[repr(transparent)]
-pub struct Index<T>(u64, PhantomData<fn() -> T>);
+pub struct Index<T>(NonZeroU64, PhantomData<fn() -> T>);
 
-impl<T> From<u64> for Index<T> {
-    fn from(value: u64) -> Self {
+impl<T> From<NonZeroU64> for Index<T> {
+    fn from(value: NonZeroU64) -> Self {
         Self(value, PhantomData)
+    }
+}
+
+impl<T> TryFrom<u64> for Index<T> {
+    type Error = ();
+
+    fn try_from(value: u64) -> Result<Self, Self::Error> {
+        NonZeroU64::new(value).map(Self::from).ok_or(())
     }
 }
 
 impl<T> From<Index<T>> for u64 {
     fn from(index: Index<T>) -> Self {
-        index.0
+        index.0.get()
     }
 }
 

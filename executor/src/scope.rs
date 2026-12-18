@@ -6,13 +6,11 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use crate::{
-    AppAccess, ExecutorCore, TaskId,
-    task::{TaskList, TaskListState},
-};
+use crate::{AppAccess, ExecutorCore, TaskId, task::ScopeId};
 
 /// owns tasks that access state mapped from the application
 pub struct TaskScope<C: 'static, T: 'static> {
+    scope: Option<ScopeId>,
     state: Rc<dyn ScopeState<T>>,
     context: PhantomData<fn(&mut C)>,
 }
@@ -23,10 +21,9 @@ impl<C: 'static, T: 'static> TaskScope<C, T> {
     where
         F: for<'a> AsyncFnOnce(TaskCx<'a, C, T>) -> () + 'static,
     {
-        let tasks = self.state.tasks();
-        let executor = tasks.executor.upgrade().expect("task executor has been dropped");
+        let executor = self.state.executor().upgrade().expect("task executor has been dropped");
         let state = self.state.clone();
-        executor.tasks.spawn(self.state.clone(), async move {
+        executor.tasks.spawn(&mut self.scope, async move {
             task(TaskCx {
                 state: &*state,
                 context: PhantomData,
@@ -45,11 +42,9 @@ impl<C: 'static, T: 'static> TaskScope<C, T> {
     {
         let parent = self.state.clone();
         TaskScope {
+            scope: None,
             state: Rc::new(ScopeData {
-                tasks: TaskList {
-                    executor: self.state.tasks().executor.clone(),
-                    ..TaskList::default()
-                },
+                executor: self.state.executor().clone(),
                 projection: move |root| {
                     let mut app = parent.project(root)?;
                     // safety: the parent projects this scope's state from the exclusively borrowed app
@@ -71,20 +66,24 @@ impl<C: 'static, T: 'static> TaskScope<C, T> {
 
     /// returns whether a live task owned by this scope was canceled
     pub fn cancel(&mut self, id: TaskId) -> bool {
-        let Some(executor) = self.state.tasks().executor.upgrade() else {
+        let Some(scope) = self.scope else {
             return false;
         };
-        executor.tasks.cancel(id, &self.state)
+        let Some(executor) = self.state.executor().upgrade() else {
+            return false;
+        };
+        executor.tasks.cancel(id, scope)
     }
 
     /// cancels all live tasks owned by this scope
     pub fn clear(&mut self) {
-        let Some(executor) = self.state.tasks().executor.upgrade() else {
+        let Some(scope) = self.scope.take() else {
             return;
         };
-        while let Some(task) = self.state.tasks().head.get() {
-            executor.tasks.remove(task);
-        }
+        let Some(executor) = self.state.executor().upgrade() else {
+            return;
+        };
+        executor.tasks.clear(scope);
     }
 }
 
@@ -109,8 +108,7 @@ impl<C: 'static, T: 'static> TaskCx<'_, C, T> {
     #[track_caller]
     /// provides mutable context and mapped state access for the remainder of the current task poll
     pub fn borrow(&self) -> Borrow<'_, C, T> {
-        let tasks = self.state.tasks();
-        let executor = tasks.executor.upgrade().expect("task executor has been dropped");
+        let executor = self.state.executor().upgrade().expect("task executor has been dropped");
         let (context, root) = match executor.access.get() {
             AppAccess::Available { context, app } => (context, app),
             AppAccess::Borrowed(location) => {
@@ -192,23 +190,22 @@ impl Drop for AppBorrow {
 
 pub fn root<C: 'static, T: 'static>(executor: Weak<ExecutorCore>) -> TaskScope<C, T> {
     TaskScope {
+        scope: None,
         state: Rc::new(ScopeData {
-            tasks: TaskList {
-                executor,
-                ..TaskList::default()
-            },
+            executor,
             projection: |app: NonNull<()>| Some(app.cast()),
         }),
         context: PhantomData,
     }
 }
 
-trait ScopeState<T>: TaskListState {
+trait ScopeState<T> {
+    fn executor(&self) -> &Weak<ExecutorCore>;
     fn project(&self, root: NonNull<()>) -> Option<NonNull<T>>;
 }
 
 struct ScopeData<P> {
-    tasks: TaskList,
+    executor: Weak<ExecutorCore>,
     projection: P,
 }
 
@@ -216,14 +213,12 @@ impl<T, P> ScopeState<T> for ScopeData<P>
 where
     P: Fn(NonNull<()>) -> Option<NonNull<T>>,
 {
+    fn executor(&self) -> &Weak<ExecutorCore> {
+        &self.executor
+    }
+
     fn project(&self, root: NonNull<()>) -> Option<NonNull<T>> {
         (self.projection)(root)
-    }
-}
-
-impl<P> TaskListState for ScopeData<P> {
-    fn tasks(&self) -> &TaskList {
-        &self.tasks
     }
 }
 

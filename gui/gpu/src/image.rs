@@ -20,7 +20,7 @@ fn draw(request: &Image, cx: &mut DrawContext<'_>) {
     if opacity == 0.0 {
         return;
     }
-    let Some(image) = renderer.images.get(request.image.id().into()) else {
+    let Some(image) = request.image.id().try_into().ok().and_then(|id| renderer.images.get(id)) else {
         return;
     };
     let mask_color = image.mask_color.map(|color| premultiplied(color, 1.0));

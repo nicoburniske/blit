@@ -27,7 +27,9 @@ where
 fn draw_image<P: Pixel>(request: &Image, cx: &mut DrawContext<'_, P>) {
     let scale = cx.scale;
     let target = &mut *cx.commands;
-    if let Some(texture) = cx.images.get(request.image.id().into()) {
+    if let Ok(id) = request.image.id().try_into()
+        && let Some(texture) = cx.images.get(id)
+    {
         request.for_each_patch(cx.area, scale, |patch| {
             if let Some(bounds) = patch.bounds.intersection(cx.bounds) {
                 let value = target.prepared.push((cx.offset, patch));

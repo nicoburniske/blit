@@ -203,7 +203,7 @@ impl<P: Pixel> RasterCommands<P> {
             ),
             Payload::Image(image) => {
                 let (span, until) = images
-                    .get(image.image.into())
+                    .get(image.image.try_into().ok().unwrap())
                     .and_then(|texture| image.opaque_span(line, limit, area, &texture.data, &texture.alpha_rows))
                     .unwrap_or((0..0, line + 1));
                 (Some(span), until)

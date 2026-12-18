@@ -750,7 +750,11 @@ impl Renderer {
                                 }
                                 Pipeline::Image(image) => {
                                     pass.set_pipeline(&self.image_pipeline);
-                                    pass.set_bind_group(1, &self.images.get(image.into()).unwrap().bind_group, &[]);
+                                    pass.set_bind_group(
+                                        1,
+                                        &self.images.get(image.try_into().unwrap()).unwrap().bind_group,
+                                        &[],
+                                    );
                                 }
                             }
                             pass.draw(0..4, start..end);

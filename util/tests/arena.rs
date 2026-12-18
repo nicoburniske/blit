@@ -1,4 +1,7 @@
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{
+    num::NonZeroU64,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
 
 use blit_util::arena::{Arena, Index};
 
@@ -13,8 +16,8 @@ fn reused_slots_reject_stale_ids() {
         assert_eq!(u64::from(id) as u32, u64::from(first) as u32);
         30
     });
-    assert_eq!(arena.get(0.into()), None);
-    assert_eq!(arena.get(u64::MAX.into()), None);
+    assert_eq!(arena.get(NonZeroU64::MIN.into()), None);
+    assert_eq!(arena.get(NonZeroU64::MAX.into()), None);
     assert_eq!(arena.get(first), None);
     assert_eq!(arena.get_mut(first), None);
     assert_eq!(arena.remove(first), None);
@@ -25,7 +28,7 @@ fn reused_slots_reject_stale_ids() {
     assert_eq!(arena.len(), 1);
     assert_eq!(arena.remove(replacement), Some(30));
     assert!(arena.is_empty());
-    let vacant = Index::from(u64::from(replacement) + (1_u64 << 32));
+    let vacant = Index::from(NonZeroU64::new(u64::from(replacement) + (1_u64 << 32)).unwrap());
     assert_eq!(arena.get(vacant), None);
     assert_eq!(arena.get_mut(vacant), None);
     assert_eq!(arena.remove(vacant), None);

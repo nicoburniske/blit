@@ -73,7 +73,9 @@ pub fn draw_line<P: Pixel>(
             rectangle.draw_line(&commands.gradients, corners, line, span, coverage, row);
         }
         Payload::Image(request) => {
-            if let Some(image) = images.get(request.image.into()) {
+            if let Ok(id) = request.image.try_into()
+                && let Some(image) = images.get(id)
+            {
                 let covered;
                 let request = if coverage == 255 {
                     request

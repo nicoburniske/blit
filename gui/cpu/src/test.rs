@@ -1371,12 +1371,12 @@ fn images_keep_native_size_and_ownership_until_last_reference() {
         tree.paint(&mut renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(1);
         assert_eq!(renderer.buffer().pixels()[0], Xrgb8888::from_rgb(255, 255, 255));
-        assert!(renderer.context.images.get(first_id.into()).is_some());
+        assert!(renderer.context.images.get(first_id.try_into().unwrap()).is_some());
     }
 
     drop(retained);
     renderer.render(0);
-    assert!(renderer.context.images.get(first_id.into()).is_none());
+    assert!(renderer.context.images.get(first_id.try_into().unwrap()).is_none());
 
     let replacement = renderer.create_image(ImageData::new(
         ImagePixels::Static(&[0, 255, 0, 255]),
@@ -1441,14 +1441,21 @@ fn image_alpha_rows_are_cached_and_used() {
     ));
     renderer.render(0);
     let key = image.id();
-    let rows = &renderer.context.images.get(key.into()).unwrap().alpha_rows;
+    let rows = &renderer.context.images.get(key.try_into().unwrap()).unwrap().alpha_rows;
     let rows: [_; 4] = core::array::from_fn(|index| rows.get(ImageFormat::Rgba8Premultiplied, index).unwrap());
     assert!(rows.iter().map(|row| row.visible_start).eq([1, 1, 0, 0]));
     assert!(rows.iter().map(|row| row.visible_end).eq([4, 4, 6, 6]));
     assert!(rows.iter().map(|row| row.opaque_start).eq([1, 1, 0, 0]));
     assert!(rows.iter().map(|row| row.opaque_end).eq([4, 4, 2, 2]));
-    assert!(renderer.context.images.get(key.into()).unwrap().has_opaque_spans);
-    assert!(!renderer.context.images.get(key.into()).unwrap().opaque);
+    assert!(
+        renderer
+            .context
+            .images
+            .get(key.try_into().unwrap())
+            .unwrap()
+            .has_opaque_spans
+    );
+    assert!(!renderer.context.images.get(key.try_into().unwrap()).unwrap().opaque);
 
     let screen = renderer.screen();
     let request = Image::new(&image);
@@ -1481,7 +1488,7 @@ fn image_alpha_rows_are_cached_and_used() {
     ));
     renderer.render(0);
     let key = image.id();
-    let rows = &renderer.context.images.get(key.into()).unwrap().alpha_rows;
+    let rows = &renderer.context.images.get(key.try_into().unwrap()).unwrap().alpha_rows;
     let rows: [_; 4] = core::array::from_fn(|index| rows.get(ImageFormat::Alpha8(Color::WHITE), index).unwrap());
     assert!(rows.iter().map(|row| row.visible_start).eq([1, 0, 1, 0]));
     assert!(rows.iter().map(|row| row.visible_end).eq([3, 0, 4, 6]));
@@ -1500,7 +1507,7 @@ fn image_alpha_rows_are_cached_and_used() {
     ));
     renderer.render(0);
     let key = image.id();
-    let image = &renderer.context.images.get(key.into()).unwrap();
+    let image = &renderer.context.images.get(key.try_into().unwrap()).unwrap();
     assert!(image.opaque);
     assert!(image.alpha_rows.get(ImageFormat::Alpha8(Color::WHITE), 0).is_none());
 
@@ -1512,7 +1519,7 @@ fn image_alpha_rows_are_cached_and_used() {
     ));
     renderer.render(0);
     let key = image.id();
-    let image = &renderer.context.images.get(key.into()).unwrap();
+    let image = &renderer.context.images.get(key.try_into().unwrap()).unwrap();
     assert!(image.opaque);
     assert!(image.alpha_rows.get(ImageFormat::Rgba8Premultiplied, 0).is_none());
 }
@@ -1918,7 +1925,7 @@ fn dropped_image_remains_valid_until_frame_end() {
     renderer.render(0);
 
     assert_eq!(renderer.buffer().pixels()[0].raw(), 0x00ff_0000);
-    assert!(renderer.context.images.get(image_id.into()).is_none());
+    assert!(renderer.context.images.get(image_id.try_into().unwrap()).is_none());
     assert!(renderer.context.images.is_empty());
 
     let replacement = renderer.create_image(ImageData::new(
