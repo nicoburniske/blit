@@ -1,5 +1,5 @@
 use blit::{
-    KeyRoute, KeyboardEvent,
+    KeyRoute,
     input::{Key, KeyInput},
 };
 
@@ -20,25 +20,24 @@ fn keyboard_routes_by_tier_and_call_site() {
         // prepending a conditional call on the same node must not steal another call's event
         let extra = extra_global
             .get()
-            .then(|| ui.keyboard(KeyRoute::Global, |event| event == KeyboardEvent::Text("z")))
+            .then(|| ui.keyboard(KeyRoute::Global, "z"))
             .flatten()
             .map(|_| "extra");
-        let global = ui
-            .keyboard(KeyRoute::Global, |_| true)
-            .map(|_| "global");
+        let shortcut = ui
+            .keyboard(KeyRoute::Global, Modifiers::CONTROL | Key::Character('s'))
+            .map(|_| "save");
+        let global = ui.keyboard(KeyRoute::Global, ..).map(|_| "global");
         let mut root = ui.layout(Overlay);
         let mut branch = root.child().key(Scope::ROOT, 1).ui();
-        let bubble = branch
-            .keyboard(KeyRoute::Bubble, |_| true)
-            .map(|_| "bubble");
+        let bubble = branch.keyboard(KeyRoute::Bubble, ..).map(|_| "bubble");
         let leaf = branch
             .layout(Overlay)
             .child()
             .key(Scope::ROOT, 2)
             .ui()
-            .keyboard(KeyRoute::Focused, |event| event == KeyboardEvent::Text("a"))
+            .keyboard(KeyRoute::Focused, "a")
             .map(|_| "leaf");
-        let mut handled = [extra, global, bubble, leaf].into_iter().flatten();
+        let mut handled = [extra, shortcut, global, bubble, leaf].into_iter().flatten();
         let winner = handled.next();
         assert_eq!(handled.next(), None, "input was handled more than once");
         winner
@@ -46,6 +45,13 @@ fn keyboard_routes_by_tier_and_call_site() {
     assert_eq!(render(&mut tree, &mut context, build), None);
     let mut next = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], build);
     assert_eq!(next(Input::Text("x".into())), Some("global"));
+    assert_eq!(
+        next(Input::Key(KeyInput {
+            modifiers: Modifiers::CONTROL,
+            ..KeyInput::new(Key::Character('s'))
+        })),
+        Some("save")
+    );
     // flipping the conditional call on the same frame still delivers to the winning call site
     extra_global.set(true);
     assert_eq!(next(Input::Text("x".into())), Some("global"));
@@ -62,9 +68,7 @@ fn keyboard_routes_by_tier_and_call_site() {
 fn keyboard_respects_moved_floor_and_pointer_hits() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let build = |mut ui: Ui<'_>| {
-        let bg_bubble = ui
-            .keyboard(KeyRoute::Bubble, |_| true)
-            .map(|_| "bg");
+        let bg_bubble = ui.keyboard(KeyRoute::Bubble, ..).map(|_| "bg");
         let mut root = ui.layout(Overlay);
         let hovered = {
             let mut under = root.child().ui();
@@ -79,9 +83,7 @@ fn keyboard_respects_moved_floor_and_pointer_hits() {
             .z_index(1);
         key_only.focus();
         let moved_key = key_only
-            .keyboard(KeyRoute::Focused, |event| {
-                matches!(event, KeyboardEvent::Key(key) if key.pressed && key.key == Key::Enter)
-            })
+            .keyboard(KeyRoute::Focused, [Key::Enter, Key::Tab])
             .map(|_| "moved");
         (hovered, bg_bubble.or(moved_key))
     };

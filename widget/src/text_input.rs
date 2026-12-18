@@ -182,7 +182,9 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
     } else {
         interact::drag().axis(Axis::Horizontal)
     });
-    let event = ui.keyboard(KeyRoute::Focused, move |event| keymap(event, multiline).is_some());
+    let event = ui.keyboard(KeyRoute::Focused, move |event: KeyboardEvent<'_>| {
+        keymap(event, multiline).is_some()
+    });
     let editing = event.and_then(|event| keymap(event, multiline));
     let mut focused = focus;
     if focused && editing == Some(Edit::Blur) {

@@ -1,4 +1,4 @@
-use blit::{KeyRoute, KeyboardEvent, Sides};
+use blit::{KeyRoute, Sides};
 use blit_tui::{
     Ui,
     color::Color,
@@ -15,7 +15,7 @@ fn main() -> std::io::Result<()> {
     // runs every frame and rebuilds the whole ui
     blit_tui::run(|mut ui| {
         // keyboard events route declaratively without stealing pointer hits
-        let quit = ui.keyboard(KeyRoute::Global, |input| input == KeyboardEvent::Text("q"));
+        let quit = ui.keyboard(KeyRoute::Global, "q");
         if quit.is_some() {
             ui.context_mut().quit = true;
         }

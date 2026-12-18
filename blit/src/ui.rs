@@ -248,14 +248,10 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// registers a keyboard filter on this node and returns this frame's event if it won routing
     #[inline]
     #[track_caller]
-    pub fn keyboard(
-        &mut self,
-        route: KeyRoute,
-        matcher: impl Fn(KeyboardEvent<'_>) -> bool + Copy + 'static,
-    ) -> Option<KeyboardEvent<'ui>> {
+    pub fn keyboard(&mut self, route: KeyRoute, matcher: impl KeyMatch) -> Option<KeyboardEvent<'ui>> {
         self.tree
-            .interaction
-            .keyboard(self.id, Location::caller(), route, matcher, &self.state.input)
+            .keys
+            .register(self.id, Location::caller(), route, matcher, &self.state.input)
     }
 
     /// animates toward `target`, keyed by this node and call site, then by call order within a frame

@@ -1,8 +1,8 @@
 use std::{io, time::Duration};
 
 use blit::{
-    Axis, Constraints, Fit, KeyRoute, KeyboardEvent, Scalar, Sides, Size,
-    input::{Input, Key},
+    Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size,
+    input::Key,
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 use blit_tui::{
@@ -65,8 +65,7 @@ impl Default for Demo {
 
 impl Demo {
     fn show(&mut self, mut ui: Ui<'_>) {
-        let quit = ui.keyboard(KeyRoute::Global, |input| input == KeyboardEvent::Text("q"));
-        if !self.modal.open && quit.is_some() {
+        if ui.keyboard(KeyRoute::Global, "q").is_some() {
             ui.context_mut().quit = true;
             return;
         }
@@ -349,17 +348,6 @@ impl Default for Modal {
 
 impl Modal {
     fn build(&mut self, ui: Ui<'_>) -> bool {
-        if let Input::Key(key) = ui.input()
-            && key.key == Key::Escape
-            && key.pressed
-            && !key.repeat
-        {
-            if self.palette {
-                self.palette = false;
-            } else {
-                self.open = false;
-            }
-        }
         let mut root = ui.layout(flex::column());
         let opened = button(root.child().ui(), " modal ", self.open);
         if opened {
@@ -380,17 +368,27 @@ impl Modal {
             (" orchid ", Color::Rgb(205, 155, 255)),
         ];
         let (_, accent) = palettes[self.accent];
-        root.child()
-            .key(scope, 0)
-            .place(
-                blit::Id::ROOT,
-                absolute::place()
-                    .width(absolute::Sizing::full())
-                    .height(absolute::Sizing::full()),
-            )
-            .parent(blit::Id::ROOT)
-            .z_index(1)
-            .insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
+        let mut backdrop = root.child().key(scope, 0).place(
+            blit::Id::ROOT,
+            absolute::place()
+                .width(absolute::Sizing::full())
+                .height(absolute::Sizing::full()),
+        );
+        backdrop.parent(blit::Id::ROOT).z_index(1);
+        if let Some(event) = backdrop.keyboard(KeyRoute::Global, ..)
+            && Key::Escape.matches(event)
+        {
+            if self.palette {
+                self.palette = false;
+            } else {
+                self.open = false;
+            }
+        }
+        backdrop.insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
+        drop(backdrop);
+        if !self.open {
+            return opened;
+        }
         let mut panel = root
             .child()
             .place(

@@ -104,24 +104,6 @@ pub enum ContactSource {
     Touch(u64),
 }
 
-/// keyboard and text input routed through [`Ui::keyboard`]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyboardEvent<'a> {
-    Key(KeyInput),
-    Text(&'a str),
-}
-
-/// routing tier for [`Ui::keyboard`]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyRoute {
-    /// only when this node itself is focused
-    Focused,
-    /// focused node and its ancestors up to the nearest moved ancestor, child before parent
-    Bubble,
-    /// fallback when nothing else matched
-    Global,
-}
-
 /// wheel or trackpad input for this node
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollEvent {
@@ -392,7 +374,6 @@ pub struct InteractionState<T> {
     scroll: Option<TrackedScroll>,
     hits: Vec<HitItem<T>>,
     kinds: Kinds<T>,
-    keys: KeyRouter,
 }
 
 impl<T: Scalar> InteractionState<T> {
@@ -470,44 +451,7 @@ impl<T: Scalar> InteractionState<T> {
         }
     }
 
-    pub fn keyboard<'a, F: Fn(KeyboardEvent<'_>) -> bool + Copy + 'static>(
-        &mut self,
-        id: Id,
-        location: &'static Location<'static>,
-        route: KeyRoute,
-        matcher: F,
-        input: &'a Input<T>,
-    ) -> Option<KeyboardEvent<'a>> {
-        fn check<F: Fn(KeyboardEvent<'_>) -> bool + Copy + 'static>(
-            matchers: &Bump,
-            offset: u32,
-            event: KeyboardEvent<'_>,
-        ) -> bool {
-            // safety: offset identifies a live matcher pushed into this bump
-            let matcher = unsafe { matchers.get::<F>(Offset::new(offset)) };
-            matcher(event)
-        }
-
-        let mut call = Call::new(id, location);
-        for slot in &self.keys.slots {
-            if slot.call == call {
-                call.repeat += 1;
-            }
-        }
-        let offset = self.keys.matchers.push(matcher).byte();
-        self.keys.slots.push(KeySlot {
-            call,
-            route,
-            check: check::<F>,
-            offset,
-        });
-        if self.keys.winner != Some(call) {
-            return None;
-        }
-        keyboard_event(input)
-    }
-
-    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode], slots: &Slots) {
+    pub fn begin(&mut self, input: &Input<T>, time: Duration, nodes: &[StoredNode]) {
         self.contacts
             .retain(|tracked| !matches!(tracked.phase, Phase::Ended | Phase::Cancelled));
         for tracked in &mut self.contacts {
@@ -710,44 +654,6 @@ impl<T: Scalar> InteractionState<T> {
                 },
             );
         }
-        self.keys.winner = None;
-        if let Some(event) = keyboard_event(input) {
-            let focused = self
-                .focused
-                .and_then(|id| slots.node(id))
-                .map(|node| node.index() as u32);
-            let floor = focused.map_or(0, |node| floor(nodes, node));
-            let mut best: Option<((u8, u32), Call)> = None;
-            for slot in &self.keys.slots {
-                let Some(node) = slots.node(slot.call.owner) else {
-                    continue;
-                };
-                let Some(stored) = nodes.get(node.index()) else {
-                    continue;
-                };
-                let index = node.index() as u32;
-                let priority = match slot.route {
-                    KeyRoute::Focused if focused == Some(index) => (0u8, u32::MAX - index),
-                    KeyRoute::Bubble
-                        if focused.is_some_and(|target| {
-                            floor <= index && index <= target && target <= stored.subtree_end
-                        }) =>
-                    {
-                        (0u8, u32::MAX - index)
-                    }
-                    KeyRoute::Global => (1u8, 0),
-                    _ => continue,
-                };
-                if best.is_none_or(|(best_priority, _)| priority < best_priority)
-                    && (slot.check)(&self.keys.matchers, slot.offset, event)
-                {
-                    best = Some((priority, slot.call));
-                }
-            }
-            self.keys.winner = best.map(|(_, call)| call);
-        }
-        self.keys.slots.clear();
-        self.keys.matchers.clear();
         if let Some(scroll) = &mut self.scroll {
             scroll.cancelled = None;
         }
@@ -1229,26 +1135,3 @@ struct Kind<T> {
 type UpdateFn<T> = fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>);
 type CaptureFn<T> = fn(&Kinds<T>, usize, &mut CaptureCx<'_, T>);
 type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;
-
-fn keyboard_event<T>(input: &Input<T>) -> Option<KeyboardEvent<'_>> {
-    match input {
-        Input::Key(key) => Some(KeyboardEvent::Key(*key)),
-        Input::Text(text) => Some(KeyboardEvent::Text(text.as_str())),
-        _ => None,
-    }
-}
-
-#[derive(Default)]
-struct KeyRouter {
-    slots: Vec<KeySlot>,
-    matchers: Bump,
-    winner: Option<Call>,
-}
-
-#[derive(Clone, Copy)]
-struct KeySlot {
-    call: Call,
-    route: KeyRoute,
-    check: fn(&Bump, u32, KeyboardEvent<'_>) -> bool,
-    offset: u32,
-}

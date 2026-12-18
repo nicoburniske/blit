@@ -119,9 +119,9 @@ pub use self::{
         Rect, Scalar, Scale2, Sides, Size,
     },
     interact::{
-        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyRoute, KeyboardEvent, Phase,
-        ScrollEvent, Slop,
+        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, Phase, ScrollEvent, Slop,
     },
+    keyboard::{KeyMatch, KeyRoute, KeyboardEvent, Shortcut},
     layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
     paint::PaintCx,
@@ -135,6 +135,7 @@ mod arena;
 mod frame_store;
 mod geometry;
 mod interact;
+mod keyboard;
 mod layout;
 mod macros;
 mod math;
@@ -168,6 +169,7 @@ use self::{
         animator::Animator,
         bump::{Bump, Offset},
     },
+    keyboard::KeyRouter,
     node::*,
     timer::TimerState,
     ui::BuildState,
@@ -279,6 +281,7 @@ pub struct Tree<C: Context> {
     //
     slots: Slots,
     interaction: InteractionState<C::Scalar>,
+    keys: KeyRouter,
     animations: CallTable<Animator<f32, 1>>,
     // the scopes made by call sites, sorted by call
     scopes: Vec<CallScope>,
@@ -332,6 +335,7 @@ impl<C: Context> Tree<C> {
 
             slots: Slots::default(),
             interaction: InteractionState::default(),
+            keys: KeyRouter::default(),
             animations: CallTable::default(),
             scopes: Vec::new(),
             motions: Vec::new(),
@@ -389,7 +393,14 @@ impl<C: Context> Tree<C> {
         self.settle = !settling;
         self.frame_requested = false;
         // interactions update against the previous build's nodes
-        self.interaction.begin(&input, time, &self.nodes, &self.slots);
+        self.interaction.begin(&input, time, &self.nodes);
+        self.keys.begin(
+            &input,
+            self.interaction.focused,
+            &self.nodes,
+            &self.slots,
+            &self.paint_order,
+        );
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
         core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
