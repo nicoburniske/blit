@@ -126,7 +126,6 @@ impl<T: Scalar> Fit<T> {
         }
     }
 
-    #[inline]
     fn endpoint(self, offset: T) -> Self {
         Self {
             min: self.min.endpoint(offset),
@@ -210,7 +209,7 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     }
 
     /// local `(min, max)` size limits for `child` along `axis`, accounting for size motions
-    #[inline(always)]
+    #[inline]
     pub fn limits(&self, child: NodeId, axis: Axis) -> Option<(C::Scalar, C::Scalar)> {
         self.inner.axis_limits(child, axis)
     }
@@ -219,17 +218,16 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
     ///
     /// in fit(Y) this is the final inner width. in fit(X) this returns the own height limit
     /// when bounded (else unbounded) on round 0 and triggers a relayout round with settled heights
-    #[inline(always)]
     pub fn across(&mut self) -> C::Scalar {
         self.inner.across()
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn set_extent(&mut self, child: NodeId, extent: C::Scalar) -> C::Scalar {
         self.inner.set_extent(child, extent)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn set_offset(&mut self, child: NodeId, offset: C::Scalar) {
         self.inner.set_offset(child, offset);
     }
@@ -250,7 +248,6 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
         self.inner.scratch
     }
 
-    #[inline(always)]
     pub fn set_child_z_index(&mut self, child: NodeId, z_index: i16) {
         self.inner.set_child_z_index(child, z_index);
     }
@@ -374,13 +371,12 @@ struct LayoutCxInner<'a, C: Context> {
 }
 
 impl<'a, C: Context> LayoutCxInner<'a, C> {
-    #[inline(always)]
     fn as_cx<J>(&mut self) -> &mut LayoutCx<'a, C, J> {
         // safety: LayoutCx is repr(transparent) over LayoutCxInner
         unsafe { &mut *core::ptr::from_mut(self).cast::<LayoutCx<'a, C, J>>() }
     }
 
-    #[inline(always)]
+    #[inline(always)] // inline into large layout distribute loops
     fn axis_limits(&self, child: NodeId, axis: Axis) -> Option<(C::Scalar, C::Scalar)> {
         if let Some(fixed) = self.size_override(child, axis) {
             return Some((fixed, fixed));
@@ -477,7 +473,6 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         }
     }
 
-    #[inline]
     fn run_fit(&mut self, node: NodeId, axis: Axis, across: C::Scalar) -> Fit<C::Scalar> {
         let stored = &self.tree.nodes[node.index()];
         let kind = &self.tree.layout_kinds[stored.layout_kind as usize];
@@ -492,7 +487,6 @@ impl<'a, C: Context> LayoutCxInner<'a, C> {
         }
     }
 
-    #[inline]
     fn measure(&mut self, node: NodeId, constraints: Constraints<C::Scalar>) -> Size<Fit<C::Scalar>> {
         if constraints.min == constraints.max {
             return Size::new(Fit::exact(constraints.min.width), Fit::exact(constraints.min.height));

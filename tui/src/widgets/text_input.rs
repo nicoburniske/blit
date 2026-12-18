@@ -35,7 +35,7 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
     where
-        C: blit_widget::Context<Scalar = i32> + blit_widget::Clipboard + Paint<FrameText> + AsMut<TuiContext>,
+        C: blit::Context<Scalar = i32> + blit_widget::Clipboard + Paint<FrameText> + AsMut<TuiContext>,
     {
         let Self {
             state,

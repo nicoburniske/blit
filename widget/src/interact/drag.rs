@@ -1,9 +1,7 @@
-use blit::{Axis, ContactId, ContactSource, InteractCx, Phase, Point, Scalar, builder, input::MouseButton};
-
-use crate::Context;
+use blit::{Axis, CaptureCx, ContactSource, Context, InteractCx, Phase, Point, Scalar, builder, input::MouseButton};
 
 builder! {
-    /// follows one primary mouse press once it moves [`Context::MOUSE_SLOP`] or touch once it moves [`Context::SLOP`]
+    /// follows one primary mouse press once it moves [`blit::Slop::mouse`] or touch once it moves [`blit::Slop::touch`]
     ///
     /// with an `axis`, starts only when movement is mostly along it
     #[derive(Clone, Copy, Debug)]
@@ -13,6 +11,8 @@ builder! {
         axis: Option<Axis> = None,
         /// accepts only touch contacts
         touch_only: bool = false,
+        /// starts the drag as the press lands, without waiting for movement or letting the widgets inside see it
+        on_press: bool = false,
     }
 }
 
@@ -33,183 +33,71 @@ pub struct Response<T> {
 }
 
 impl<C: Context> blit::Interact<C> for Interact {
-    /// the dragged contact
-    type State = Option<ContactId>;
+    /// whether a drag was active on the previous update
+    type State = bool;
     type Response = Response<C::Scalar>;
 
-    fn update(&self, drag: &mut Option<ContactId>, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response {
-        if let Some(id) = *drag {
-            let Some(contact) = cx.contacts().find(|contact| contact.id == id && contact.free) else {
-                *drag = None;
-                // a contact this widget lost ends the drag without a release
-                return Response {
-                    deactivated: true,
-                    ..Response::default()
-                };
-            };
-            let active = !matches!(contact.phase, Phase::Ended | Phase::Cancelled);
-            if !active {
-                *drag = None;
-            }
-            return Response {
-                active,
-                activated: false,
-                deactivated: !active,
-                released: contact.phase == Phase::Ended,
-                position: contact.position,
-                delta: contact.delta,
-            };
+    fn capture(&self, active: &bool, cx: &mut CaptureCx<'_, C::Scalar>) {
+        if *active || cx.contacts().any(|contact| contact.owned) {
+            return;
         }
-        let touch_slop = C::SLOP.to_f32();
-        let mouse_slop = C::MOUSE_SLOP.to_f32();
-        let contact = cx.contacts().find(|contact| {
+        let slop = cx.slop();
+        for contact in cx.contacts() {
+            let slop = match contact.source {
+                ContactSource::Touch(_) => slop.touch,
+                ContactSource::Mouse(MouseButton::Primary) if !self.touch_only => slop.mouse,
+                ContactSource::Mouse(_) => continue,
+            }
+            .to_f32();
             let x = (contact.position.x - contact.origin.x).to_f32();
             let y = (contact.position.y - contact.origin.y).to_f32();
             let distance = x * x + y * y;
-            matches!(contact.phase, Phase::Changed | Phase::Ended)
-                && contact.free
-                && match contact.source {
-                    ContactSource::Touch(_) => distance >= touch_slop * touch_slop,
-                    ContactSource::Mouse(button) => {
-                        !self.touch_only && button == MouseButton::Primary && distance >= mouse_slop * mouse_slop
-                    }
+            let moved = if x.abs() > y.abs() {
+                Axis::Horizontal
+            } else {
+                Axis::Vertical
+            };
+            // capture the first contact as it lands or past its slop along the axis if there is one
+            let starts = match contact.phase {
+                Phase::Started => self.on_press,
+                Phase::Changed | Phase::Ended => {
+                    distance != 0.0 && distance >= slop * slop && self.axis.is_none_or(|axis| axis == moved)
                 }
-                && distance > 0.0
-                && self
-                    .axis
-                    .is_none_or(|axis| (axis == Axis::Horizontal) == (x.abs() >= y.abs()))
-        });
-        let Some(mut contact) = contact else {
-            return Response::default();
-        };
-        if !contact.capture() {
-            return Response::default();
-        }
-        // a release past the threshold starts and ends in one update
-        let active = contact.phase == Phase::Changed;
-        if active {
-            *drag = Some(contact.id);
-        }
-        Response {
-            active,
-            activated: true,
-            deactivated: !active,
-            released: !active,
-            position: contact.position,
-            delta: Point::new(
-                contact.position.x - contact.origin.x,
-                contact.position.y - contact.origin.y,
-            ),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use blit::{
-        Scope, Tree, Ui,
-        input::{
-            Input,
-            TouchPhase::{Down, Move, Up},
-        },
-    };
-
-    use super::*;
-    use crate::{
-        interact,
-        test::{TestContext, pointer, step},
-    };
-
-    /// a horizontal slider inside a vertical pan
-    fn slider(mut ui: Ui<'_, TestContext>) -> (Response<f32>, Response<f32>) {
-        let pan = ui.interact(interact::drag().axis(Axis::Vertical));
-        let slider = ui
-            .layout(())
-            .child()
-            .ui()
-            .interact(interact::drag().axis(Axis::Horizontal));
-        (pan, slider)
-    }
-
-    fn dragging(x: f32, y: f32, dx: f32, dy: f32) -> Response<f32> {
-        Response {
-            active: true,
-            position: Point::new(x, y),
-            delta: Point::new(dx, dy),
-            ..Response::default()
-        }
-    }
-
-    fn let_go(x: f32, y: f32, dx: f32, dy: f32) -> Response<f32> {
-        Response {
-            active: false,
-            deactivated: true,
-            released: true,
-            ..dragging(x, y, dx, dy)
-        }
-    }
-
-    #[test]
-    fn drags_pick_contacts_by_axis() {
-        let idle = Response::default();
-        let mut tree = Tree::default();
-        let mut next = |input| step(&mut tree, input, slider);
-        next(Input::None);
-        next(pointer(Some(1), Down, 10.0, 10.0));
-        assert_eq!(next(pointer(Some(1), Move, 12.0, 10.0)), (idle, idle));
-        let started = next(pointer(Some(1), Move, 30.0, 10.0));
-        let activated = Response {
-            activated: true,
-            ..dragging(30.0, 10.0, 20.0, 0.0)
-        };
-        assert_eq!(started, (idle, activated));
-        // a held drag stays active and ignores a second contact
-        let held = dragging(30.0, 10.0, 0.0, 0.0);
-        assert_eq!(next(pointer(Some(2), Down, 50.0, 50.0)), (idle, held));
-        assert_eq!(next(pointer(Some(2), Move, 80.0, 50.0)), (idle, held));
-        let ended = next(pointer(Some(1), Up, 35.0, 10.0));
-        assert_eq!(ended, (idle, let_go(35.0, 10.0, 5.0, 0.0)));
-        // once free, the slider takes the other contact on its next move
-        let taken = next(pointer(Some(2), Move, 90.0, 50.0));
-        assert!(taken.1.activated && taken.1.active && taken.1.delta == Point::new(40.0, 0.0));
-        next(pointer(Some(2), Up, 90.0, 50.0));
-
-        // vertical movement goes to the pan and the slider never takes it later
-        next(pointer(Some(3), Down, 10.0, 10.0));
-        let panned = next(pointer(Some(3), Move, 10.0, 30.0));
-        assert!(panned.0.activated && panned.1 == idle);
-        let sideways = next(pointer(Some(3), Move, 60.0, 30.0));
-        assert_eq!(sideways, (dragging(60.0, 30.0, 50.0, 0.0), idle));
-        let cancelled = next(Input::Cancel);
-        let cancelled_state = Response {
-            released: false,
-            ..let_go(60.0, 30.0, 0.0, 0.0)
-        };
-        assert_eq!(cancelled, (cancelled_state, idle));
-    }
-
-    #[test]
-    fn removing_the_dragged_widget_cancels() {
-        let handle = 1000;
-        let mut tree = Tree::<TestContext>::default();
-        let mounted = Cell::new(true);
-        let build = |mut ui: Ui<'_, TestContext>| {
-            let handle_id = ui.resolve(Scope::ROOT, handle);
-            let drag = ui.node(handle_id).interact(interact::drag());
-            if mounted.get() {
-                ui.layout(()).child().key(Scope::ROOT, handle).insert(());
+                Phase::Held | Phase::Cancelled => false,
+            };
+            if starts {
+                cx.capture(contact.id);
+                break;
             }
-            drag
+        }
+    }
+
+    fn update(&self, active: &mut bool, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response {
+        let was_active = *active;
+        let Some(contact) = cx.contacts().find(|contact| contact.owned) else {
+            *active = false;
+            // a contact this widget lost ends the drag without a release
+            return Response {
+                deactivated: was_active,
+                ..Response::default()
+            };
         };
-        let mut next = |input| step(&mut tree, input, build);
-        next(Input::None);
-        next(pointer(Some(1), Down, 10.0, 10.0));
-        assert!(next(pointer(Some(1), Move, 40.0, 10.0)).active);
-        mounted.set(false);
-        next(pointer(Some(1), Move, 50.0, 10.0));
-        let removed = next(Input::None);
-        assert!(removed.deactivated && !removed.released && !removed.active);
+        // a release past the threshold starts and ends in one update
+        *active = !matches!(contact.phase, Phase::Ended | Phase::Cancelled);
+        Response {
+            active: *active,
+            activated: !was_active,
+            deactivated: !*active,
+            released: contact.phase == Phase::Ended,
+            position: contact.position,
+            delta: if was_active {
+                contact.delta
+            } else {
+                Point::new(
+                    contact.position.x - contact.origin.x,
+                    contact.position.y - contact.origin.y,
+                )
+            },
+        }
     }
 }

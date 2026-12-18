@@ -33,7 +33,7 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
     where
-        C: Context + blit_widget::Context + blit_widget::Clipboard,
+        C: Context + blit_widget::Clipboard,
         C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
     {
         let Self {

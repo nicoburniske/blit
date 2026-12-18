@@ -118,7 +118,10 @@ pub use self::{
         Constraints, Corners, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, PhysicalRect, PhysicalSize, Point,
         Rect, Scalar, Scale2, Sides, Size,
     },
-    interact::{Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, KeyboardEvent, Phase, ScrollEvent},
+    interact::{
+        CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, Phase, ScrollEvent, Slop,
+    },
+    keyboard::{KeyMatch, KeyRoute, KeyboardEvent, Shortcut},
     layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
     paint::PaintCx,
@@ -132,6 +135,7 @@ mod arena;
 mod frame_store;
 mod geometry;
 mod interact;
+mod keyboard;
 mod layout;
 mod macros;
 mod math;
@@ -147,7 +151,14 @@ pub mod input;
 pub mod internal;
 
 use alloc::vec::Vec;
-use core::{any::TypeId, cell::UnsafeCell, marker::PhantomData, num::NonZeroU32, panic::Location, time::Duration};
+use core::{
+    any::TypeId,
+    cell::{Cell, UnsafeCell},
+    marker::PhantomData,
+    num::NonZeroU32,
+    panic::Location,
+    time::Duration,
+};
 
 use self::{
     animation::{MotionState, animate_target},
@@ -158,6 +169,7 @@ use self::{
         animator::Animator,
         bump::{Bump, Offset},
     },
+    keyboard::KeyRouter,
     node::*,
     timer::TimerState,
     ui::BuildState,
@@ -180,13 +192,6 @@ impl Context for () {
 pub trait Paint<T>: Context {
     /// area supplies placement and dimensions while the operation defines any outsets
     fn paint(&mut self, area: Rect<Self::Scalar>, command: &T);
-}
-
-builder! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct FrameInfo<T> {
-        new(size: Size<T>),
-    }
 }
 
 /// attaches visuals or behavior to a node through [`Ui::insert`]
@@ -276,6 +281,7 @@ pub struct Tree<C: Context> {
     //
     slots: Slots,
     interaction: InteractionState<C::Scalar>,
+    keys: KeyRouter,
     animations: CallTable<Animator<f32, 1>>,
     // the scopes made by call sites, sorted by call
     scopes: Vec<CallScope>,
@@ -294,7 +300,6 @@ pub struct Tree<C: Context> {
     //
     // frame inputs
     //
-    input: Input<C::Scalar>,
     time: Duration,
     screen: Rect<C::Scalar>,
 
@@ -309,8 +314,8 @@ pub struct Tree<C: Context> {
     settle: bool,
 }
 
-impl<C: Context> Default for Tree<C> {
-    fn default() -> Self {
+impl<C: Context> Tree<C> {
+    pub fn new(size: Size<C::Scalar>) -> Self {
         Self {
             nodes: Vec::new(),
             old_nodes: Vec::new(),
@@ -330,6 +335,7 @@ impl<C: Context> Default for Tree<C> {
 
             slots: Slots::default(),
             interaction: InteractionState::default(),
+            keys: KeyRouter::default(),
             animations: CallTable::default(),
             scopes: Vec::new(),
             motions: Vec::new(),
@@ -340,9 +346,8 @@ impl<C: Context> Default for Tree<C> {
             bump: BumpArena::default(),
             scratch: ScratchBuffer::default(),
 
-            input: Input::None,
             time: Duration::ZERO,
-            screen: Rect::default(),
+            screen: Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height),
 
             has_custom_order: false,
             has_clips: false,
@@ -351,16 +356,28 @@ impl<C: Context> Default for Tree<C> {
             settle: false,
         }
     }
-}
 
-impl<C: Context> Tree<C> {
+    /// updates the root viewport size for subsequent builds
+    pub fn set_size(&mut self, size: Size<C::Scalar>) {
+        if self.screen.size() != size {
+            self.screen = Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height);
+            self.resized = true;
+            self.settle = false;
+            self.frame_requested = true;
+        }
+    }
+
+    /// sets the touch and mouse drag slop used by interactions
+    pub fn set_slop(&mut self, slop: Slop<C::Scalar>) {
+        self.interaction.slop = slop;
+    }
+
     /// rebuilds the tree for one input
     ///
     /// call [`Self::layout`] after every build, as the next build reads that layout
     pub fn build<R>(
         &mut self,
         context: &mut C,
-        info: FrameInfo<C::Scalar>,
         time: Duration,
         input: Input<C::Scalar>,
         build: impl FnOnce(Ui<'_, C>) -> R,
@@ -369,9 +386,7 @@ impl<C: Context> Tree<C> {
         // unless nothing but settling built it
         let settling = match input {
             Input::None => {
-                core::mem::take(&mut self.settle)
-                    && self.screen.size() == info.size
-                    && self.next_wake().is_none_or(|wake| wake > time)
+                core::mem::take(&mut self.settle) && !self.resized && self.next_wake().is_none_or(|wake| wake > time)
             }
             _ => false,
         };
@@ -379,6 +394,13 @@ impl<C: Context> Tree<C> {
         self.frame_requested = false;
         // interactions update against the previous build's nodes
         self.interaction.begin(&input, time, &self.nodes);
+        self.keys.begin(
+            &input,
+            self.interaction.focused,
+            &self.nodes,
+            &self.slots,
+            &self.paint_order,
+        );
         core::mem::swap(&mut self.nodes, &mut self.old_nodes);
         core::mem::swap(&mut self.marks, &mut self.old_marks);
         core::mem::swap(&mut self.placements, &mut self.old_placements);
@@ -401,17 +423,14 @@ impl<C: Context> Tree<C> {
             kind.default_item = BumpId::NONE;
         }
         self.paint_order.clear();
-        self.input = input;
         self.time = time;
-        let size = info.size;
-        self.resized = self.screen.size() != size;
-        self.screen = Rect::new(C::Scalar::ZERO, C::Scalar::ZERO, size.width, size.height);
         for state in &mut self.motions {
             state.seen = false;
         }
 
         let root = self.push_node(None, Id::ROOT, Mark::Named);
         let mut state = BuildState {
+            input,
             scratch: core::mem::take(&mut self.scratch),
             animations: self.animations.begin(),
             timers: self.timers.begin(),
@@ -446,6 +465,7 @@ impl<C: Context> Tree<C> {
             Constraints::tight(self.screen.size()),
             true,
         );
+        self.resized = false;
         layout::position(self);
         for state in &mut self.motions {
             state.flying &= state.is_active();
@@ -540,7 +560,7 @@ impl<C: Context> Tree<C> {
 
 impl<C: Context> Tree<C> {
     /// pushes a node and assigns `id` to it
-    #[inline(always)]
+    #[inline(always)] // fold parent branch into spawn_site and spawn_keyed
     fn push_node(&mut self, parent: Option<NodeId>, id: Id, mark: Mark) -> NodeId {
         let node = NodeId::new(self.nodes.len());
         let place_scope = parent.map_or(node, |parent| self.nodes[parent.index()].place_scope);
@@ -560,6 +580,7 @@ impl<C: Context> Tree<C> {
             item: BumpId::NONE,
             target: parent.unwrap_or(node),
             interactive: false,
+            moved: false,
         });
         node
     }

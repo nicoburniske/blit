@@ -1,68 +1,96 @@
 use crate::*;
 
-/// handle input for your widget
+/// stateful input handler attached to a node with [`Ui::interact`]
 ///
-/// keep settings on this value and pass it to [`crate::Ui::interact`] each build
+/// state is kept per node and type while the node keeps calling [`Ui::interact`]
 ///
-/// # execution
+/// across input types, `claim` reserves input for this update only, while `capture` holds
+/// ownership across frames until the sequence ends
 ///
-/// interactions run before each build using the last build's settings and layout.
-/// children run before parents, siblings in build order, and interactions on the
-/// same widget in registration order.
+/// # contacts
 ///
-/// # keyboard and text
+/// a [`Contact`] is one mouse button press or touch, supporting one mouse and any number of
+/// simultaneous touches
 ///
-/// [`InteractCx::keyboard`] delivers keyboard and text input to the focused widget,
-/// then its ancestors. without focus, all mounted handlers are eligible.
-/// call [`InteractCx::claim_keyboard`] when handled to stop it from reaching another
-/// interaction. ignored events keep bubbling. the route uses focus at the start
-/// of the update, so changing focus does not redirect the current event.
+/// each frame runs two passes in postorder (children before parents, same node in registration
+/// order):
 ///
-/// [`InteractCx::input`] bypasses routing and claims.
+/// 1. [`Self::capture`] takes pending contacts with [`CaptureCx::capture`], e.g. a drag past
+///    slop. captured contacts stay [`Contact::owned`] until they end or the node disappears
+/// 2. [`Self::update`] returns the response. [`InteractCx::claim`] claims a pending contact
+///    for this frame so ancestors leave it alone, e.g. a click
 ///
-/// # sharing contacts
+/// # scroll
 ///
-/// - [`Contact::claim`]: keep the press for this update. call it each update,
-///   or stop to let a parent take over.
-/// - [`Contact::capture`]: keep the press until it ends, even outside your widget.
-///   use this when a drag starts.
-///
-/// both need a [`free`](Contact::free) contact that is not already captured.
-/// they return `true` on success. neither can take another widget's claim.
-/// interactions on the same widget share captures.
-///
-/// # following a contact
-///
-/// save [`Contact::id`] in your state and find it in [`InteractCx::contacts`] on
-/// later updates. the handle itself only lasts one update.
-/// to start tracking a press with an `Option<ContactId>` state:
+/// - **scroll** ([`InteractCx::scroll`]): follows the pointer and stays with a node after
+///   [`InteractCx::capture_scroll`]
 ///
 /// ```
-/// # use blit::{ContactId, InteractCx, Phase};
-/// # fn begin(state: &mut Option<ContactId>, cx: &mut InteractCx<'_, f32>) {
-/// *state = cx.contacts().find_map(|mut contact| {
-///     (contact.phase == Phase::Started && contact.claim()).then_some(contact.id)
-/// });
-/// # }
+/// use core::time::Duration;
+/// use blit::{CaptureCx, Context, Interact, InteractCx, Phase};
+///
+/// #[derive(Clone, Copy)]
+/// struct LongPress(Duration);
+///
+/// impl<C: Context> Interact<C> for LongPress {
+///     type State = ();
+///     type Response = bool;
+///
+///     fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+///         // already holding a captured contact
+///         if cx.contacts().any(|contact| contact.owned) {
+///             return;
+///         }
+///         for contact in cx.contacts() {
+///             if matches!(contact.phase, Phase::Ended | Phase::Cancelled) {
+///                 continue;
+///             }
+///             let due = contact.started + self.0;
+///             if cx.time() >= due {
+///                 cx.capture(contact.id);
+///                 return;
+///             }
+///             cx.wake_at(due);
+///         }
+///     }
+///
+///     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+///         cx.contacts().any(|contact| {
+///             contact.owned && !matches!(contact.phase, Phase::Ended | Phase::Cancelled)
+///         })
+///     }
+/// }
 /// ```
-///
-/// on later updates:
-///
-/// - cancel if the contact is missing or [`Contact::free`] is `false`
-/// - cancel on [`Phase::Cancelled`]
-/// - finish on [`Phase::Ended`]
-///
-/// after capture, just follow the contact without claiming or capturing it again
 pub trait Interact<C: Context>: Copy + 'static {
     /// state kept between updates
     type State: Copy + Default + 'static;
-    /// the result returned to your widget
+    /// returned from [`Ui::interact`]
     type Response: Copy + 'static;
 
-    /// update your state for this input and return the result
-    ///
+    /// captures pending contacts before any interaction updates
+    fn capture(&self, _state: &Self::State, _cx: &mut CaptureCx<'_, C::Scalar>) {}
+
     /// the first call has no input or contacts
     fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response;
+}
+
+crate::builder! {
+    /// movement in frame coordinates before a press becomes a drag
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Slop<T: Default> {
+        new(),
+        touch: T = T::default(),
+        mouse: T = T::default(),
+    }
+}
+
+impl<T: Copy> Slop<T> {
+    pub const fn uniform(value: T) -> Self {
+        Self {
+            touch: value,
+            mouse: value,
+        }
+    }
 }
 
 /// identifies one press or touch within a [`Tree`]
@@ -76,21 +104,16 @@ pub enum ContactSource {
     Touch(u64),
 }
 
-/// keyboard and text input routed through focus
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyboardEvent<'a> {
-    Key(KeyInput),
-    Text(&'a str),
-}
-
-/// wheel or trackpad input for this widget
+/// wheel or trackpad input for this node
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollEvent {
     pub phase: Phase,
     pub delta: Point<f32>,
+    /// trackpad gesture rather than discrete wheel steps
     pub continuous: bool,
 }
 
+/// lifecycle stage of a contact or scroll sequence
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Phase {
@@ -99,30 +122,24 @@ pub enum Phase {
     Started = 1,
     Changed = 2,
     Ended = 3,
-    /// cancel the gesture without treating it as a release
+    /// cancels the gesture without treating it as a release
     Cancelled = 4,
 }
 
-/// input and timing for your interaction
-///
-/// - [`Self::contacts`] for mouse presses and touches
-/// - [`Self::scroll`] for wheel and trackpad input
-/// - [`Self::keyboard`] for keyboard and text input
-/// - [`Self::wake_at`] for timed gestures
+/// input and timing for [`Interact::update`]
 pub struct InteractCx<'a, T> {
-    id: Id,
+    owner: Owner,
     node: u32,
     end: u32,
-    contacts: &'a mut [TrackedContact<T>],
+    contacts: &'a [TrackedContact<T>],
     scroll: &'a mut Option<TrackedScroll>,
     focused: &'a mut Option<Id>,
     focus_taken: &'a mut bool,
-    hover: Option<u32>,
+    hover: Option<HitTarget>,
     deadline: &'a mut Option<Duration>,
     input: &'a Input<T>,
-    keyboard_target: Option<u32>,
-    keyboard_claimed: &'a mut bool,
     time: Duration,
+    slop: Slop<T>,
 }
 
 impl<'a, T: Scalar> InteractCx<'a, T> {
@@ -131,64 +148,63 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
         self.time
     }
 
-    /// request another update at `time`, even without new input
-    ///
-    /// use this for a long press
+    /// drag thresholds configured on the [`Tree`]
+    pub fn slop(&self) -> Slop<T> {
+        self.slop
+    }
+
+    /// schedules another update at `time` even without new input
     pub fn wake_at(&mut self, time: Duration) {
         *self.deadline = Some(self.deadline.map_or(time, |deadline| deadline.min(time)));
     }
 
-    /// read live mouse presses and touches
-    ///
-    /// includes contacts your widget cannot use. see
-    /// [following a contact](Interact#following-a-contact) to choose and track one.
-    pub fn contacts(&mut self) -> Contacts<'_, T> {
+    /// live mouse presses and touches available to this interaction
+    pub fn contacts(&self) -> Contacts<'a, T> {
         Contacts {
-            contacts: self.contacts.iter_mut(),
-            id: self.id,
+            contacts: self.contacts.iter(),
+            owner: self.owner,
             node: self.node,
             end: self.end,
         }
     }
 
+    /// claims a pending contact for this update
+    ///
+    /// returns `false` if the contact is missing, does not reach this node, is already claimed
+    /// by another node, or is captured
+    pub fn claim(&mut self, id: ContactId) -> bool {
+        let Some(tracked) = self.contacts.iter().find(|tracked| tracked.id == id) else {
+            return false;
+        };
+        if let Route::Pending {
+            target: Some(target),
+            claim,
+        } = tracked.route.get()
+            && target.reaches(self.node, self.end)
+            && claim.is_none_or(|claim| claim == self.owner.id)
+        {
+            tracked.route.set(Route::Pending {
+                target: Some(target),
+                claim: Some(self.owner.id),
+            });
+            return true;
+        }
+        false
+    }
+
     pub fn hovered(&self) -> bool {
-        self.hover.is_some_and(|node| self.contains(node))
+        self.hover.is_some_and(|hover| hover.reaches(self.node, self.end))
     }
 
     pub fn focused(&self) -> bool {
-        *self.focused == Some(self.id)
+        *self.focused == Some(self.owner.id)
     }
 
-    /// focuses this widget unless a deeper widget took focus during this update
+    /// focuses this node unless a deeper node took focus during this update
     pub fn focus(&mut self) {
         if !*self.focus_taken {
-            *self.focused = Some(self.id);
+            *self.focused = Some(self.owner.id);
             *self.focus_taken = true;
-        }
-    }
-
-    /// unclaimed keyboard or text input for this widget
-    ///
-    /// input starts at the focused widget and bubbles through its ancestors.
-    /// without focus, all mounted handlers are eligible.
-    pub fn keyboard(&self) -> Option<KeyboardEvent<'a>> {
-        if *self.keyboard_claimed
-            || self.node == UNRESOLVED
-            || self.keyboard_target.is_some_and(|target| !self.contains(target))
-        {
-            return None;
-        }
-        match self.input {
-            Input::Key(key) => Some(KeyboardEvent::Key(*key)),
-            Input::Text(text) => Some(KeyboardEvent::Text(text.as_str())),
-            _ => None,
-        }
-    }
-
-    /// stops this keyboard or text event from reaching another interaction
-    pub fn claim_keyboard(&mut self) {
-        if self.keyboard().is_some() {
-            *self.keyboard_claimed = true;
         }
     }
 
@@ -197,44 +213,94 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
         self.input
     }
 
-    /// scrolling over this widget, or the cancellation of a sequence it held
+    /// scrolling over this node, or the cancellation of a sequence it held
     pub fn scroll(&self) -> Option<ScrollEvent> {
         let scroll = (*self.scroll)?;
         let event = scroll.event.filter(|_| match scroll.owner {
-            Some(owner) => owner == self.id,
-            None => scroll.target.is_some_and(|target| self.contains(target.node)),
+            Some(owner) => owner == self.owner,
+            None => scroll.target.is_some_and(|target| target.reaches(self.node, self.end)),
         });
-        event.or((scroll.cancelled == Some(self.id)).then_some(ScrollEvent {
+        event.or((scroll.cancelled == Some(self.owner)).then_some(ScrollEvent {
             phase: Phase::Cancelled,
             delta: Point::ZERO,
             continuous: true,
         }))
     }
 
-    /// keeps a continuous scroll sequence over this widget until it ends
+    /// captures a continuous scroll sequence over this node until it ends
     pub fn capture_scroll(&mut self) {
-        let id = self.id;
+        let owner = self.owner;
         let (node, end) = (self.node, self.end);
         if let Some(scroll) = self.scroll
             && scroll.owner.is_none()
-            && scroll
-                .target
-                .is_some_and(|target| node <= target.node && target.node <= end)
+            && scroll.target.is_some_and(|target| target.reaches(node, end))
         {
-            scroll.owner = Some(id);
+            scroll.owner = Some(owner);
+        }
+    }
+}
+
+/// input and timing for [`Interact::capture`]
+pub struct CaptureCx<'a, T> {
+    owner: Owner,
+    node: u32,
+    end: u32,
+    contacts: &'a [TrackedContact<T>],
+    deadline: &'a mut Option<Duration>,
+    time: Duration,
+    slop: Slop<T>,
+}
+
+impl<'a, T: Scalar> CaptureCx<'a, T> {
+    /// the current frame time
+    pub fn time(&self) -> Duration {
+        self.time
+    }
+
+    /// drag thresholds configured on the [`Tree`]
+    pub fn slop(&self) -> Slop<T> {
+        self.slop
+    }
+
+    /// schedules another update at `time` even without new input
+    pub fn wake_at(&mut self, time: Duration) {
+        *self.deadline = Some(self.deadline.map_or(time, |deadline| deadline.min(time)));
+    }
+
+    /// pending contacts reaching this node and contacts captured by this interaction
+    pub fn contacts(&self) -> Contacts<'a, T> {
+        Contacts {
+            contacts: self.contacts.iter(),
+            owner: self.owner,
+            node: self.node,
+            end: self.end,
         }
     }
 
-    fn contains(&self, node: u32) -> bool {
-        self.node <= node && node <= self.end
+    /// captures a contact until it ends or this node disappears
+    ///
+    /// returns `false` if the contact is missing, does not reach this node, or is captured by
+    /// another interaction
+    pub fn capture(&mut self, id: ContactId) -> bool {
+        let Some(tracked) = self.contacts.iter().find(|tracked| tracked.id == id) else {
+            return false;
+        };
+        match tracked.route.get() {
+            Route::Captured { owner } if owner == self.owner => true,
+            Route::Pending {
+                target: Some(target), ..
+            } if target.reaches(self.node, self.end) => {
+                tracked.route.set(Route::Captured { owner: self.owner });
+                true
+            }
+            _ => false,
+        }
     }
 }
 
 /// a mouse button press or touch, from down to release or cancellation
-///
-/// see [sharing contacts](Interact#sharing-contacts) for when to claim or capture
-#[derive(Debug)]
-pub struct Contact<'a, T> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact<T> {
     pub id: ContactId,
     pub source: ContactSource,
     pub phase: Phase,
@@ -244,70 +310,46 @@ pub struct Contact<'a, T> {
     pub delta: Point<T>,
     /// when the press started
     pub started: Duration,
-    /// true if the position hits your widget or one of its children
+    /// the position hits this node or one of its children
     pub over: bool,
-    /// free for this widget to use, including contacts it captured
-    pub free: bool,
-    pending: Option<&'a mut Route>,
-    widget: Id,
+    /// captured by this interaction
+    pub owned: bool,
 }
 
-impl<T> Contact<'_, T> {
-    /// reserve this contact for the current update
-    pub fn claim(&mut self) -> bool {
-        if let Some(Route::Pending { claim, .. }) = self.pending.as_deref_mut() {
-            *claim = Some(self.widget);
-            return true;
-        }
-        false
-    }
-
-    /// keep this contact until it ends or your widget disappears
-    pub fn capture(&mut self) -> bool {
-        let Some(route) = self.pending.take() else {
-            return false;
-        };
-        *route = Route::Captured { owner: self.widget };
-        true
-    }
-}
-
-/// iterate contact handles from [`InteractCx::contacts`]
+/// contacts yielded by [`InteractCx::contacts`] and [`CaptureCx::contacts`]
 pub struct Contacts<'a, T> {
-    contacts: core::slice::IterMut<'a, TrackedContact<T>>,
-    id: Id,
+    contacts: core::slice::Iter<'a, TrackedContact<T>>,
+    owner: Owner,
     node: u32,
     end: u32,
 }
 
 impl<'a, T: Scalar> Iterator for Contacts<'a, T> {
-    type Item = Contact<'a, T>;
+    type Item = Contact<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let tracked = self.contacts.next()?;
-        let within = |node| self.node <= node && node <= self.end;
-        let free = match tracked.route {
-            Route::Pending {
-                target: Some(target),
-                claim,
-            } => within(target.node) && claim.is_none_or(|claim| claim == self.id),
-            Route::Captured { owner } => owner == self.id,
-            Route::Pending { target: None, .. } | Route::Retired => false,
-        };
-        let pending = free && matches!(tracked.route, Route::Pending { .. });
-        Some(Contact {
-            id: tracked.id,
-            source: tracked.source,
-            phase: tracked.phase,
-            origin: tracked.origin,
-            position: tracked.position,
-            delta: tracked.delta,
-            started: tracked.started,
-            over: tracked.hit.is_some_and(within),
-            free,
-            pending: pending.then_some(&mut tracked.route),
-            widget: self.id,
-        })
+        for tracked in self.contacts.by_ref() {
+            let owned = match tracked.route.get() {
+                Route::Captured { owner } if owner == self.owner => true,
+                Route::Pending {
+                    target: Some(target),
+                    claim,
+                } if target.reaches(self.node, self.end) && claim.is_none_or(|claim| claim == self.owner.id) => false,
+                _ => continue,
+            };
+            return Some(Contact {
+                id: tracked.id,
+                source: tracked.source,
+                phase: tracked.phase,
+                origin: tracked.origin,
+                position: tracked.position,
+                delta: tracked.delta,
+                started: tracked.started,
+                over: tracked.hit.is_some_and(|hit| hit.reaches(self.node, self.end)),
+                owned,
+            });
+        }
+        None
     }
 }
 
@@ -326,6 +368,7 @@ pub struct InteractionState<T> {
     // focus as the latest build saw it
     pub focus_seen: Option<Id>,
     pub mouse_position: Option<Point<T>>,
+    pub slop: Slop<T>,
     contacts: Vec<TrackedContact<T>>,
     next_contact: u32,
     scroll: Option<TrackedScroll>,
@@ -349,10 +392,34 @@ impl<T: Scalar> InteractionState<T> {
             *response = config.update(state, cx);
         }
 
-        let kind = self.kinds.register(TypeId::of::<K>(), update::<T, C, K>);
+        fn capture<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
+            kinds: &Kinds<T>,
+            index: usize,
+            cx: &mut CaptureCx<'_, T>,
+        ) {
+            let (config, state, _) = kinds.get::<C, K>(index);
+            config.capture(state, cx);
+        }
+
+        fn copy<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(src: &Bump, offset: u32, dst: &mut Bump) -> u32 {
+            // safety: offset identifies a live value of this kind
+            let value = unsafe { *src.get::<(K, K::State, K::Response)>(Offset::new(offset)) };
+            dst.push(value).byte()
+        }
+
+        let kind = self.kinds.register(
+            TypeId::of::<K>(),
+            update::<T, C, K>,
+            capture::<T, C, K>,
+            copy::<T, C, K>,
+        );
         match self.kinds.find(id, Some(kind)) {
             Ok(index) => {
-                self.kinds.mark_requested(index);
+                let slot = &mut self.kinds.slots[index];
+                if slot.order == UNRESOLVED {
+                    slot.order = self.kinds.requested;
+                    self.kinds.requested += 1;
+                }
                 let cell = self.kinds.get_mut::<C, K>(index);
                 cell.0 = config;
                 cell.2
@@ -363,41 +430,21 @@ impl<T: Scalar> InteractionState<T> {
                 let response = config.update(
                     &mut state,
                     &mut InteractCx {
-                        id,
+                        owner: Owner { id, kind },
                         node: UNRESOLVED,
                         end: 0,
-                        contacts: &mut [],
+                        contacts: &[],
                         scroll: &mut None,
                         focused: &mut focused,
                         focus_taken: &mut true,
                         hover: None,
                         deadline: &mut self.deadline,
                         input: &Input::None,
-                        keyboard_target: None,
-                        keyboard_claimed: &mut true,
                         time,
+                        slop: self.slop,
                     },
                 );
-                let value = (config, state, response);
-                // reserve first so a panic cannot lose a reused cell
-                self.kinds.slots.reserve(1);
-                let free = &mut self.kinds.kinds[kind as usize].free;
-                let offset = match *free {
-                    Some(offset) => {
-                        let offset = offset.get() - 1;
-                        // safety: free cells of this kind are dead cells of this layout holding the next link
-                        unsafe {
-                            let cell = self
-                                .kinds
-                                .state
-                                .get_mut::<Cell<(K, K::State, K::Response)>>(Offset::new(offset));
-                            *free = cell.next;
-                            *cell = Cell { value };
-                        }
-                        offset
-                    }
-                    None => self.kinds.state.push(Cell { value }).byte(),
-                };
+                let offset = self.kinds.state.push((config, state, response)).byte();
                 self.kinds.insert_requested(bucket, id, kind, offset);
                 response
             }
@@ -411,7 +458,7 @@ impl<T: Scalar> InteractionState<T> {
             tracked.phase = Phase::Held;
             tracked.delta = Point::ZERO;
             // claims last one update, claimants renew them
-            if let Route::Pending { claim, .. } = &mut tracked.route {
+            if let Route::Pending { claim, .. } = tracked.route.get_mut() {
                 *claim = None;
             }
         }
@@ -434,12 +481,7 @@ impl<T: Scalar> InteractionState<T> {
                     self.update(index, position, if released { Phase::Ended } else { Phase::Changed });
                 }
                 if let Input::MouseDown { button, .. } = input {
-                    let button = *button;
-                    // a press away from any focusable widget clears focus
-                    if button == MouseButton::Primary {
-                        self.focused = None;
-                    }
-                    self.press(ContactSource::Mouse(button), position, time);
+                    self.press(ContactSource::Mouse(*button), position, time, nodes);
                 }
                 if matches!(input, Input::MouseUp { leave: true, .. }) {
                     self.mouse_position = None;
@@ -450,7 +492,7 @@ impl<T: Scalar> InteractionState<T> {
                 position,
                 phase: TouchPhase::Down,
             } => {
-                self.press(ContactSource::Touch(id), position, time);
+                self.press(ContactSource::Touch(id), position, time, nodes);
             }
             &Input::Touch { id, position, phase } => {
                 if let Some(index) = self
@@ -468,10 +510,6 @@ impl<T: Scalar> InteractionState<T> {
                             TouchPhase::Down => unreachable!(),
                         },
                     );
-                    // a release nothing captured clears focus unless a focusable widget takes it
-                    if phase == TouchPhase::Up && matches!(self.contacts[index].route, Route::Pending { .. }) {
-                        self.focused = None;
-                    }
                 }
             }
             Input::MouseLeave => self.mouse_position = None,
@@ -492,10 +530,7 @@ impl<T: Scalar> InteractionState<T> {
                     target: if continuing {
                         previous.and_then(|scroll| scroll.target)
                     } else {
-                        hit(&self.hits, &self.clips, position).map(|hit| HitTarget {
-                            id: hit.id,
-                            node: hit.node,
-                        })
+                        self.target(position, nodes)
                     },
                     owner: previous.filter(|_| continuing).and_then(|scroll| scroll.owner),
                     event: (!stray).then_some(ScrollEvent {
@@ -535,42 +570,87 @@ impl<T: Scalar> InteractionState<T> {
             }
             Input::None | Input::Text(_) | Input::Key(_) => {}
         }
-        let hover = self
-            .mouse_position
-            .and_then(|position| hit(&self.hits, &self.clips, position))
-            .map(|hit| hit.node);
-        for tracked in &mut self.contacts {
-            tracked.hit = hit(&self.hits, &self.clips, tracked.position).map(|hit| hit.node);
+        let hover = self.mouse_position.and_then(|position| self.target(position, nodes));
+        for index in 0..self.contacts.len() {
+            self.contacts[index].hit = self.target(self.contacts[index].position, nodes);
         }
         self.deadline = None;
-        let mut focus_taken = false;
-        let (keyboard_target, mut keyboard_claimed) = match self.focused {
-            Some(id) => match self.kinds.find(id, None) {
-                Ok(index) => (Some(self.kinds.slots[index].node), false),
-                Err(_) => (None, true),
-            },
-            None => (None, false),
-        };
         let kinds = &mut self.kinds;
+        if !self.contacts.is_empty() {
+            for index in 0..kinds.slots.len() {
+                let slot = kinds.slots[index];
+                let end = nodes.get(slot.node as usize).map_or(0, |stored| stored.subtree_end);
+                let mut any_pending = false;
+                let mut reaches = false;
+                for tracked in &self.contacts {
+                    if let Route::Pending {
+                        target: Some(target), ..
+                    } = tracked.route.get()
+                    {
+                        any_pending = true;
+                        if target.reaches(slot.node, end) {
+                            reaches = true;
+                            break;
+                        }
+                    }
+                }
+                if !any_pending {
+                    break;
+                }
+                if !reaches {
+                    continue;
+                }
+                (kinds.kinds[slot.kind as usize].capture)(
+                    kinds,
+                    index,
+                    &mut CaptureCx {
+                        owner: Owner {
+                            id: slot.id,
+                            kind: slot.kind,
+                        },
+                        node: slot.node,
+                        end,
+                        contacts: &self.contacts,
+                        deadline: &mut self.deadline,
+                        time,
+                        slop: self.slop,
+                    },
+                );
+            }
+        }
+        // an uncaptured primary press or touch release clears focus unless a focusable widget takes it
+        if self.contacts.iter().any(|tracked| {
+            matches!(tracked.route.get(), Route::Pending { .. })
+                && match tracked.source {
+                    ContactSource::Mouse(MouseButton::Primary) => tracked.phase == Phase::Started,
+                    ContactSource::Touch(_) => tracked.phase == Phase::Ended,
+                    ContactSource::Mouse(_) => false,
+                }
+        }) {
+            self.focused = None;
+        }
+        let mut focus_taken = false;
         for index in 0..kinds.slots.len() {
             let slot = kinds.slots[index];
             (kinds.kinds[slot.kind as usize].update)(
                 kinds,
                 index,
                 &mut InteractCx {
-                    id: slot.id,
+                    owner: Owner {
+                        id: slot.id,
+                        kind: slot.kind,
+                    },
                     node: slot.node,
                     end: nodes.get(slot.node as usize).map_or(0, |stored| stored.subtree_end),
-                    contacts: &mut self.contacts,
+                    contacts: &self.contacts,
                     scroll: &mut self.scroll,
                     focused: &mut self.focused,
                     focus_taken: &mut focus_taken,
                     hover,
                     deadline: &mut self.deadline,
                     input,
-                    keyboard_target,
-                    keyboard_claimed: &mut keyboard_claimed,
                     time,
+                    slop: self.slop,
                 },
             );
         }
@@ -586,7 +666,15 @@ impl<T: Scalar> InteractionState<T> {
             .map(|contact| contact.position)
     }
 
-    fn press(&mut self, source: ContactSource, position: Point<T>, time: Duration) {
+    fn target(&self, position: Point<T>, nodes: &[StoredNode]) -> Option<HitTarget> {
+        hit(&self.hits, &self.clips, position).map(|hit| HitTarget {
+            id: hit.id,
+            node: hit.node,
+            floor: floor(nodes, hit.node),
+        })
+    }
+
+    fn press(&mut self, source: ContactSource, position: Point<T>, time: Duration, nodes: &[StoredNode]) {
         for index in 0..self.contacts.len() {
             if self.contacts[index].source == source {
                 self.update(index, self.contacts[index].position, Phase::Cancelled);
@@ -595,14 +683,11 @@ impl<T: Scalar> InteractionState<T> {
         // ids wrap past zero, only live contacts need distinct ids
         let id = NonZeroU32::new(self.next_contact.wrapping_add(1)).unwrap_or(NonZeroU32::MIN);
         self.next_contact = id.get();
-        let target = hit(&self.hits, &self.clips, position).map(|hit| HitTarget {
-            id: hit.id,
-            node: hit.node,
-        });
+        let target = self.target(position, nodes);
         self.contacts.push(TrackedContact {
             id: ContactId(id),
             source,
-            route: Route::Pending { target, claim: None },
+            route: Cell::new(Route::Pending { target, claim: None }),
             phase: Phase::Started,
             origin: position,
             position,
@@ -629,25 +714,20 @@ impl<T: Scalar> InteractionState<T> {
 
 pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     let retained = &mut tree.interaction.kinds;
-    for slot in &mut retained.slots {
-        slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
-    }
     let Kinds {
-        slots, kinds, state, ..
+        slots,
+        kinds,
+        state,
+        dead,
+        ..
     } = retained;
     let before = slots.len();
-    slots.retain(|slot| {
-        if slot.order != UNRESOLVED {
-            return true;
-        }
-        let free = &mut kinds[slot.kind as usize].free;
-        let cell = state.as_ptr().wrapping_add(slot.offset as usize);
-        // safety: unrequested cells are dead and every cell starts with room for the link
-        unsafe { cell.cast::<Option<NonZeroU32>>().write(*free) };
-        *free = NonZeroU32::new(slot.offset + 1);
-        false
-    });
-    let removed = slots.len() != before;
+    slots.retain(|slot| slot.order != UNRESOLVED);
+    let removed = before - slots.len();
+    *dead += removed;
+    for slot in slots.iter_mut() {
+        slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
+    }
     let nodes = &tree.nodes;
     let key = |slot: &Slot| {
         let end = nodes
@@ -660,8 +740,19 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     if reordered {
         slots.sort_unstable_by_key(key);
     }
+    if slots.is_empty() {
+        state.clear();
+        *dead = 0;
+    } else if *dead > slots.len() && state.used() > 4096 {
+        let mut compacted = Bump::default();
+        for slot in slots.iter_mut() {
+            slot.offset = (kinds[slot.kind as usize].copy)(state, slot.offset, &mut compacted);
+        }
+        *state = compacted;
+        *dead = 0;
+    }
     // table indices only shift when slots are removed or reordered
-    if removed || reordered {
+    if removed != 0 || reordered {
         retained.rebuild();
     }
     retained.requested = 0;
@@ -671,16 +762,26 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
             stored.interactive = true;
         }
     }
-    let retained = &*retained;
     let nodes = &tree.nodes;
+    let slots = &tree.slots;
     let node = |id| {
-        let slot = &retained.slots[retained.find(id, None).ok()?];
-        (slot.node != UNRESOLVED).then_some(slot.node as usize)
+        slots
+            .node(id)
+            .map(NodeId::index)
+            .filter(|&index| nodes[index].interactive)
     };
     // a target that disappears retires its contacts rather than passing them on
-    let rebind = |HitTarget { id, .. }| node(id).map(|index| HitTarget { id, node: index as u32 });
+    let rebind = |HitTarget { id, .. }| {
+        node(id).map(|index| HitTarget {
+            id,
+            node: index as u32,
+            floor: floor(nodes, index as u32),
+        })
+    };
+    let kinds = &tree.interaction.kinds;
     for tracked in &mut tree.interaction.contacts {
-        tracked.route = match tracked.route {
+        let route = tracked.route.get_mut();
+        *route = match *route {
             Route::Pending {
                 target: Some(target),
                 claim,
@@ -688,7 +789,11 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
                 target: Some(target),
                 claim,
             }),
-            Route::Captured { owner } if node(owner).is_none() => Route::Retired,
+            Route::Captured { owner }
+                if node(owner.id).is_none() || kinds.find(owner.id, Some(owner.kind)).is_err() =>
+            {
+                Route::Retired
+            }
             route => route,
         };
     }
@@ -699,13 +804,17 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         FocusRequest::Clear => tree.interaction.focused = None,
         FocusRequest::Focus(id) => tree.interaction.focused = Some(id),
     }
-    // focus lasts while its widget requests an interaction
-    if tree.interaction.focused.is_some_and(|id| node(id).is_none()) {
+    // focus lasts while its node remains in the tree
+    if tree.interaction.focused.is_some_and(|id| slots.node(id).is_none()) {
         tree.interaction.focused = None;
     }
     if let Some(scroll) = &mut tree.interaction.scroll {
         scroll.target = scroll.target.and_then(rebind);
-        if scroll.owner.is_some_and(|id| node(id).is_none()) {
+        // scroll ownership lasts while its widget and interaction remain
+        if scroll
+            .owner
+            .is_some_and(|owner| node(owner.id).is_none() || kinds.find(owner.id, Some(owner.kind)).is_err())
+        {
             // cancel the owner while keeping the rest of its sequence from reaching another widget
             scroll.cancelled = scroll.owner.take();
             scroll.event = None;
@@ -717,7 +826,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         let count = tree.nodes.len();
         let placements = &tree.placements[..count];
         let mut collect = {
-            #[inline(always)]
+            #[inline(always)] // keep hit collection inside the node loop
             |index: usize, stored: &StoredNode, area: Rect<C::Scalar>| {
                 let id = stored.id;
                 if !stored.interactive {
@@ -804,6 +913,12 @@ fn hit<T: Scalar>(hits: &[HitItem<T>], clips: &[ResolvedClip<T>], position: Poin
         .copied()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Owner {
+    id: Id,
+    kind: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Route {
     Pending {
@@ -811,7 +926,7 @@ enum Route {
         claim: Option<Id>,
     },
     Captured {
-        owner: Id,
+        owner: Owner,
     },
     Retired,
 }
@@ -821,30 +936,45 @@ enum Route {
 struct HitTarget {
     id: Id,
     node: u32,
+    // the nearest node at or above it moved by Ui::parent, which its input does not leave
+    floor: u32,
 }
 
-#[derive(Clone, Copy)]
+impl HitTarget {
+    // whether its input reaches a widget spanning these nodes
+    fn reaches(self, node: u32, end: u32) -> bool {
+        self.floor <= node && node <= self.node && self.node <= end
+    }
+}
+
+pub fn floor(nodes: &[StoredNode], mut node: u32) -> u32 {
+    while node != 0 && !nodes[node as usize].moved {
+        node = nodes[node as usize].parent.index() as u32;
+    }
+    node
+}
+
 struct TrackedContact<T> {
     id: ContactId,
     source: ContactSource,
-    route: Route,
+    route: Cell<Route>,
     phase: Phase,
     origin: Point<T>,
     position: Point<T>,
     delta: Point<T>,
     started: Duration,
-    // node under the position in the previous layout
-    hit: Option<u32>,
+    // widget under the position in the previous layout
+    hit: Option<HitTarget>,
 }
 
 #[derive(Clone, Copy)]
 struct TrackedScroll {
     // node under the pointer when the sequence started
     target: Option<HitTarget>,
-    owner: Option<Id>,
+    owner: Option<Owner>,
     event: Option<ScrollEvent>,
     active: bool,
-    cancelled: Option<Id>,
+    cancelled: Option<Owner>,
 }
 
 #[derive(Clone, Copy)]
@@ -864,13 +994,14 @@ struct Kinds<T> {
     table: Vec<u32>,
     requested: u32,
     kinds: Vec<Kind<T>>,
-    // cells of every kind, reused through each kind's free list
+    // compacted when dead slots outnumber live ones
     state: Bump,
+    dead: usize,
 }
 
 impl<T> Kinds<T> {
     #[inline(never)]
-    fn register(&mut self, type_id: TypeId, update: fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>)) -> u16 {
+    fn register(&mut self, type_id: TypeId, update: UpdateFn<T>, capture: CaptureFn<T>, copy: CopyFn) -> u16 {
         let kind = self
             .kinds
             .iter()
@@ -880,19 +1011,12 @@ impl<T> Kinds<T> {
                 self.kinds.push(Kind {
                     type_id,
                     update,
-                    free: None,
+                    capture,
+                    copy,
                 });
                 self.kinds.len() - 1
             });
         kind as u16
-    }
-
-    fn mark_requested(&mut self, index: usize) {
-        let slot = &mut self.slots[index];
-        if slot.order == UNRESOLVED {
-            slot.order = self.requested;
-            self.requested += 1;
-        }
     }
 
     #[cold]
@@ -914,6 +1038,17 @@ impl<T> Kinds<T> {
         } else {
             self.table[bucket] = index as u32;
         }
+    }
+
+    fn get<C: Context<Scalar = T>, K: Interact<C>>(&self, index: usize) -> &(K, K::State, K::Response) {
+        let slot = &self.slots[index];
+        assert_eq!(
+            self.kinds[slot.kind as usize].type_id,
+            TypeId::of::<K>(),
+            "interaction kind mismatch"
+        );
+        // safety: the slot is live and its kind was checked above
+        unsafe { self.state.get(Offset::new(slot.offset)) }
     }
 
     fn get_mut<C: Context<Scalar = T>, K: Interact<C>>(&mut self, index: usize) -> &mut (K, K::State, K::Response) {
@@ -992,15 +1127,11 @@ struct Slot {
 
 struct Kind<T> {
     type_id: TypeId,
-    update: fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>),
-    // dead cells of this kind linked by byte offset plus one
-    free: Option<NonZeroU32>,
+    update: UpdateFn<T>,
+    capture: CaptureFn<T>,
+    copy: CopyFn,
 }
 
-/// a kind with its state and latest response, which holds the free link once it is dead
-#[derive(Clone, Copy)]
-#[repr(C)]
-union Cell<S: Copy> {
-    value: S,
-    next: Option<NonZeroU32>,
-}
+type UpdateFn<T> = fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>);
+type CaptureFn<T> = fn(&Kinds<T>, usize, &mut CaptureCx<'_, T>);
+type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;

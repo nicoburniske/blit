@@ -1,6 +1,6 @@
-use blit::{Axis, Container, LayoutCx, Scalar, Scope, Ui};
+use blit::{Axis, Container, Context, LayoutCx, Scalar, Scope, Ui};
 
-use crate::{Context, interact};
+use crate::interact;
 
 blit::builder! {
     pub struct Split<'a, T: Scalar> {

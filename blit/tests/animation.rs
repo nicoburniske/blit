@@ -641,7 +641,7 @@ fn spring_sizes_stay_nonnegative_and_resize_snaps() {
     render_inputs(&mut tree, &mut context, Duration::ZERO, [], build(0.0));
     render_inputs(&mut tree, &mut context, Duration::from_millis(125), [], build(0.0));
     assert_eq!(tree.area(node).unwrap().size(), Size::ZERO);
-    context.info = FrameInfo::new(Size::uniform(200.0));
+    tree.set_size(Size::uniform(200.0));
     render_inputs(&mut tree, &mut context, Duration::from_millis(130), [], build(3.0));
     assert_eq!(tree.area(node).unwrap().size(), Size::uniform(3.0));
     render_inputs(&mut tree, &mut context, Duration::from_secs(1), [], build(3.0));

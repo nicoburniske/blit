@@ -1,8 +1,8 @@
 use std::{io, time::Duration};
 
 use blit::{
-    Axis, Constraints, Fit, KeyboardEvent, Scalar, Sides, Size,
-    input::{Input, Key},
+    Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size,
+    input::Key,
 };
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 use blit_tui::{
@@ -65,11 +65,7 @@ impl Default for Demo {
 
 impl Demo {
     fn show(&mut self, mut ui: Ui<'_>) {
-        let quit = ui.interact(interact::keyboard(|input| match input {
-            KeyboardEvent::Text("q") => Some(()),
-            _ => None,
-        }));
-        if !self.modal.open && quit.is_some() {
+        if ui.keyboard(KeyRoute::Global, "q").is_some() {
             ui.context_mut().quit = true;
             return;
         }
@@ -107,17 +103,22 @@ impl Demo {
                 self.settings = false;
             }
             header.child().item(flex::item().grow()).insert(());
-            let mut popover = Popover::new(&mut self.settings)
+            let settings_id = {
+                let mut trigger = header.child().ui();
+                let id = trigger.id();
+                let press = trigger.interact(interact::press());
+                if press.hovered {
+                    self.settings = true;
+                }
+                draw_button(trigger, " settings ", self.settings, press);
+                id
+            };
+            if let Some(ui) = Popover::new(&mut self.settings, settings_id)
                 .target_anchor(Anchor::BottomRight)
                 .child_anchor(Anchor::TopRight)
-                .open_on_hover(true)
                 .close(PopoverClose::Exit)
-                .begin(header.child().ui());
+                .begin(header.child().ui())
             {
-                let trigger = popover.trigger();
-                draw_button(trigger.ui, " settings ", trigger.open, trigger.press);
-            }
-            if let Some(ui) = popover.content() {
                 let mut popup = ui.layout(flex::column().gap(1)).pad(1);
                 popup.insert(
                     Block::new()
@@ -145,28 +146,26 @@ impl Demo {
         root.context_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let border = Border::new(colors::ACCENT).style(BorderStyle::Rounded);
-            let mut popover = Popover::new(&mut self.performance)
-                .target_anchor(Anchor::TopRight)
-                .child_anchor(Anchor::BottomRight)
-                .close(PopoverClose::Manual)
-                .begin(
-                    root.child().place(
-                        blit::Id::ROOT,
-                        absolute::place()
-                            .target_anchor(Anchor::BottomRight)
-                            .child_anchor(Anchor::BottomRight)
-                            .x(-1)
-                            .y(-1),
-                    ),
+            let badge_id = {
+                let mut trigger = root.child().place(
+                    blit::Id::ROOT,
+                    absolute::place()
+                        .target_anchor(Anchor::BottomRight)
+                        .child_anchor(Anchor::BottomRight)
+                        .x(-1)
+                        .y(-1),
                 );
-            {
-                let trigger = popover.trigger();
-                let fps = trigger.ui.context().profiler.fps();
-                let latest = trigger.ui.context().profiler.total().latest;
-                let mut badge = trigger.ui.layout(flex::row().gap(1).align(Align::Center)).pad(1);
+                let id = trigger.id();
+                let press = trigger.interact(interact::press());
+                if press.activated {
+                    self.performance = !self.performance;
+                }
+                let fps = trigger.context().profiler.fps();
+                let latest = trigger.context().profiler.total().latest;
+                let mut badge = trigger.layout(flex::row().gap(1).align(Align::Center)).pad(1);
                 badge.insert(
                     Block::new()
-                        .background(if trigger.press.hovered || trigger.open {
+                        .background(if press.hovered || self.performance {
                             colors::TRACK
                         } else {
                             colors::SURFACE_HIGH
@@ -189,8 +188,14 @@ impl Demo {
                     .color(colors::TEXT)
                     .attributes(TextAttributes::BOLD),
                 );
-            }
-            if let Some(ui) = popover.content() {
+                id
+            };
+            if let Some(ui) = Popover::new(&mut self.performance, badge_id)
+                .target_anchor(Anchor::TopRight)
+                .child_anchor(Anchor::BottomRight)
+                .close(PopoverClose::Manual)
+                .begin(root.child().ui())
+            {
                 let right = TextOptions::new().horizontal_align(HorizontalAlign::Right);
 
                 let mut bars = ui.scratch().alloc(40);
@@ -343,17 +348,6 @@ impl Default for Modal {
 
 impl Modal {
     fn build(&mut self, ui: Ui<'_>) -> bool {
-        if let Input::Key(key) = ui.input()
-            && key.key == Key::Escape
-            && key.pressed
-            && !key.repeat
-        {
-            if self.palette {
-                self.palette = false;
-            } else {
-                self.open = false;
-            }
-        }
         let mut root = ui.layout(flex::column());
         let opened = button(root.child().ui(), " modal ", self.open);
         if opened {
@@ -374,17 +368,27 @@ impl Modal {
             (" orchid ", Color::Rgb(205, 155, 255)),
         ];
         let (_, accent) = palettes[self.accent];
-        root.child()
-            .key(scope, 0)
-            .place(
-                blit::Id::ROOT,
-                absolute::place()
-                    .width(absolute::Sizing::full())
-                    .height(absolute::Sizing::full()),
-            )
-            .parent(blit::Id::ROOT)
-            .z_index(1)
-            .insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
+        let mut backdrop = root.child().key(scope, 0).place(
+            blit::Id::ROOT,
+            absolute::place()
+                .width(absolute::Sizing::full())
+                .height(absolute::Sizing::full()),
+        );
+        backdrop.parent(blit::Id::ROOT).z_index(1);
+        if let Some(event) = backdrop.keyboard(KeyRoute::Global, ..)
+            && Key::Escape.matches(event)
+        {
+            if self.palette {
+                self.palette = false;
+            } else {
+                self.open = false;
+            }
+        }
+        backdrop.insert(Tint::new([0, 0, 0], if self.dim { 180 } else { 80 }));
+        drop(backdrop);
+        if !self.open {
+            return opened;
+        }
         let mut panel = root
             .child()
             .place(
@@ -416,12 +420,17 @@ impl Modal {
                 .child()
                 .insert(Text::new("██  Preview").color(accent).attributes(TextAttributes::BOLD));
         }
-        let mut popover = Popover::new(&mut self.palette).begin(panel.child().ui());
-        {
-            let trigger = popover.trigger();
-            draw_button(trigger.ui, " Accent color ▾ ", trigger.open, trigger.press);
-        }
-        if let Some(ui) = popover.content() {
+        let palette_id = {
+            let mut trigger = panel.child().ui();
+            let id = trigger.id();
+            let press = trigger.interact(interact::press());
+            if press.activated {
+                self.palette = !self.palette;
+            }
+            draw_button(trigger, " Accent color ▾ ", self.palette, press);
+            id
+        };
+        if let Some(ui) = Popover::new(&mut self.palette, palette_id).begin(panel.child().ui()) {
             let mut menu = ui.layout(flex::column()).pad(1);
             menu.insert(
                 Block::new()
