@@ -71,6 +71,16 @@ fn draw_rectangle<P: Pixel>(input: &FrameRectangle, cx: &mut DrawContext<'_, P>)
         .coverage = coverage;
 }
 
+pub enum BandFill {
+    Solid(PremultipliedRgbaColor),
+    Bordered {
+        border: PremultipliedRgbaColor,
+        fill: PremultipliedRgbaColor,
+        left: usize,
+        right: usize,
+    },
+}
+
 #[derive(Clone, Copy)]
 pub struct Prepared {
     pub geometry: PhysicalRect,
@@ -161,27 +171,61 @@ impl Prepared {
         }
     }
 
-    pub fn opaque_span(&self, line: i32, corners: &CornerCache) -> Option<Range<i32>> {
-        let row = RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line)?;
-        let start = row.full_start();
-        let end = row.full_end();
-        (start < end).then_some(start..end)
+    /// opaque range shared by rows within one corner zone
+    pub fn opaque_span(&self, rows: Range<i32>, corners: &CornerCache) -> Range<i32> {
+        // corners only move one way within a zone so its first and last rows bound the span
+        let span = |line| {
+            RoundedLine::new_cached(self.geometry, self.radii, self.outer_corners, corners, line)
+                .map_or(0..0, |row| row.full_start()..row.full_end())
+        };
+        let first = span(rows.start);
+        let last = if rows.end - 1 > rows.start {
+            span(rows.end - 1)
+        } else {
+            first.clone()
+        };
+        first.start.max(last.start)..first.end.min(last.end)
     }
 
-    /// color shared by every pixel of a span on all rows clear of corners and border
-    pub fn uniform(&self, rows: Range<i32>, range: Range<i32>) -> Option<PremultipliedRgbaColor> {
-        let PreparedFill::Solid(color) = self.background else {
+    /// solid or bordered row fill shared by all rows clear of corners
+    pub fn band_fill(&self, rows: Range<i32>, range: Range<i32>) -> Option<BandFill> {
+        let PreparedFill::Solid(background) = self.background else {
+            return None;
+        };
+        let top = self.geometry.y + i32::from(self.radii.top_left.max(self.radii.top_right));
+        let bottom =
+            self.geometry.y + self.geometry.height - i32::from(self.radii.bottom_left.max(self.radii.bottom_right));
+        if rows.start < top || rows.end > bottom {
+            return None;
+        }
+        if self.border_width == 0 {
+            return Some(BandFill::Solid(background));
+        }
+        let PreparedFill::Solid(border) = self.border else {
             return None;
         };
         let inner = self.inner();
-        let top = inner
-            .y
-            .max(self.geometry.y + i32::from(self.radii.top_left.max(self.radii.top_right)));
-        let bottom = (inner.y + inner.height).min(
-            self.geometry.y + self.geometry.height - i32::from(self.radii.bottom_left.max(self.radii.bottom_right)),
-        );
-        (rows.start >= top && rows.end <= bottom && range.start >= inner.x && range.end <= inner.x + inner.width)
-            .then_some(color)
+        if rows.end <= inner.y || rows.start >= inner.y + inner.height {
+            return Some(BandFill::Solid(border));
+        }
+        if rows.start < inner.y || rows.end > inner.y + inner.height {
+            return None;
+        }
+        let len = range.end - range.start;
+        let left = (inner.x - range.start).clamp(0, len);
+        let right = (inner.x + inner.width - range.start).clamp(left, len);
+        if left == 0 && right == len {
+            Some(BandFill::Solid(background))
+        } else if left == right {
+            Some(BandFill::Solid(border))
+        } else {
+            Some(BandFill::Bordered {
+                border,
+                fill: background,
+                left: left as usize,
+                right: right as usize,
+            })
+        }
     }
 
     pub fn draw_line<P: Pixel>(

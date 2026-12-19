@@ -414,9 +414,13 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Renderer<B, S, D> {
             area,
             radius,
         });
-        self.context
-            .clips
-            .push_node(self.paint_clip, area, radius, self.context.scale_factor);
+        self.context.clips.push_node(
+            self.paint_clip,
+            area,
+            radius,
+            self.context.scale_factor,
+            &mut self.context.corners,
+        );
         self.paint_clip = clip;
     }
 

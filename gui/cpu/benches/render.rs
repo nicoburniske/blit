@@ -1,16 +1,25 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{LogicalSize, Scope, Tree, Ui, input::Input};
+use blit::{Fit, LogicalSize, Scope, Size, Tree, Ui, input::Input};
 use blit_cpu::{Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888};
 use blit_gui::{
     color::Color,
+    damage::{DamageTracker, command::CommandDiff, tile::TileDamage},
+    path::{Cap, Join, PathBuilder, Stroke},
     rectangle::Rectangle,
     shadow::Shadow,
-    style::Border,
+    style::{Border, GradientStop, LinearGradient},
     text::{FontId, Text, TextOptions, TextOverflow, TextStyle, TextWrap},
 };
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
-use blit_widget::layout::{Sizing, flex, grid};
+use blit_widget::{
+    layout::{
+        Sizing,
+        absolute::{self, Anchor},
+        flex, grid,
+    },
+    scroll::{Scroll, ScrollState},
+};
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -143,6 +152,131 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
     draw(&mut tree, &mut renderer);
     bencher.bench_local(|| {
         draw(&mut tree, &mut renderer);
+        black_box(renderer.buffer().pixels().len());
+    });
+}
+
+/// portrait settings list scrolling inside a rounded clip under gradient fade masks
+#[divan::bench]
+fn scroll_settings(bencher: divan::Bencher) {
+    scroll_page(bencher, TileDamage::new(32));
+}
+
+/// same settings list with per command damage
+#[divan::bench]
+fn scroll_settings_diff(bencher: divan::Bencher) {
+    scroll_page(bencher, CommandDiff::default());
+}
+
+fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
+    const SIZE: (f32, f32) = (480.0, 800.0);
+    const FADE: [GradientStop; 2] = [
+        GradientStop::new(0.0, Color::rgb(24, 26, 32)),
+        GradientStop::new(1.0, Color::rgba(24, 26, 32, 0)),
+    ];
+    const FADE_UP: [GradientStop; 2] = [
+        GradientStop::new(0.0, Color::rgba(24, 26, 32, 0)),
+        GradientStop::new(1.0, Color::rgb(24, 26, 32)),
+    ];
+    let mut renderer = make_renderer(1024, 1024 * 1024).damage_tracker(damage);
+    *renderer.buffer_mut() = VecBuffer::new(SIZE.0 as usize, SIZE.1 as usize);
+    let mut tree = Tree::new(LogicalSize::new(SIZE.0, SIZE.1));
+    let mut state = ScrollState::new();
+    let labels: Vec<String> = (0..40).map(|i| format!("setting {i:02}")).collect();
+    let label = TextStyle::new().size(16.0).color(Color::rgb(230, 232, 238));
+    let draw = |tree: &mut Tree<_>,
+                renderer: &mut Renderer<VecBuffer<Xrgb8888>, Scanline, D>,
+                state: &mut ScrollState<f32>,
+                age: u8| {
+        tree.build(renderer, Duration::ZERO, Input::None, |ui: Ui<'_, _>| {
+            let mut root = ui.layout(flex::column().gap(8.0)).pad(12.0);
+            root.insert(Rectangle::new().background(Color::rgb(12, 13, 16)));
+            root.child().insert(Text::new("settings").style(label));
+            let mut frame = root.child().item(flex::item().grow()).ui();
+            frame.clip_rounded(16.0);
+            let id = frame.id();
+            let mut frame = frame.layout(flex::column());
+            frame.insert(Rectangle::new().background(Color::rgb(24, 26, 32)));
+            for (anchor, stops) in [(Anchor::TopLeft, &FADE), (Anchor::BottomLeft, &FADE_UP)] {
+                let mut mask = frame.child().place(
+                    id,
+                    absolute::place()
+                        .target_anchor(anchor)
+                        .child_anchor(anchor)
+                        .width(absolute::Sizing::full())
+                        .height(24.0),
+                );
+                mask.z_index(1);
+                mask.insert(Rectangle::new().background(LinearGradient::new(stops).angle(90.0)));
+            }
+            let scroll = Scroll::new(&mut *state).begin(frame.child().item(flex::item().grow()).ui());
+            let mut list = scroll.content().layout(flex::column().gap(8.0)).pad(12.0);
+            for (row, text) in labels.iter().enumerate() {
+                let mut card = list
+                    .child()
+                    .item(flex::item().width(Sizing::grow()))
+                    .layout(flex::row().gap(12.0))
+                    .pad(12.0);
+                card.insert(
+                    Rectangle::new()
+                        .background(Color::rgb(36, 39, 48))
+                        .border(Border::new(1.0, Color::rgb(56, 60, 72)))
+                        .radius(12.0),
+                );
+                card.child()
+                    .item(flex::item().width(Sizing::grow()))
+                    .insert(Text::new(text).style(label));
+                match row % 3 {
+                    // switch track with knob
+                    0 => {
+                        let mut track = card.child().layout(flex::row()).pad(2.0);
+                        track.insert(Rectangle::new().background(Color::rgb(64, 140, 255)).radius(12.0));
+                        track.child().ui().fit(Fit::exact(Size::new(20.0, 0.0)));
+                        let mut knob = track.child().ui();
+                        knob.fit(Fit::exact(Size::new(20.0, 20.0)));
+                        knob.insert(Rectangle::new().background(Color::rgb(250, 250, 250)).radius(10.0));
+                    }
+                    // checkbox with a stroked check
+                    1 => {
+                        let mut check = card.child().ui();
+                        check.fit(Fit::exact(Size::new(22.0, 22.0)));
+                        check.insert(
+                            Rectangle::new()
+                                .background(Color::rgb(64, 140, 255))
+                                .border(Border::new(2.0, Color::rgb(90, 160, 255)))
+                                .radius(5.0),
+                        );
+                        check.paint(|cx, area| {
+                            let mut path = PathBuilder::new();
+                            path.move_to(area.x + 5.0, area.y + 11.0)
+                                .line_to(area.x + 9.5, area.y + 15.5)
+                                .line_to(area.x + 17.0, area.y + 7.0);
+                            path.path()
+                                .fill(Color::rgb(255, 255, 255))
+                                .stroke(Stroke::new(2.5).cap(Cap::Round).join(Join::Round))
+                                .paint(cx.context_mut());
+                        });
+                    }
+                    // button
+                    _ => {
+                        let mut button = card.child().layout(flex::row()).pad(6.0);
+                        button.insert(Rectangle::new().background(Color::rgb(70, 76, 92)).radius(8.0));
+                        button.child().insert(Text::new("edit").style(label));
+                    }
+                }
+            }
+        });
+        tree.layout(renderer);
+        tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
+        renderer.render(age);
+    };
+    draw(&mut tree, &mut renderer, &mut state, 0);
+    draw(&mut tree, &mut renderer, &mut state, 1);
+    let mut offset = 0.0;
+    bencher.bench_local(|| {
+        offset = (offset + 3.0) % 1600.0;
+        state.jump_to(offset);
+        draw(&mut tree, &mut renderer, &mut state, 1);
         black_box(renderer.buffer().pixels().len());
     });
 }

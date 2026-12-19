@@ -138,11 +138,6 @@ impl<P: Pixel> RasterCommands<P> {
         bounds.y..bounds.y.saturating_add(bounds.height)
     }
 
-    pub fn horizontal_bounds(&self, id: CommandId) -> Range<i32> {
-        let bounds = self.metadata[id as usize].bounds;
-        bounds.x..bounds.x.saturating_add(bounds.width)
-    }
-
     pub fn bounds(&self, id: CommandId) -> PhysicalRect {
         self.metadata[id as usize].bounds
     }
@@ -167,7 +162,7 @@ impl<P: Pixel> RasterCommands<P> {
         }
     }
 
-    /// opaque range on this row and the first row of the next corner zone
+    /// opaque range shared by rows from line until the returned row
     pub fn opaque_span(
         &mut self,
         id: CommandId,
@@ -195,23 +190,19 @@ impl<P: Pixel> RasterCommands<P> {
             };
         }
         let area = metadata.bounds;
-        let bounds = self.horizontal_bounds(id);
+        let bounds = area.x..area.x.saturating_add(area.width);
         let (span, until) = match self.prepare(id, list, clips, corners, images, text) {
-            Payload::Rectangle(rectangle) => (
-                rectangle.opaque_span(line, corners),
-                RoundedLine::zone_until(rectangle.geometry, rectangle.radii, line),
-            ),
-            Payload::Image(image) => {
-                let (span, until) = images
-                    .get(image.image.try_into().ok().unwrap())
-                    .and_then(|texture| image.opaque_span(line, limit, area, &texture.data, &texture.alpha_rows))
-                    .unwrap_or((0..0, line + 1));
-                (Some(span), until)
+            Payload::Rectangle(rectangle) => {
+                let until = RoundedLine::zone_until(rectangle.geometry, rectangle.radii, line).min(limit);
+                (rectangle.opaque_span(line..until, corners), until)
             }
+            Payload::Image(image) => images
+                .get(image.image.try_into().ok().unwrap())
+                .and_then(|texture| image.opaque_span(line, limit, area, &texture.data, &texture.alpha_rows))
+                .unwrap_or((0..0, line + 1)),
             _ => return (0..0, i32::MAX),
         };
-        let span = span.map_or(0..0, |span| span.start.max(bounds.start)..span.end.min(bounds.end));
-        (span, until)
+        (span.start.max(bounds.start)..span.end.min(bounds.end), until)
     }
 
     /// culls covered commands and schedules surviving mesh triangles within one render stage

@@ -22,6 +22,7 @@ pub struct ClipNode {
     parent: ClipId,
     area: PhysicalRect,
     radii: Radii,
+    corners: CornerIndices,
 }
 
 pub struct ClipLine {
@@ -31,13 +32,19 @@ pub struct ClipLine {
     pub until: i32,
     id: ClipId,
     y: i32,
-    corners: CornerIndices,
     // where every ancestor is opaque so edges only need this clip
     parents: Range<i32>,
 }
 
 impl ClipStack {
-    pub fn push_node(&mut self, parent: ClipId, area: LogicalRect, radius: BorderRadius, scale_factor: f32) {
+    pub fn push_node(
+        &mut self,
+        parent: ClipId,
+        area: LogicalRect,
+        radius: BorderRadius,
+        scale_factor: f32,
+        corners: &mut CornerCache,
+    ) {
         let area = area.to_physical(Scale2::uniform(scale_factor));
         let radii = Radii::new(radius, scale_factor, area.width, area.height);
         let (bounds, rectangular) = if parent == 0 {
@@ -55,6 +62,7 @@ impl ClipStack {
             parent,
             area,
             radii,
+            corners: corners.resolve(radii),
         });
     }
 
@@ -67,14 +75,13 @@ impl ClipStack {
         }
     }
 
-    pub fn line(&self, id: ClipId, y: i32, corners: &mut CornerCache) -> ClipLine {
+    pub fn line(&self, id: ClipId, y: i32, corners: &CornerCache) -> ClipLine {
         let mut line = ClipLine {
             range: i32::MIN..i32::MAX,
             opaque: i32::MIN..i32::MAX,
             until: i32::MAX,
             id,
             y,
-            corners: CornerIndices::default(),
             parents: i32::MIN..i32::MAX,
         };
         let mut id = id;
@@ -100,14 +107,11 @@ impl ClipStack {
                 break;
             }
             line.until = line.until.min(RoundedLine::zone_until(node.area, node.radii, y));
-            let indices = corners.resolve(node.radii);
-            let Some(rounded) = RoundedLine::new_cached(node.area, node.radii, indices, corners, y) else {
+            let Some(rounded) = RoundedLine::new_cached(node.area, node.radii, node.corners, corners, y) else {
                 line.range = 0..0;
                 break;
             };
-            if id == line.id {
-                line.corners = indices;
-            } else {
+            if id != line.id {
                 line.parents.start = line.parents.start.max(rounded.full_start());
                 line.parents.end = line.parents.end.min(rounded.full_end());
             }
@@ -140,10 +144,10 @@ impl ClipLine {
         (full_start..full_end, start..full_start, full_end..end)
     }
 
-    pub fn coverage(&self, x: i32, stack: &ClipStack, corners: &mut CornerCache) -> u8 {
+    pub fn coverage(&self, x: i32, stack: &ClipStack, corners: &CornerCache) -> u8 {
         if self.parents.contains(&x) {
             let node = &stack.nodes[self.id as usize - 1];
-            return RoundedLine::new_cached(node.area, node.radii, self.corners, corners, self.y)
+            return RoundedLine::new_cached(node.area, node.radii, node.corners, corners, self.y)
                 .map_or(0, |rounded| rounded.coverage(x));
         }
         // overlapping rounded edges resolve through every ancestor
@@ -151,12 +155,7 @@ impl ClipLine {
         let mut coverage = 255u8;
         while id != 0 {
             let node = &stack.nodes[id as usize - 1];
-            let indices = if id == self.id {
-                self.corners
-            } else {
-                corners.resolve(node.radii)
-            };
-            let rounded = RoundedLine::new_cached(node.area, node.radii, indices, corners, self.y);
+            let rounded = RoundedLine::new_cached(node.area, node.radii, node.corners, corners, self.y);
             coverage = math::mul_255_round(coverage, rounded.map_or(0, |rounded| rounded.coverage(x)));
             id = node.parent;
         }

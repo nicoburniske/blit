@@ -9,17 +9,18 @@ use super::{
     command::{CommandId, Kind, Payload},
     execute,
 };
-use crate::{DamageTracker, Pixel, PixelBuffer, PixelSpan, PremultipliedRgbaColor, RenderState};
+use crate::{
+    DamageTracker, Pixel, PixelBuffer, PixelSpan, RenderState,
+    raster::{rectangle::BandFill, rounded::CornerCache},
+};
 
 pub struct Scanline {
     span_occlusion: bool,
-    starts: Vec<CommandId>,
+    starts: Vec<(i32, CommandId)>,
     active: Vec<CommandId>,
     ranges: Vec<Range<usize>>,
     plan: Vec<Draw>,
     uncovered: Vec<Range<usize>>,
-    remaining: Vec<Range<usize>>,
-    edges: Vec<i32>,
 }
 
 impl Scanline {
@@ -39,8 +40,6 @@ impl Default for Scanline {
             ranges: Vec::new(),
             plan: Vec::new(),
             uncovered: Vec::new(),
-            remaining: Vec::new(),
-            edges: Vec::new(),
         }
     }
 }
@@ -61,15 +60,10 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
             commands
                 .range
                 .clone()
-                .filter(|id| damage.intersects(commands.bounds(*id), commands.clip(*id))),
+                .filter(|id| damage.intersects(commands.bounds(*id), commands.clip(*id)))
+                .map(|id| (commands.vertical_bounds(id).start, id)),
         );
-        self.starts.sort_unstable_by(|left, right| {
-            commands
-                .vertical_bounds(*left)
-                .start
-                .cmp(&commands.vertical_bounds(*right).start)
-                .then(left.cmp(right))
-        });
+        self.starts.sort_unstable();
         let mut next = 0;
         let mut line = 0;
         let mut ranges_valid_until = 0;
@@ -84,8 +78,9 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
 
             self.active
                 .retain(|command| commands.vertical_bounds(*command).end > line);
-            while next < self.starts.len() && commands.vertical_bounds(self.starts[next]).start <= line {
-                let command = self.starts[next];
+            while let Some(&(start, command)) = self.starts.get(next)
+                && start <= line
+            {
                 if commands.vertical_bounds(command).end > line {
                     let position = self.active.binary_search(&command).unwrap_err();
                     self.active.insert(position, command);
@@ -93,26 +88,23 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 next += 1;
             }
             if self.active.is_empty() {
-                line = self.starts.get(next).map_or(ranges_valid_until, |command| {
-                    commands
-                        .vertical_bounds(*command)
-                        .start
-                        .max(line + 1)
-                        .min(ranges_valid_until)
-                });
+                line = self
+                    .starts
+                    .get(next)
+                    .map_or(ranges_valid_until, |&(start, _)| start.max(line + 1).min(ranges_valid_until));
                 continue;
             }
 
             // reuse the plan until command bounds or coverage can change
             let mut until = ranges_valid_until;
-            if let Some(&command) = self.starts.get(next) {
-                until = until.min(commands.vertical_bounds(command).start);
+            if let Some(&(start, _)) = self.starts.get(next) {
+                until = until.min(start);
             }
 
-            // plan front to back then replay in painter order
-            self.plan.clear();
+            // plan front to back then draw in painter order
             self.uncovered.clear();
             self.uncovered.extend(self.ranges.iter().cloned());
+            let mut zone: Option<(ClipId, Range<i32>, i32)> = None;
             for &command in self.active.iter().rev() {
                 if self.uncovered.is_empty() {
                     break;
@@ -127,15 +119,19 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     continue;
                 }
                 // corners only move one way within a zone so its first and last rows bound the opaque span
-                let clip = clips.line(id, line, corners);
-                until = until.min(clip.until);
-                let last = clips.line(id, clip.until.saturating_sub(1).max(line), corners);
-                let opaque = if clip.range.is_empty() || last.range.is_empty() {
-                    0..0
-                } else {
-                    clip.opaque.start.max(last.opaque.start)..clip.opaque.end.min(last.opaque.end)
-                };
-                let first = self.plan.len();
+                // neighbors usually share a clip so the last resolved zone is reused
+                zone.take_if(|(last, ..)| *last != id);
+                let (_, opaque, clip_until) = zone.get_or_insert_with(|| {
+                    let clip = clips.line(id, line, corners);
+                    let last = clips.line(id, clip.until.saturating_sub(1).max(line), corners);
+                    let opaque = if clip.range.is_empty() || last.range.is_empty() {
+                        0..0
+                    } else {
+                        clip.opaque.start.max(last.opaque.start)..clip.opaque.end.min(last.opaque.end)
+                    };
+                    (id, opaque, clip.until)
+                });
+                until = until.min(*clip_until);
                 for gap in &self.uncovered[first_gap..] {
                     if gap.start as i32 >= bounds.end {
                         break;
@@ -153,103 +149,44 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                         row: Row::Clip(clip),
                     });
                 }
-                if first == self.plan.len() {
-                    continue;
-                }
                 until = until.min(commands.vertical_bounds(command).end);
                 if !self.span_occlusion {
                     continue;
                 }
-                let (span, zone) = commands.opaque_span(command, line, until, list, clips, corners, images, text);
-                until = until.min(zone);
-                let (last, _) = commands.opaque_span(
-                    command,
-                    until.saturating_sub(1).max(line),
-                    until,
-                    list,
-                    clips,
-                    corners,
-                    images,
-                    text,
-                );
-                let start = span.start.max(last.start).max(opaque.start).max(0) as usize;
-                let end = span.end.min(last.end).min(opaque.end).max(0) as usize;
+                let (span, span_until) = commands.opaque_span(command, line, until, list, clips, corners, images, text);
+                until = until.min(span_until);
+                let start = span.start.max(opaque.start).max(0) as usize;
+                let end = span.end.min(opaque.end).max(0) as usize;
                 if start >= end {
                     continue;
                 }
-                self.remaining.clear();
-                for gap in self.uncovered.drain(..) {
-                    let claimed = gap.start.max(start)..gap.end.min(end);
-                    if claimed.is_empty() {
-                        self.remaining.push(gap);
-                        continue;
+                let first = self.uncovered.partition_point(|gap| gap.end <= start);
+                let last = self.uncovered.partition_point(|gap| gap.start < end);
+                if first < last {
+                    let head = self.uncovered[first].start..start;
+                    let tail = end..self.uncovered[last - 1].end;
+                    self.uncovered.drain(first..last);
+                    if !tail.is_empty() {
+                        self.uncovered.insert(first, tail);
                     }
-                    if gap.start < claimed.start {
-                        self.remaining.push(gap.start..claimed.start);
-                    }
-                    if claimed.end < gap.end {
-                        self.remaining.push(claimed.end..gap.end);
+                    if !head.is_empty() {
+                        self.uncovered.insert(first, head);
                     }
                 }
-                core::mem::swap(&mut self.uncovered, &mut self.remaining);
             }
 
-            // resolve band wide colors
-            for draw in self.plan.iter_mut().rev() {
+            // rectangles clear of corners resolve to band wide fills in place
+            for draw in &mut self.plan {
                 if let Row::Clip(0) = draw.row
                     && commands.metadata[draw.command as usize].kind == Kind::Rectangle
                     && let Payload::Rectangle(rectangle) =
                         commands.prepare(draw.command, list, clips, corners, images, text)
-                    && let Some(color) = rectangle.uniform(line..until, draw.range.clone())
+                    && let Some(fill) = rectangle.band_fill(line..until, draw.range.clone())
                 {
-                    draw.row = Row::Fill(color);
+                    draw.row = Row::Fill(fill);
                 }
             }
-            // sort by x for memory locality when writing rows left to right
-            // split overlaps within the draw budget or replay whole spans in painter order
-            self.plan.sort_unstable_by_key(|draw| draw.range.start);
-            if self.plan.windows(2).any(|pair| pair[0].range.end > pair[1].range.start) {
-                self.edges.clear();
-                self.edges
-                    .extend(self.plan.iter().flat_map(|draw| [draw.range.start, draw.range.end]));
-                self.edges.sort_unstable();
-                self.edges.dedup();
-                let edges = &self.edges;
-                let cuts = |range: &Range<i32>| {
-                    let first = edges.partition_point(|edge| *edge <= range.start);
-                    let end = edges.partition_point(|edge| *edge < range.end);
-                    &edges[first..end]
-                };
-                let original = self.plan.len();
-                // each cut adds a draw, so allow at most one extra draw per original span
-                let within_budget = self
-                    .plan
-                    .iter()
-                    .try_fold(original, |budget, draw| budget.checked_sub(cuts(&draw.range).len()));
-                if within_budget.is_some() {
-                    for index in 0..original {
-                        let Draw {
-                            command,
-                            ref range,
-                            row,
-                        } = self.plan[index];
-                        let mut start = range.start;
-                        for &end in cuts(range) {
-                            self.plan.push(Draw {
-                                command,
-                                range: start..end,
-                                row,
-                            });
-                            start = end;
-                        }
-                        self.plan[index].range.start = start;
-                    }
-                    self.plan.sort_unstable_by_key(|draw| (draw.range.start, draw.command));
-                } else {
-                    self.plan.sort_unstable_by_key(|draw| (draw.command, draw.range.start));
-                }
-            }
-            let mut draw_line = |corners: &mut crate::raster::rounded::CornerCache,
+            let mut draw_line = |corners: &mut CornerCache,
                                  command,
                                  line,
                                  range: Range<i32>,
@@ -261,13 +198,19 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 );
             };
             for line in line..until {
+                // a row fits in cache so whole spans draw in painter order
                 // draws sharing a clip sit next to each other so the last resolved clip row is reused
                 let mut shared: Option<(ClipId, ClipLine)> = None;
-                for draw in &self.plan {
+                for draw in self.plan.iter().rev() {
                     let (command, x) = (draw.command, draw.range.start);
                     let pixels = buffer.write_line(line as usize, x as usize..draw.range.end as usize);
                     match draw.row {
-                        Row::Fill(color) => B::Pixel::blend_slice(pixels, color),
+                        Row::Fill(BandFill::Solid(color)) => B::Pixel::blend_slice(pixels, color),
+                        Row::Fill(BandFill::Bordered { border, fill, left, right }) => {
+                            B::Pixel::blend_slice(&mut pixels[..left], border);
+                            B::Pixel::blend_slice(&mut pixels[left..right], fill);
+                            B::Pixel::blend_slice(&mut pixels[right..], border);
+                        }
                         Row::Clip(0) => {
                             draw_line(corners, command, line, draw.range.clone(), 255, PixelSpan { x, pixels })
                         }
@@ -308,12 +251,12 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     }
                 }
             }
+            self.plan.clear();
             line = until;
         }
         self.starts.clear();
         self.active.clear();
         self.ranges.clear();
-        self.plan.clear();
     }
 }
 
@@ -324,10 +267,9 @@ struct Draw {
 }
 
 /// how a planned span draws each row of its band
-#[derive(Clone, Copy)]
 enum Row {
-    /// one color resolved for the whole band
-    Fill(PremultipliedRgbaColor),
+    /// band wide solid or bordered fill
+    Fill(BandFill),
     /// draws through a clip resolved per row where zero means fully inside
     Clip(ClipId),
 }
