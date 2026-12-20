@@ -11,7 +11,7 @@ use blit_gui::{
     display_list::Compare,
     image::{Image, ImageData, ImageFit, ImageFormat, ImagePixels},
     mesh::{Mesh, MeshVertex},
-    path::{Cap, FillRule, PathBuilder, Stroke},
+    path::{Cap, FillRule, Join, PathBuilder, Stroke},
     rectangle::Rectangle,
     shadow::Shadow,
     style::{Border, BorderRadius, ConicGradient, Fill, GradientStop, LinearGradient},
@@ -2090,11 +2090,317 @@ fn path_strokes_match_rectangles_and_keep_gradient_coordinates() {
 }
 
 #[test]
+fn stroke_joins_shape_the_outer_corner() {
+    // a mitered l covers two overlapping bars and bevel and round joins trim its outer corner
+    let render = |join| {
+        let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(40, 40), renderer_config());
+        let mut builder = PathBuilder::new();
+        builder.move_to(10.0, 10.0).line_to(30.0, 10.0).line_to(30.0, 30.0);
+        builder
+            .path()
+            .fill(Color::WHITE)
+            .stroke(Stroke::new(4.0).join(join))
+            .paint(&mut renderer);
+        renderer.render(0);
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .map(|pixel| pixel.red)
+            .collect::<Vec<_>>()
+    };
+    let mut reference = new_renderer(VecBuffer::<BgrPixel>::new(40, 40), renderer_config());
+    for area in [
+        LogicalRect::new(10.0, 8.0, 22.0, 4.0),
+        LogicalRect::new(28.0, 8.0, 4.0, 22.0),
+    ] {
+        Rectangle::new().background(Color::WHITE).paint(area, &mut reference);
+    }
+    reference.render(0);
+    let reference = reference
+        .buffer()
+        .pixels()
+        .iter()
+        .map(|pixel| pixel.red)
+        .collect::<Vec<_>>();
+    let miter = render(Join::Miter);
+    assert_eq!(miter, reference);
+    let bevel = render(Join::Bevel);
+    let round = render(Join::Round);
+    let corner = [8 * 40 + 31, 8 * 40 + 30, 9 * 40 + 31];
+    for (index, (bevel, round)) in bevel.iter().zip(&round).enumerate() {
+        if !corner.contains(&index) {
+            assert_eq!((*bevel, *round), (reference[index], reference[index]), "pixel {index}");
+        }
+    }
+    // the bevel diagonal misses the corner pixel and halves its neighbors while the arc lies between
+    assert_eq!(bevel[corner[0]], 0);
+    for &index in &corner[1..] {
+        assert!((120..=136).contains(&bevel[index]), "{}", bevel[index]);
+    }
+    for index in corner {
+        assert!(
+            bevel[index] < round[index] && round[index] < 255,
+            "{} {}",
+            bevel[index],
+            round[index]
+        );
+    }
+}
+
+#[test]
+fn thick_strokes_on_tight_curves_stay_solid_and_round() {
+    let render = |size: usize, radius: f32, width: f32| {
+        let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(size, size), renderer_config());
+        let center = size as f32 * 0.5;
+        let mut builder = PathBuilder::new();
+        builder.circle(center, center, radius);
+        builder
+            .path()
+            .fill(Color::WHITE)
+            .stroke(Stroke::new(width))
+            .paint(&mut renderer);
+        renderer.render(0);
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .enumerate()
+            .map(|(index, pixel)| {
+                let x = (index % size) as f32 + 0.5 - center;
+                let y = (index / size) as f32 + 0.5 - center;
+                (math::sqrtf(x * x + y * y), pixel.red)
+            })
+            .collect::<Vec<_>>()
+    };
+    // a stroke wider than its curve covers the center instead of cancelling there
+    for (distance, red) in render(300, 100.0, 240.0) {
+        if distance < 200.0 {
+            assert_eq!(red, 255, "{distance}");
+        }
+    }
+    // the outer rail stays within a third of a pixel of the true offset
+    for (distance, red) in render(100, 10.0, 60.0) {
+        let expected = (40.5 - distance).clamp(0.0, 1.0) * 255.0;
+        assert!((f32::from(red) - expected).abs() <= 85.0, "{distance} {red}");
+    }
+}
+
+#[test]
+fn stroke_reversals_draw_one_join() {
+    let render = |builder: &PathBuilder, stroke: Stroke| {
+        let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(40, 40), renderer_config());
+        builder.path().fill(Color::WHITE).stroke(stroke).paint(&mut renderer);
+        renderer.render(0);
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .map(|pixel| pixel.red)
+            .collect::<Vec<_>>()
+    };
+    // turning straight back rounds only the far end like a round cap would
+    let mut reversal = PathBuilder::new();
+    reversal.move_to(10.0, 20.0).line_to(30.0, 20.0).line_to(10.0, 20.0);
+    let reversal = render(&reversal, Stroke::new(8.0).join(Join::Round));
+    let mut line = PathBuilder::new();
+    line.move_to(10.0, 20.0).line_to(30.0, 20.0);
+    let line = render(&line, Stroke::new(8.0).cap(Cap::Round));
+    for (index, (reversal, line)) in reversal.iter().zip(&line).enumerate() {
+        if index % 40 >= 20 {
+            assert_eq!(reversal, line, "pixel {index}");
+        }
+    }
+}
+
+#[test]
+fn strokes_skip_tiny_segments_without_gaps() {
+    let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(40, 40), renderer_config());
+    let mut builder = PathBuilder::new();
+    // steps shorter than the skip threshold must not open the outline
+    builder.move_to(2.0, 10.0).line_to(10.0, 10.0);
+    for step in 1..=2000 {
+        builder.line_to(10.0, 10.0 + step as f32 * 5e-6);
+    }
+    builder.line_to(20.0, 10.01);
+    // a subpath that only has tiny steps still draws its cap dot
+    builder.move_to(10.0, 30.0).line_to(10.0, 30.0 + 5e-6);
+    builder
+        .path()
+        .fill(Color::WHITE)
+        .stroke(Stroke::new(6.0).cap(Cap::Round))
+        .paint(&mut renderer);
+    renderer.render(0);
+    let pixels = renderer.buffer().pixels();
+    for (index, pixel) in pixels.iter().enumerate() {
+        if index % 40 >= 26 {
+            assert_eq!(pixel.red, 0, "pixel {index}");
+        }
+    }
+    assert_eq!(pixels[30 * 40 + 10].red, 255);
+}
+
+#[test]
+fn degenerate_geometry_stays_bounded() {
+    let render = |width: usize, height: usize, build: &dyn Fn(&mut PathBuilder), stroke: Option<Stroke>| {
+        let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(width, height), renderer_config());
+        let mut builder = PathBuilder::new();
+        build(&mut builder);
+        let mut path = builder.path().fill(Color::WHITE);
+        if let Some(stroke) = stroke {
+            path = path.stroke(stroke);
+        }
+        path.paint(&mut renderer);
+        renderer.render(0);
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .map(|pixel| pixel.red)
+            .collect::<Vec<_>>()
+    };
+    // a nearly vertical edge deposits exactly one winding per row however its extent rounds
+    let pixels = render(
+        1104,
+        40,
+        &|path| {
+            path.move_to(0.0, 0.0)
+                .line_to(2.0, 0.0)
+                .line_to(2.0, 1.0)
+                .line_to(0.0, 1.0)
+                .close();
+            path.move_to(999.9993, 0.68)
+                .line_to(1_000.002_9, 37.23)
+                .line_to(1020.0, 37.23)
+                .line_to(1020.0, 0.68)
+                .close();
+            path.move_to(1100.0, 0.0)
+                .line_to(1101.0, 0.0)
+                .line_to(1101.0, 1.0)
+                .close();
+        },
+        None,
+    );
+    assert!(pixels[7 * 1104 + 1021..7 * 1104 + 1100].iter().all(|&red| red == 0));
+    // a bend too tight for the flattened pieces to share a miter rounds instead of spiking
+    let pixels = render(
+        160,
+        160,
+        &|path| {
+            path.move_to(100.0, 100.0).quad_to(108.0, 100.0, 100.0, 100.5);
+        },
+        Some(Stroke::new(36.0)),
+    );
+    assert!(
+        pixels
+            .chunks_exact(160)
+            .all(|row| row[124..].iter().all(|&red| red == 0))
+    );
+    // a curve that turns straight back keeps the round end of its stroke
+    let pixels = render(
+        200,
+        300,
+        &|path| {
+            path.move_to(50.0, 50.0).quad_to(160.0, 270.0, 50.0, 50.0);
+        },
+        Some(Stroke::new(40.0).join(Join::Round)),
+    );
+    assert_eq!(pixels[173 * 200 + 111], 255);
+    // a hairpin keeps its rounded tip whatever join the stroke asks for between verbs
+    let pixels = render(
+        140,
+        100,
+        &|path| {
+            path.move_to(10.0, 50.0).quad_to(200.0, 51.0, 10.0, 52.0);
+        },
+        Some(Stroke::new(20.0).join(Join::Bevel)),
+    );
+    assert_eq!(pixels[51 * 140 + 110], 255);
+    // caps sit square to the curve where it ends rather than to its last chord
+    let pixels = render(
+        120,
+        120,
+        &|path| {
+            path.move_to(30.0, 85.0).cubic_to(53.0, -4.0, 69.0, 80.0, 58.0, 80.0);
+        },
+        Some(Stroke::new(40.0)),
+    );
+    assert_eq!((pixels[98 * 120 + 56], pixels[98 * 120 + 60]), (0, 255));
+    // a piece whose rails cross at an inflection strokes as its chord instead of cancelling
+    let pixels = render(
+        200,
+        200,
+        &|path| {
+            path.move_to(100.0, 150.0)
+                .line_to(100.0, 100.0)
+                .cubic_to(100.000_67, 99.97, 100.141_33, 100.03, 100.145, 100.0);
+        },
+        Some(Stroke::new(40.0)),
+    );
+    assert_eq!(pixels[101 * 200 + 114], 255);
+    // an end tangent lost to rounding falls back to the last step instead of flipping the cap
+    let pixels = render(
+        11000,
+        40,
+        &|path| {
+            path.move_to(0.0, 20.0)
+                .cubic_to(-0.000_488_281_25, 20.0, 10_919.999, 20.0, 10_919.999, 20.0);
+        },
+        Some(Stroke::new(20.0)),
+    );
+    assert_eq!(pixels[20 * 11000 + 10925], 0);
+    // geometry that overflows once scaled draws nothing instead of leaking winding across rows
+    let pixels = render(
+        200,
+        200,
+        &|path| {
+            path.move_to(0.0, 150.0).cubic_to(2e38, 150.0, 0.0, 150.0, 100.0, 150.0);
+        },
+        Some(Stroke::new(20.0)),
+    );
+    assert!(pixels[100 * 200..].iter().all(|&red| red == 0));
+    // thick strokes split curves by how far they turn so an inflection keeps its offset
+    let pixels = render(
+        200,
+        200,
+        &|path| {
+            path.move_to(100.0, 100.0)
+                .cubic_to(100.33, 100.08, 100.67, 100.0, 101.0, 100.08);
+        },
+        Some(Stroke::new(40.0)),
+    );
+    assert_eq!(pixels[118 * 200 + 99], 255);
+    // a curve tighter than its stroke sweeps the normal through both sides so the inner fan stays solid
+    let pixels = render(
+        128,
+        128,
+        &|path| {
+            path.move_to(46.0, 50.0).quad_to(50.0, 42.0, 54.0, 50.0);
+        },
+        Some(Stroke::new(80.0)),
+    );
+    assert!(
+        [60 * 128 + 50, 70 * 128 + 49, 80 * 128 + 50]
+            .iter()
+            .all(|&index| pixels[index] == 255)
+    );
+}
+
+#[test]
 fn zero_length_strokes_respect_caps() {
-    for cap in [Cap::Butt, Cap::Round, Cap::Square] {
+    // a repeated point and a bare close both mark a zero length subpath
+    for (cap, close) in [Cap::Butt, Cap::Round, Cap::Square]
+        .into_iter()
+        .flat_map(|cap| [(cap, false), (cap, true)])
+    {
         let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(24, 24), renderer_config());
         let mut builder = PathBuilder::new();
-        builder.move_to(10.0, 10.0).line_to(10.0, 10.0);
+        builder.move_to(10.0, 10.0);
+        if close {
+            builder.close();
+        } else {
+            builder.line_to(10.0, 10.0);
+        }
         builder
             .path()
             .fill(Color::WHITE)
@@ -2116,7 +2422,7 @@ fn zero_length_strokes_respect_caps() {
 }
 
 #[test]
-fn compound_paths_resolve_winding_before_antialiasing() {
+fn compound_paths_accumulate_coverage_across_contours() {
     fn check<S: RenderStrategy<VecBuffer<BgrPixel>> + Default>() {
         let mut renderer = new_renderer(VecBuffer::new(16, 16), renderer_config()).strategy(S::default());
         let mut render = |builder: &PathBuilder, rule| {
@@ -2127,25 +2433,42 @@ fn compound_paths_resolve_winding_before_antialiasing() {
             renderer.render(0);
             renderer.buffer().pixels().to_vec()
         };
+        let red = |pixels: Vec<BgrPixel>| pixels.iter().map(|pixel| pixel.red).collect::<Vec<_>>();
+        // contours sum signed area before the fill rule like vello_cpu and zeno
+        // so coincident edges double their coverage while interiors stay exact
         let mut single = PathBuilder::new();
         single.rect(LogicalRect::new(2.5, 2.5, 4.0, 4.0));
-        let expected = render(&single, FillRule::NonZero);
+        let single_red = red(render(&single, FillRule::NonZero));
+        let doubled = single_red.iter().map(|red| red.saturating_mul(2)).collect::<Vec<_>>();
         let mut double = single.clone();
         double.rect(LogicalRect::new(2.5, 2.5, 4.0, 4.0));
-        assert_eq!(render(&double, FillRule::NonZero), expected);
-        assert!(render(&double, FillRule::EvenOdd).iter().all(|pixel| pixel.red == 0));
+        assert_eq!(red(render(&double, FillRule::NonZero)), doubled);
+        let folded = single_red
+            .iter()
+            .zip(&doubled)
+            .map(|(&single, &doubled)| if single == 255 { 0 } else { doubled })
+            .collect::<Vec<_>>();
+        assert_eq!(red(render(&double, FillRule::EvenOdd)), folded);
+        // rows clear of horizontal edges resolve overlaps exactly
         double.clear();
         double
             .rect(LogicalRect::new(2.5, 2.5, 4.0, 4.0))
             .rect(LogicalRect::new(4.5, 2.5, 4.0, 4.0));
         single.clear();
         single.rect(LogicalRect::new(2.5, 2.5, 6.0, 4.0));
-        assert_eq!(render(&double, FillRule::NonZero), render(&single, FillRule::NonZero));
+        let interior = |pixels: Vec<BgrPixel>| red(pixels)[3 * 16..6 * 16].to_vec();
+        assert_eq!(
+            interior(render(&double, FillRule::NonZero)),
+            interior(render(&single, FillRule::NonZero))
+        );
         single.clear();
         single
             .rect(LogicalRect::new(2.5, 2.5, 2.0, 4.0))
             .rect(LogicalRect::new(6.5, 2.5, 2.0, 4.0));
-        assert_eq!(render(&double, FillRule::EvenOdd), render(&single, FillRule::NonZero));
+        assert_eq!(
+            interior(render(&double, FillRule::EvenOdd)),
+            interior(render(&single, FillRule::NonZero))
+        );
         single.clear();
         single
             .move_to(0.78125, 3.34375)

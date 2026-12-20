@@ -281,6 +281,100 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
     });
 }
 
+#[divan::bench]
+fn paths_heavy(bencher: divan::Bencher<'_, '_>) {
+    let mut renderer = make_renderer(16, 16);
+    *renderer.buffer_mut() = VecBuffer::new(480, 800);
+    let mut vcap = PathBuilder::new();
+    vcap.move_to(12.0, 700.0)
+        .line_to(12.0, 740.0)
+        .quad_to(12.0, 758.0, 32.0, 762.0)
+        .line_to(240.0, 788.0)
+        .line_to(448.0, 762.0)
+        .quad_to(468.0, 758.0, 468.0, 740.0)
+        .line_to(468.0, 700.0)
+        .close();
+    let mut icons = Vec::new();
+    for i in 0..24 {
+        let x = 24.0 + (i % 6) as f32 * 74.0;
+        let y = 30.0 + (i / 6) as f32 * 80.0;
+        let mut p = PathBuilder::new();
+        p.move_to(x + 12.0, y + 21.0)
+            .cubic_to(x + 4.0, y + 15.0, x + 2.0, y + 8.0, x + 6.0, y + 4.0)
+            .cubic_to(x + 9.0, y + 1.0, x + 12.0, y + 4.0, x + 12.0, y + 7.0)
+            .cubic_to(x + 12.0, y + 4.0, x + 15.0, y + 1.0, x + 18.0, y + 4.0)
+            .cubic_to(x + 22.0, y + 8.0, x + 20.0, y + 15.0, x + 12.0, y + 21.0)
+            .close();
+        icons.push(p);
+    }
+    let mut shapes = Vec::new();
+    for i in 0..12 {
+        let x = 24.0 + (i % 4) as f32 * 112.0;
+        let y = 370.0 + (i / 4) as f32 * 100.0;
+        let mut p = PathBuilder::new();
+        p.move_to(x + 45.0, y)
+            .cubic_to(x + 90.0, y + 10.0, x + 90.0, y + 70.0, x + 45.0, y + 80.0)
+            .line_to(x + 45.0, y + 55.0)
+            .quad_to(x + 20.0, y + 40.0, x + 45.0, y + 25.0)
+            .close();
+        shapes.push(p);
+    }
+    bencher.bench_local(|| {
+        Rectangle::new()
+            .background(Color::rgb(18, 20, 26))
+            .paint(blit::LogicalRect::new(0.0, 0.0, 480.0, 800.0), &mut renderer);
+        vcap.path().fill(Color::rgb(28, 30, 36)).paint(&mut renderer);
+        vcap.path()
+            .fill(Color::rgb(70, 74, 84))
+            .stroke(Stroke::new(2.0).cap(Cap::Round).join(Join::Round))
+            .paint(&mut renderer);
+        for icon in &icons {
+            icon.path()
+                .fill(Color::rgb(240, 242, 248))
+                .stroke(Stroke::new(2.0).cap(Cap::Round).join(Join::Round))
+                .paint(&mut renderer);
+        }
+        for shape in &shapes {
+            shape.path().fill(Color::rgb(64, 140, 255)).paint(&mut renderer);
+        }
+        renderer.render(0);
+        black_box(renderer.buffer().pixels().len());
+    });
+}
+
+#[divan::bench]
+fn paths_large(bencher: divan::Bencher<'_, '_>) {
+    // screen sized paths span many accumulation bands
+    let mut renderer = make_renderer(16, 16);
+    *renderer.buffer_mut() = VecBuffer::new(WIDTH, HEIGHT);
+    let mut blob = PathBuilder::new();
+    blob.circle(640.0, 360.0, 340.0);
+    blob.circle(640.0, 360.0, 180.0);
+    let mut wave = PathBuilder::new();
+    wave.move_to(0.0, 360.0);
+    for i in 0..64 {
+        let x = i as f32 * 20.0;
+        let y = if i % 2 == 0 { 40.0 } else { 680.0 };
+        wave.quad_to(x + 10.0, y, x + 20.0, 360.0);
+    }
+    bencher.bench_local(|| {
+        Rectangle::new().background(Color::rgb(18, 20, 26)).paint(
+            blit::LogicalRect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            &mut renderer,
+        );
+        blob.path()
+            .fill(Color::rgb(64, 140, 255))
+            .rule(blit_gui::path::FillRule::EvenOdd)
+            .paint(&mut renderer);
+        wave.path()
+            .fill(Color::rgb(240, 242, 248))
+            .stroke(Stroke::new(6.0).cap(Cap::Round).join(Join::Round))
+            .paint(&mut renderer);
+        renderer.render(0);
+        black_box(renderer.buffer().pixels().len());
+    });
+}
+
 type BenchRenderer = Renderer<VecBuffer<Xrgb8888>, Scanline>;
 
 fn run_text_page(tree: &mut Tree<BenchRenderer>, renderer: &mut BenchRenderer, lines: &[String], frame: u64, age: u8) {

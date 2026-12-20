@@ -26,7 +26,7 @@ pub const fn mul_255_round(a: u8, b: u8) -> u8 {
 }
 
 #[cfg(not(feature = "std"))]
-pub use libm::{ceil, ceilf, floor, floorf, round, roundf, sincosf, sqrtf};
+pub use libm::{atan2f, ceil, ceilf, floorf, round, roundf, sincosf, sqrtf};
 
 #[cfg(feature = "std")]
 pub use self::std_math::*;
@@ -45,10 +45,6 @@ mod std_math {
         value.floor()
     }
 
-    pub fn floor(value: f64) -> f64 {
-        value.floor()
-    }
-
     pub fn ceilf(value: f32) -> f32 {
         value.ceil()
     }
@@ -63,5 +59,9 @@ mod std_math {
 
     pub fn sincosf(value: f32) -> (f32, f32) {
         value.sin_cos()
+    }
+
+    pub fn atan2f(y: f32, x: f32) -> f32 {
+        y.atan2(x)
     }
 }
