@@ -127,12 +127,12 @@ pub enum Phase {
 }
 
 /// input and timing for [`Interact::update`]
-pub struct InteractCx<'a, T> {
-    owner: Owner,
+pub struct InteractCx<'a, T: 'static> {
+    owner: Owner<T>,
     node: u32,
     end: u32,
     contacts: &'a [TrackedContact<T>],
-    scroll: &'a mut Option<TrackedScroll>,
+    scroll: &'a mut Option<TrackedScroll<T>>,
     focused: &'a mut Option<Id>,
     focus_taken: &'a mut bool,
     hover: Option<HitTarget>,
@@ -241,8 +241,8 @@ impl<'a, T: Scalar> InteractCx<'a, T> {
 }
 
 /// input and timing for [`Interact::capture`]
-pub struct CaptureCx<'a, T> {
-    owner: Owner,
+pub struct CaptureCx<'a, T: 'static> {
+    owner: Owner<T>,
     node: u32,
     end: u32,
     contacts: &'a [TrackedContact<T>],
@@ -317,9 +317,9 @@ pub struct Contact<T> {
 }
 
 /// contacts yielded by [`InteractCx::contacts`] and [`CaptureCx::contacts`]
-pub struct Contacts<'a, T> {
+pub struct Contacts<'a, T: 'static> {
     contacts: core::slice::Iter<'a, TrackedContact<T>>,
-    owner: Owner,
+    owner: Owner<T>,
     node: u32,
     end: u32,
 }
@@ -361,7 +361,7 @@ impl<'a, T: Scalar> Iterator for Contacts<'a, T> {
 const UNRESOLVED: u32 = u32::MAX;
 
 #[derive(Default)]
-pub struct InteractionState<T> {
+pub struct InteractionState<T: 'static> {
     pub clips: Vec<ResolvedClip<T>>,
     pub deadline: Option<Duration>,
     pub focused: Option<Id>,
@@ -371,7 +371,7 @@ pub struct InteractionState<T> {
     pub slop: Slop<T>,
     contacts: Vec<TrackedContact<T>>,
     next_contact: u32,
-    scroll: Option<TrackedScroll>,
+    scroll: Option<TrackedScroll<T>>,
     hits: Vec<HitItem<T>>,
     kinds: Kinds<T>,
 }
@@ -384,20 +384,22 @@ impl<T: Scalar> InteractionState<T> {
         time: Duration,
     ) -> K::Response {
         fn update<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
-            kinds: &mut Kinds<T>,
-            index: usize,
+            state: &mut Bump,
+            offset: u32,
             cx: &mut InteractCx<'_, T>,
         ) {
-            let (config, state, response) = kinds.get_mut::<C, K>(index);
+            // safety: offset identifies a live value of this kind
+            let (config, state, response) = unsafe { state.get_mut::<(K, K::State, K::Response)>(Offset::new(offset)) };
             *response = config.update(state, cx);
         }
 
         fn capture<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
-            kinds: &Kinds<T>,
-            index: usize,
+            state: &Bump,
+            offset: u32,
             cx: &mut CaptureCx<'_, T>,
         ) {
-            let (config, state, _) = kinds.get::<C, K>(index);
+            // safety: offset identifies a live value of this kind
+            let (config, state, _) = unsafe { state.get::<(K, K::State, K::Response)>(Offset::new(offset)) };
             config.capture(state, cx);
         }
 
@@ -407,20 +409,27 @@ impl<T: Scalar> InteractionState<T> {
             dst.push(value).byte()
         }
 
-        let kind = self.kinds.register(
-            TypeId::of::<K>(),
-            update::<T, C, K>,
-            capture::<T, C, K>,
-            copy::<T, C, K>,
-        );
-        match self.kinds.find(id, Some(kind)) {
+        let vtable = const {
+            &VTable::<T> {
+                type_id: TypeId::of::<K>(),
+                update: update::<T, C, K>,
+                capture: capture::<T, C, K>,
+                copy: copy::<T, C, K>,
+            }
+        };
+        match self.kinds.find(id, vtable) {
             Ok(index) => {
                 let slot = &mut self.kinds.slots[index];
                 if slot.order == UNRESOLVED {
                     slot.order = self.kinds.requested;
                     self.kinds.requested += 1;
                 }
-                let cell = self.kinds.get_mut::<C, K>(index);
+                // safety: find matched this slot's vtable to K
+                let cell = unsafe {
+                    self.kinds
+                        .state
+                        .get_mut::<(K, K::State, K::Response)>(Offset::new(slot.offset))
+                };
                 cell.0 = config;
                 cell.2
             }
@@ -430,7 +439,7 @@ impl<T: Scalar> InteractionState<T> {
                 let response = config.update(
                     &mut state,
                     &mut InteractCx {
-                        owner: Owner { id, kind },
+                        owner: Owner { id, vtable },
                         node: UNRESOLVED,
                         end: 0,
                         contacts: &[],
@@ -445,7 +454,7 @@ impl<T: Scalar> InteractionState<T> {
                     },
                 );
                 let offset = self.kinds.state.push((config, state, response)).byte();
-                self.kinds.insert_requested(bucket, id, kind, offset);
+                self.kinds.insert_requested(bucket, id, vtable, offset);
                 response
             }
         }
@@ -575,10 +584,9 @@ impl<T: Scalar> InteractionState<T> {
             self.contacts[index].hit = self.target(self.contacts[index].position, nodes);
         }
         self.deadline = None;
-        let kinds = &mut self.kinds;
+        let Kinds { slots, state, .. } = &mut self.kinds;
         if !self.contacts.is_empty() {
-            for index in 0..kinds.slots.len() {
-                let slot = kinds.slots[index];
+            for slot in slots.iter() {
                 let end = nodes.get(slot.node as usize).map_or(0, |stored| stored.subtree_end);
                 let mut any_pending = false;
                 let mut reaches = false;
@@ -600,13 +608,13 @@ impl<T: Scalar> InteractionState<T> {
                 if !reaches {
                     continue;
                 }
-                (kinds.kinds[slot.kind as usize].capture)(
-                    kinds,
-                    index,
+                (slot.vtable.capture)(
+                    state,
+                    slot.offset,
                     &mut CaptureCx {
                         owner: Owner {
                             id: slot.id,
-                            kind: slot.kind,
+                            vtable: slot.vtable,
                         },
                         node: slot.node,
                         end,
@@ -630,15 +638,14 @@ impl<T: Scalar> InteractionState<T> {
             self.focused = None;
         }
         let mut focus_taken = false;
-        for index in 0..kinds.slots.len() {
-            let slot = kinds.slots[index];
-            (kinds.kinds[slot.kind as usize].update)(
-                kinds,
-                index,
+        for slot in slots.iter() {
+            (slot.vtable.update)(
+                state,
+                slot.offset,
                 &mut InteractCx {
                     owner: Owner {
                         id: slot.id,
-                        kind: slot.kind,
+                        vtable: slot.vtable,
                     },
                     node: slot.node,
                     end: nodes.get(slot.node as usize).map_or(0, |stored| stored.subtree_end),
@@ -714,13 +721,7 @@ impl<T: Scalar> InteractionState<T> {
 
 pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     let retained = &mut tree.interaction.kinds;
-    let Kinds {
-        slots,
-        kinds,
-        state,
-        dead,
-        ..
-    } = retained;
+    let Kinds { slots, state, dead, .. } = retained;
     let before = slots.len();
     slots.retain(|slot| slot.order != UNRESOLVED);
     let removed = before - slots.len();
@@ -729,7 +730,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         slot.node = tree.slots.node(slot.id).map_or(UNRESOLVED, |node| node.index() as u32);
     }
     let nodes = &tree.nodes;
-    let key = |slot: &Slot| {
+    let key = |slot: &Slot<C::Scalar>| {
         let end = nodes
             .get(slot.node as usize)
             .map_or(UNRESOLVED, |stored| stored.subtree_end);
@@ -746,7 +747,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     } else if *dead > slots.len() && state.used() > 4096 {
         let mut compacted = Bump::default();
         for slot in slots.iter_mut() {
-            slot.offset = (kinds[slot.kind as usize].copy)(state, slot.offset, &mut compacted);
+            slot.offset = (slot.vtable.copy)(state, slot.offset, &mut compacted);
         }
         *state = compacted;
         *dead = 0;
@@ -789,9 +790,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
                 target: Some(target),
                 claim,
             }),
-            Route::Captured { owner }
-                if node(owner.id).is_none() || kinds.find(owner.id, Some(owner.kind)).is_err() =>
-            {
+            Route::Captured { owner } if node(owner.id).is_none() || kinds.find(owner.id, owner.vtable).is_err() => {
                 Route::Retired
             }
             route => route,
@@ -813,7 +812,7 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
         // scroll ownership lasts while its widget and interaction remain
         if scroll
             .owner
-            .is_some_and(|owner| node(owner.id).is_none() || kinds.find(owner.id, Some(owner.kind)).is_err())
+            .is_some_and(|owner| node(owner.id).is_none() || kinds.find(owner.id, owner.vtable).is_err())
         {
             // cancel the owner while keeping the rest of its sequence from reaching another widget
             scroll.cancelled = scroll.owner.take();
@@ -913,20 +912,35 @@ fn hit<T: Scalar>(hits: &[HitItem<T>], clips: &[ResolvedClip<T>], position: Poin
         .copied()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Owner {
+struct Owner<T: 'static> {
     id: Id,
-    kind: u16,
+    vtable: &'static VTable<T>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Route {
+impl<T: 'static> Clone for Owner<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: 'static> Copy for Owner<T> {}
+
+impl<T: 'static> PartialEq for Owner<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.vtable.same(other.vtable)
+    }
+}
+
+impl<T: 'static> Eq for Owner<T> {}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Route<T: 'static> {
     Pending {
         target: Option<HitTarget>,
         claim: Option<Id>,
     },
     Captured {
-        owner: Owner,
+        owner: Owner<T>,
     },
     Retired,
 }
@@ -954,10 +968,10 @@ pub fn floor(nodes: &[StoredNode], mut node: u32) -> u32 {
     node
 }
 
-struct TrackedContact<T> {
+struct TrackedContact<T: 'static> {
     id: ContactId,
     source: ContactSource,
-    route: Cell<Route>,
+    route: Cell<Route<T>>,
     phase: Phase,
     origin: Point<T>,
     position: Point<T>,
@@ -968,13 +982,13 @@ struct TrackedContact<T> {
 }
 
 #[derive(Clone, Copy)]
-struct TrackedScroll {
+struct TrackedScroll<T: 'static> {
     // node under the pointer when the sequence started
     target: Option<HitTarget>,
-    owner: Option<Owner>,
+    owner: Option<Owner<T>>,
     event: Option<ScrollEvent>,
     active: bool,
-    cancelled: Option<Owner>,
+    cancelled: Option<Owner<T>>,
 }
 
 #[derive(Clone, Copy)]
@@ -985,43 +999,23 @@ struct HitItem<T> {
     node: u32,
 }
 
-/// retained interaction kinds and their state
+/// retained interaction slots and their state
 #[derive(Default)]
-struct Kinds<T> {
+struct Kinds<T: 'static> {
     // sorted by postorder and request order, then slots added by the current build
-    slots: Vec<Slot>,
+    slots: Vec<Slot<T>>,
     // slot indices, at most half full
     table: Vec<u32>,
     requested: u32,
-    kinds: Vec<Kind<T>>,
     // compacted when dead slots outnumber live ones
     state: Bump,
     dead: usize,
 }
 
-impl<T> Kinds<T> {
-    #[inline(never)]
-    fn register(&mut self, type_id: TypeId, update: UpdateFn<T>, capture: CaptureFn<T>, copy: CopyFn) -> u16 {
-        let kind = self
-            .kinds
-            .iter()
-            .position(|kind| kind.type_id == type_id)
-            .unwrap_or_else(|| {
-                assert!(self.kinds.len() <= u16::MAX as usize, "too many interaction kinds");
-                self.kinds.push(Kind {
-                    type_id,
-                    update,
-                    capture,
-                    copy,
-                });
-                self.kinds.len() - 1
-            });
-        kind as u16
-    }
-
+impl<T: 'static> Kinds<T> {
     #[cold]
     #[inline(never)]
-    fn insert_requested(&mut self, bucket: usize, id: Id, kind: u16, offset: u32) {
+    fn insert_requested(&mut self, bucket: usize, id: Id, vtable: &'static VTable<T>, offset: u32) {
         let order = self.requested;
         self.requested += 1;
         let index = self.slots.len();
@@ -1031,7 +1025,7 @@ impl<T> Kinds<T> {
             node: UNRESOLVED,
             offset,
             order,
-            kind,
+            vtable,
         });
         if self.slots.len() > self.table.len() / 2 {
             self.rebuild();
@@ -1040,34 +1034,12 @@ impl<T> Kinds<T> {
         }
     }
 
-    fn get<C: Context<Scalar = T>, K: Interact<C>>(&self, index: usize) -> &(K, K::State, K::Response) {
-        let slot = &self.slots[index];
-        assert_eq!(
-            self.kinds[slot.kind as usize].type_id,
-            TypeId::of::<K>(),
-            "interaction kind mismatch"
-        );
-        // safety: the slot is live and its kind was checked above
-        unsafe { self.state.get(Offset::new(slot.offset)) }
-    }
-
-    fn get_mut<C: Context<Scalar = T>, K: Interact<C>>(&mut self, index: usize) -> &mut (K, K::State, K::Response) {
-        let slot = &self.slots[index];
-        assert_eq!(
-            self.kinds[slot.kind as usize].type_id,
-            TypeId::of::<K>(),
-            "interaction kind mismatch"
-        );
-        // safety: the slot is live and its kind was checked above
-        unsafe { self.state.get_mut(Offset::new(slot.offset)) }
-    }
-
     // slot index on a hit, insertion bucket on a miss
-    fn find(&self, id: Id, kind: Option<u16>) -> Result<usize, usize> {
+    fn find(&self, id: Id, vtable: &'static VTable<T>) -> Result<usize, usize> {
         if self.table.is_empty() {
             return Err(0);
         }
-        let bucket = self.probe(id, kind);
+        let bucket = self.probe(id, vtable);
         match self.table[bucket] {
             UNRESOLVED => Err(bucket),
             index => Ok(index as usize),
@@ -1090,12 +1062,12 @@ impl<T> Kinds<T> {
             self.table.resize((len * 2).next_power_of_two(), UNRESOLVED);
         }
         for (index, slot) in self.slots.iter().enumerate() {
-            let bucket = self.probe(slot.id, Some(slot.kind));
+            let bucket = self.probe(slot.id, slot.vtable);
             self.table[bucket] = index as u32;
         }
     }
 
-    fn probe(&self, id: Id, kind: Option<u16>) -> usize {
+    fn probe(&self, id: Id, vtable: &'static VTable<T>) -> usize {
         let mask = self.table.len() - 1;
         // dense slots with several kinds each would cluster, so the slot is mixed
         let mixed = u64::from(id.slot).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -1106,7 +1078,7 @@ impl<T> Kinds<T> {
                 return bucket;
             }
             let slot = &self.slots[index as usize];
-            if slot.id == id && kind.is_none_or(|kind| slot.kind == kind) {
+            if slot.id == id && slot.vtable.same(vtable) {
                 return bucket;
             }
             bucket = (bucket + 1) & mask;
@@ -1114,24 +1086,29 @@ impl<T> Kinds<T> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Slot {
+struct Slot<T: 'static> {
     id: Id,
     // in the latest build, or unresolved for a named widget missing from it
     node: u32,
     offset: u32,
     // first request in the current build, or unresolved when unrequested
     order: u32,
-    kind: u16,
+    vtable: &'static VTable<T>,
 }
 
-struct Kind<T> {
+struct VTable<T: 'static> {
     type_id: TypeId,
     update: UpdateFn<T>,
     capture: CaptureFn<T>,
     copy: CopyFn,
 }
 
-type UpdateFn<T> = fn(&mut Kinds<T>, usize, &mut InteractCx<'_, T>);
-type CaptureFn<T> = fn(&Kinds<T>, usize, &mut CaptureCx<'_, T>);
+impl<T: 'static> VTable<T> {
+    fn same(&'static self, other: &'static Self) -> bool {
+        core::ptr::eq(self, other) || self.type_id == other.type_id
+    }
+}
+
+type UpdateFn<T> = fn(&mut Bump, u32, &mut InteractCx<'_, T>);
+type CaptureFn<T> = fn(&Bump, u32, &mut CaptureCx<'_, T>);
 type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;
