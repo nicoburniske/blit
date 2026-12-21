@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{FrameInfo, LogicalSize, Scope, Tree, Ui, input::Input};
+use blit::{LogicalSize, Scope, Tree, Ui, input::Input};
 use blit_cpu::{Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888};
 use blit_gui::{
     color::Color,
@@ -29,7 +29,7 @@ fn main() {
 #[divan::bench]
 fn text_page_full(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(LogicalSize::new(WIDTH as f32, HEIGHT as f32));
     let lines: Vec<String> = (0..64)
         .map(|i| format!("row {i:03}  status=ok  latency=0.{:02}ms  {PARAGRAPH}", (i * 17) % 99))
         .collect();
@@ -44,7 +44,7 @@ fn text_page_full(bencher: divan::Bencher) {
 #[divan::bench]
 fn text_page_partial(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(LogicalSize::new(WIDTH as f32, HEIGHT as f32));
     let lines: Vec<String> = (0..64)
         .map(|i| format!("row {i:03}  status=ok  latency=0.{:02}ms  {PARAGRAPH}", (i * 17) % 99))
         .collect();
@@ -62,7 +62,7 @@ fn text_page_partial(bencher: divan::Bencher) {
 fn text_scroll_churn(bencher: divan::Bencher) {
     // budget fits the 36 visible rows plus header while evicting scrolled off lines
     let mut renderer = make_renderer(48, 256 * 1024);
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(LogicalSize::new(WIDTH as f32, HEIGHT as f32));
     let pool: Vec<String> = (0..600u32)
         .map(|i| {
             format!(
@@ -76,25 +76,18 @@ fn text_scroll_churn(bencher: divan::Bencher) {
     let body = TextStyle::new().size(13.0).color(Color::rgb(220, 224, 232));
     let header = TextStyle::new().size(15.0).color(Color::rgb(245, 247, 252));
     let draw = |tree: &mut Tree<_>, renderer: &mut BenchRenderer, offset: usize, age: u8| {
-        let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
-        tree.build(
-            renderer,
-            FrameInfo::new(screen),
-            Duration::ZERO,
-            Input::None,
-            |ui: Ui<'_, _>| {
-                let mut root = ui.layout(flex::column().gap(4.0)).pad(12.0);
-                root.insert(Rectangle::new().background(Color::rgb(18, 20, 26)));
+        tree.build(renderer, Duration::ZERO, Input::None, |ui: Ui<'_, _>| {
+            let mut root = ui.layout(flex::column().gap(4.0)).pad(12.0);
+            root.insert(Rectangle::new().background(Color::rgb(18, 20, 26)));
+            root.child()
+                .insert(Text::new("activity log: hot chrome header").style(header));
+            for row in 0..36 {
+                let index = (offset + row) % pool.len();
                 root.child()
-                    .insert(Text::new("activity log: hot chrome header").style(header));
-                for row in 0..36 {
-                    let index = (offset + row) % pool.len();
-                    root.child()
-                        .key(Scope::ROOT, index)
-                        .insert(Text::new(&pool[index]).style(body));
-                }
-            },
-        );
+                    .key(Scope::ROOT, index)
+                    .insert(Text::new(&pool[index]).style(body));
+            }
+        });
         tree.layout(renderer);
         tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(age);
@@ -111,7 +104,7 @@ fn text_scroll_churn(bencher: divan::Bencher) {
 #[divan::bench]
 fn text_cards_ellipsized(bencher: divan::Bencher) {
     let mut renderer = make_renderer(1024, 1024 * 1024);
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(LogicalSize::new(WIDTH as f32, HEIGHT as f32));
     let titles: Vec<String> = (0..24).map(|i| format!("card {i:02}: rendering metrics")).collect();
     let title_style = TextStyle::new().size(14.0).color(Color::rgb(240, 244, 250));
     let body_style = TextStyle::new().size(12.0).color(Color::rgb(170, 178, 192));
@@ -120,36 +113,29 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
         .overflow(TextOverflow::Ellipsis)
         .max_lines(Some(2));
     let draw = |tree: &mut Tree<_>, renderer: &mut BenchRenderer| {
-        let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
-        tree.build(
-            renderer,
-            FrameInfo::new(screen),
-            Duration::ZERO,
-            Input::None,
-            |ui: Ui<'_, _>| {
-                let mut root = ui.layout(grid::new(4).gap(12.0)).pad(16.0);
-                root.insert(Rectangle::new().background(Color::rgb(16, 18, 24)));
-                for title in &titles {
-                    let mut card = root.child().layout(flex::column().gap(6.0)).pad(10.0);
-                    card.insert(
-                        Shadow::new(Color::rgba(0, 0, 0, 90))
-                            .blur(10.0)
-                            .offset(blit::LogicalPoint::new(0.0, 4.0))
-                            .radius(8.0),
-                    );
-                    card.insert(
-                        Rectangle::new()
-                            .background(Color::rgb(28, 31, 40))
-                            .border(Border::new(1.0, Color::rgb(52, 58, 72)))
-                            .radius(8.0),
-                    );
-                    card.child().insert(Text::new(title).style(title_style));
-                    card.child()
-                        .item(flex::item().width(Sizing::grow()))
-                        .insert(Text::new(PARAGRAPH).style(body_style).options(options));
-                }
-            },
-        );
+        tree.build(renderer, Duration::ZERO, Input::None, |ui: Ui<'_, _>| {
+            let mut root = ui.layout(grid::new(4).gap(12.0)).pad(16.0);
+            root.insert(Rectangle::new().background(Color::rgb(16, 18, 24)));
+            for title in &titles {
+                let mut card = root.child().layout(flex::column().gap(6.0)).pad(10.0);
+                card.insert(
+                    Shadow::new(Color::rgba(0, 0, 0, 90))
+                        .blur(10.0)
+                        .offset(blit::LogicalPoint::new(0.0, 4.0))
+                        .radius(8.0),
+                );
+                card.insert(
+                    Rectangle::new()
+                        .background(Color::rgb(28, 31, 40))
+                        .border(Border::new(1.0, Color::rgb(52, 58, 72)))
+                        .radius(8.0),
+                );
+                card.child().insert(Text::new(title).style(title_style));
+                card.child()
+                    .item(flex::item().width(Sizing::grow()))
+                    .insert(Text::new(PARAGRAPH).style(body_style).options(options));
+            }
+        });
         tree.layout(renderer);
         tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
         renderer.render(0);
@@ -164,41 +150,34 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
 type BenchRenderer = Renderer<VecBuffer<Xrgb8888>, Scanline>;
 
 fn run_text_page(tree: &mut Tree<BenchRenderer>, renderer: &mut BenchRenderer, lines: &[String], frame: u64, age: u8) {
-    let screen = LogicalSize::new(WIDTH as f32, HEIGHT as f32);
     let header_style = TextStyle::new().size(16.0).color(Color::rgb(244, 246, 250));
     let body_style = TextStyle::new().size(12.0).color(Color::rgb(205, 212, 224));
     let body_options = TextOptions::new().wrap(TextWrap::Word);
-    tree.build(
-        renderer,
-        FrameInfo::new(screen),
-        Duration::ZERO,
-        Input::None,
-        |ui: Ui<'_, _>| {
-            let mut root = ui.layout(flex::column().gap(4.0)).pad(12.0);
-            root.insert(Rectangle::new().background(Color::rgb(18, 20, 26)));
+    tree.build(renderer, Duration::ZERO, Input::None, |ui: Ui<'_, _>| {
+        let mut root = ui.layout(flex::column().gap(4.0)).pad(12.0);
+        root.insert(Rectangle::new().background(Color::rgb(18, 20, 26)));
 
-            {
-                let mut top = root.child().layout(flex::row().gap(16.0));
-                top.child()
-                    .insert(Text::new("blit text frame benchmark").style(header_style));
-                top.child()
-                    .insert(Text::new(format_args!("frame {frame:06}")).style(header_style));
-            }
+        {
+            let mut top = root.child().layout(flex::row().gap(16.0));
+            top.child()
+                .insert(Text::new("blit text frame benchmark").style(header_style));
+            top.child()
+                .insert(Text::new(format_args!("frame {frame:06}")).style(header_style));
+        }
 
-            let mut columns = root.child().item(flex::item().grow()).layout(flex::row().gap(12.0));
-            for chunk in lines.chunks(32) {
-                let mut col = columns
-                    .child()
+        let mut columns = root.child().item(flex::item().grow()).layout(flex::row().gap(12.0));
+        for chunk in lines.chunks(32) {
+            let mut col = columns
+                .child()
+                .item(flex::item().width(Sizing::grow()))
+                .layout(flex::column().gap(2.0));
+            for line in chunk {
+                col.child()
                     .item(flex::item().width(Sizing::grow()))
-                    .layout(flex::column().gap(2.0));
-                for line in chunk {
-                    col.child()
-                        .item(flex::item().width(Sizing::grow()))
-                        .insert(Text::new(line).style(body_style).options(body_options));
-                }
+                    .insert(Text::new(line).style(body_style).options(body_options));
             }
-        },
-    );
+        }
+    });
     tree.layout(renderer);
     tree.paint(renderer, Renderer::push_clip, Renderer::pop_clip);
     renderer.render(age);

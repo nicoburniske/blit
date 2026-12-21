@@ -2,15 +2,13 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use blit::{
-    Animation, Axis, Constraints, Container, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
+    Animation, Axis, Constraints, Container, Context, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
     internal::animator::Animator,
 };
 
 use super::{
-    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, ThumbSource, content_input, content_motion,
-    scrollbar_input,
+    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, content_input, content_motion, scrollbar_input,
 };
-use crate::Context;
 
 blit::builder! {
     /// use for large lists with variable or unknown row extents
@@ -52,7 +50,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
         let size = viewport.map_or(ui.screen().size(), |area| area.size());
         let extent = axis.extent(size);
         let overscan = extent.repeat(VIEWPORTS);
-        let motion = content_input(&mut ui, axis);
+        let motion = content_input(&mut ui, axis, !state.inertia.tracking && state.inertia.velocity != 0.0);
         // the scrollbar and the rows key into scopes of their own, so no row key meets a part
         let (parts, rows) = (ui.scope(), ui.scope());
         let (thumb_active, scrollbar) = scrollbar_input(&mut state.inertia, &mut ui, parts, axis, extent);
@@ -248,7 +246,7 @@ impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
             place: ThumbPlace {
                 axis: self.list.axis,
                 minimum: self.list.minimum,
-                source: ThumbSource::Progress(progress),
+                progress,
             },
         })
     }
@@ -810,7 +808,7 @@ mod tests {
     use std::time::Duration;
 
     use blit::{
-        FrameInfo, Scope, Tree,
+        Scope, Slop, Tree,
         input::{Input, TouchPhase},
     };
 
@@ -820,7 +818,7 @@ mod tests {
     #[test]
     fn shrinking_anchor_keeps_the_window_bounded() {
         for count in [Some(1_000_000), None] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::new(80.0, 50.0));
             let mut state = ScrollListState::default();
             let tall = |index| (index as u64, 10_000.0);
             settle_frame(&mut tree, &mut state, count, tall);
@@ -839,7 +837,7 @@ mod tests {
     #[test]
     fn queued_movement_and_position_preserve_the_row_offset() {
         for count in [Some(1_000_000), None] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::new(80.0, 50.0));
             let mut state = ScrollListState::default();
             state.scroll_by(5_000_000.0);
             settle_frame(&mut tree, &mut state, count, |index| (index as u64, 10.0));
@@ -880,7 +878,7 @@ mod tests {
                 (Some(2), &[10.0, 10.0]),
                 (None, &[10.0]),
             ] {
-                let mut tree = Tree::default();
+                let mut tree = Tree::new(Size::new(80.0, 50.0));
                 let mut state = ScrollListState::default();
                 let row = |index: usize| (index as u64, extents[index % extents.len()]);
                 settle_frame(&mut tree, &mut state, count, row);
@@ -903,7 +901,7 @@ mod tests {
 
     #[test]
     fn variable_rows_keep_the_thumb_moving_with_the_scroll() {
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::new(80.0, 50.0));
         let mut state = ScrollListState::default();
         let row = |index| (index as u64, [1.0, 1024.0, 16.0, 512.0][index % 4]);
         let mut previous = settle_frame(&mut tree, &mut state, None, row).1.unwrap();
@@ -929,7 +927,7 @@ mod tests {
     fn scrolling_up_preserves_the_existing_row_position() {
         for count in [Some(1_000), None] {
             for (before, after) in [(1024.0, 16.0), (16.0, 1024.0)] {
-                let mut tree = Tree::default();
+                let mut tree = Tree::new(Size::new(80.0, 50.0));
                 let mut state = ScrollListState::default();
                 let row = |index| (index as u64, if index < 20 { before } else { after });
                 state.scroll_to(20, 0.0);
@@ -951,12 +949,11 @@ mod tests {
 
     #[test]
     fn horizontal_rows_flow_along_x() {
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::new(50.0, 20.0));
         let mut state = ScrollListState::default();
         for _ in 0..2 {
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::new(50.0, 20.0)),
                 Duration::ZERO,
                 Input::None,
                 |ui: Ui<'_, TestContext>| {
@@ -977,13 +974,12 @@ mod tests {
 
     #[test]
     fn animated_requests_settle_nearby_and_far() {
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::new(80.0, 50.0));
         let mut state = ScrollListState::default();
         let animation = blit::Tween::new(0.250, blit::Easing::LINEAR);
         let mut step = |state: &mut ScrollListState<f32>, millis| {
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::new(80.0, 50.0)),
                 Duration::from_millis(millis),
                 Input::None,
                 |ui: Ui<'_, TestContext>| {
@@ -1057,33 +1053,86 @@ mod tests {
         row: impl Fn(usize) -> (u64, f32),
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         let mut thumb = None;
-        tree.build(
-            &mut TestContext,
-            FrameInfo::new(Size::new(80.0, 50.0)),
-            Duration::ZERO,
-            input,
-            |ui: Ui<'_, TestContext>| {
-                let mut list = ScrollList::new(&mut *state)
-                    .count(count)
-                    .begin(ui)
-                    .keys(|index| row(index).0);
-                while let Some((index, mut ui)) = list.next() {
-                    let (id, extent) = row(index);
-                    // a marker in the root scope covers the row so the tree can find it
-                    ui.constrain(Constraints::tight(Size::new(79.0, extent)));
-                    ui.layout(()).child().key(Scope::ROOT, id).insert(());
-                }
-                if let Some(mut bar) = list.scrollbar() {
-                    bar.track.fit(blit::Fit::exact(Size::uniform(1.0)));
-                    thumb = Some(bar.thumb().id());
-                }
-            },
-        );
+        tree.build(&mut TestContext, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+            let mut list = ScrollList::new(&mut *state)
+                .count(count)
+                .begin(ui)
+                .keys(|index| row(index).0);
+            while let Some((index, mut ui)) = list.next() {
+                let (id, extent) = row(index);
+                // a marker in the root scope covers the row so the tree can find it
+                ui.constrain(Constraints::tight(Size::new(79.0, extent)));
+                ui.layout(()).child().key(Scope::ROOT, id).insert(());
+            }
+            if let Some(mut bar) = list.scrollbar() {
+                bar.track.fit(blit::Fit::exact(Size::uniform(1.0)));
+                thumb = Some(bar.thumb().id());
+            }
+        });
         tree.layout(&mut TestContext);
         (
             tree.find(Scope::ROOT, row(state.position().0).0)
                 .and_then(|id| tree.area(id)),
             thumb.and_then(|id| tree.area(id)),
         )
+    }
+
+    #[test]
+    fn stopping_inertia_does_not_click_row() {
+        let mut tree = Tree::<TestContext>::new(Size::new(80.0, 50.0));
+        tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
+        let mut state = ScrollListState::<f32>::default();
+        let mut time = Duration::ZERO;
+        // whether a row or the parent was clicked, a parent horizontal drag started, the list is moving, its position and the thumb area
+        let mut frame = |input| {
+            time += Duration::from_millis(16);
+            let (mut clicked, mut swiped, mut thumb) = (false, false, None);
+            tree.build(&mut TestContext, time, input, |mut ui: Ui<'_, TestContext>| {
+                swiped = ui.interact(crate::interact::drag().axis(Axis::Horizontal)).active;
+                clicked = ui.interact(crate::interact::press()).clicked;
+                let mut list = ScrollList::new(&mut state)
+                    .count(100)
+                    .begin(ui.layout(()).into_child().ui());
+                while let Some((_, mut row)) = list.next() {
+                    row.constrain(Constraints::tight(Size::new(79.0, 20.0)));
+                    clicked |= row.interact(crate::interact::press()).clicked;
+                    row.insert(());
+                }
+                if let Some(mut bar) = list.scrollbar() {
+                    bar.track.fit(blit::Fit::exact(Size::uniform(1.0)));
+                    thumb = Some(bar.thumb().id());
+                }
+            });
+            tree.layout(&mut TestContext);
+            let thumb: Option<Rect<f32>> = thumb.and_then(|id| tree.area(id));
+            (clicked, swiped, state.is_moving(), state.position(), thumb)
+        };
+        frame(Input::None);
+        frame(Input::None);
+        for touch in [1, 3, 5] {
+            frame(pointer(Some(touch), TouchPhase::Down, 40.0, 40.0));
+            frame(pointer(Some(touch), TouchPhase::Move, 40.0, 10.0));
+            assert!(!frame(pointer(Some(touch), TouchPhase::Up, 40.0, 10.0)).0);
+            let (_, _, moving, coasting, thumb) = frame(Input::None);
+            assert!(moving);
+            if touch == 1 {
+                // a tap stops the list without reaching the row under it
+                assert!(!frame(pointer(Some(2), TouchPhase::Down, 40.0, 25.0)).2);
+                assert!(!frame(pointer(Some(2), TouchPhase::Up, 40.0, 25.0)).0);
+            } else if touch == 3 {
+                // catching a coasting list resumes scrolling immediately without waiting for slop
+                assert!(!frame(pointer(Some(4), TouchPhase::Down, 20.0, 25.0)).2);
+                let (_, swiped, _, dragged, _) = frame(pointer(Some(4), TouchPhase::Move, 20.0, 23.0));
+                assert!(!swiped && dragged > coasting);
+                assert!(!frame(pointer(Some(4), TouchPhase::Up, 20.0, 23.0)).0);
+            } else {
+                // the thumb is still grabbed, moving the list with it rather than against it
+                let thumb = thumb.unwrap();
+                let y = thumb.y + thumb.height / 2.0;
+                frame(pointer(Some(6), TouchPhase::Down, 79.5, y));
+                let (_, _, moving, dragged, _) = frame(pointer(Some(6), TouchPhase::Move, 79.5, y + 5.0));
+                assert!(!moving && dragged.0 > coasting.0 + 5);
+            }
+        }
     }
 }

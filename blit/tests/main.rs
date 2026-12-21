@@ -6,7 +6,7 @@ use std::{
 };
 
 use blit::{
-    Animation, Axis, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit, FrameInfo, Id,
+    Animation, Axis, CaptureCx, Constraints, Contact, ContactId, ContactSource, Context, Corners, Easing, Fit, Id,
     Interact, InteractCx, Layout, LayoutCx, Motion,
     Phase::{Cancelled, Ended, Held, Started},
     Place, PlaceCx, Point, Rect, Scope, Size, Spring, Tree, Tween,
@@ -24,7 +24,6 @@ mod tree;
 type Ui<'a> = blit::Ui<'a, TestContext>;
 
 struct TestContext {
-    info: FrameInfo<f32>,
     commands: Vec<Command>,
     prepared: usize,
     duplicates: Vec<u32>,
@@ -49,7 +48,7 @@ impl Context for TestContext {
 
 /// reports up to two contacts this widget may use, capturing those its predicate accepts
 #[derive(Clone, Copy)]
-struct Watch(fn(&Contact<'_, f32>) -> bool);
+struct Watch(fn(&Contact<f32>) -> bool);
 
 const WATCH: Watch = Watch(|_| false);
 const CAPTURE: Watch = Watch(|_| true);
@@ -64,13 +63,12 @@ struct SeenContact {
 
 impl<C: Context<Scalar = f32>> Interact<C> for Watch {
     type State = ();
-    /// each contact with whether this update captured it
+    /// each contact with whether this interaction captured it
     type Response = [Option<(SeenContact, bool)>; 2];
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Self::Response {
         let mut seen = [None; 2];
-        for (seen, mut contact) in seen.iter_mut().zip(cx.contacts().filter(|contact| contact.free)) {
-            let captured = (self.0)(&contact) && contact.capture();
+        for (seen, contact) in seen.iter_mut().zip(cx.contacts()) {
             *seen = Some((
                 SeenContact {
                     id: contact.id,
@@ -78,18 +76,25 @@ impl<C: Context<Scalar = f32>> Interact<C> for Watch {
                     phase: contact.phase,
                     delta: contact.delta,
                 },
-                captured,
+                contact.owned,
             ));
         }
         seen
+    }
+
+    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, f32>) {
+        for contact in cx.contacts() {
+            if (self.0)(&contact) {
+                cx.capture(contact.id);
+            }
+        }
     }
 }
 
 fn tree(size: Size<f32>) -> (Tree<TestContext>, TestContext) {
     (
-        Tree::default(),
+        Tree::new(size),
         TestContext {
-            info: FrameInfo::new(size),
             commands: Vec::new(),
             prepared: 0,
             duplicates: Vec::new(),
@@ -108,12 +113,11 @@ fn render_inputs<O>(
     inputs: impl IntoIterator<Item = Input<f32>>,
     mut build: impl FnMut(Ui<'_>) -> O,
 ) -> O {
-    let info = context.info;
     context.commands.clear();
     let mut inputs = inputs.into_iter();
     let mut input = inputs.next().unwrap_or(Input::None);
     let output = loop {
-        let output = tree.build(context, info, time, input, &mut build);
+        let output = tree.build(context, time, input, &mut build);
         tree.layout(context);
         match inputs.next() {
             Some(next) => input = next,

@@ -1,6 +1,6 @@
 use std::{cell::Cell, hint::black_box, time::Duration};
 
-use blit::{Context, FrameInfo, Interact, InteractCx, Layout, LayoutCx, Scope, Size, Tree, Ui, input::Input};
+use blit::{Context, Interact, InteractCx, Layout, LayoutCx, Scope, Size, Tree, Ui, input::Input};
 
 fn main() {
     divan::main()
@@ -183,16 +183,12 @@ fn keys_beside_churn(bencher: divan::Bencher) {
 
 /// builds and lays out one frame per iteration, passing the frame number
 fn frames(bencher: divan::Bencher, build: impl for<'a> Fn(blit::Container<'a, (), Stack>, u32)) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     let frame = Cell::new(0);
     let render = |tree: &mut Tree<()>| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            Duration::ZERO,
-            Input::None,
-            |ui: Ui<'_, ()>| build(ui.layout(Stack), frame.get()),
-        );
+        tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+            build(ui.layout(Stack), frame.get())
+        });
         tree.layout(&mut ());
         frame.set(frame.get() + 1);
         black_box(&*tree);

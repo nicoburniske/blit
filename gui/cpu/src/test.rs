@@ -667,15 +667,14 @@ fn shadow_masks_are_lazy_and_shared_until_frame_end() {
 fn widgets_record_into_the_renderer_context() {
     use core::time::Duration;
 
-    use blit::{FrameInfo, LogicalSize, Tree, input::Input};
+    use blit::{LogicalSize, Tree, input::Input};
     use blit_gui::{rectangle::Rectangle, shadow::Shadow, text::Text};
 
     let mut renderer = Renderer::new(VecBuffer::<Xrgb8888>::new(64, 48), text_system(), renderer_config());
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(LogicalSize::new(64.0, 48.0));
     for _ in 0..2 {
         tree.build(
             &mut renderer,
-            FrameInfo::new(LogicalSize::new(64.0, 48.0)),
             Duration::ZERO,
             Input::None,
             |mut panel: blit::Ui<'_, _>| {
@@ -1342,7 +1341,7 @@ fn clear_resets_stale_pixels_before_drawing() {
 fn images_keep_native_size_and_ownership_until_last_reference() {
     use core::time::Duration;
 
-    use blit::{Constraints, FrameInfo, Size, Tree, input::Input};
+    use blit::{Constraints, Size, Tree, input::Input};
 
     let mut renderer = new_renderer(VecBuffer::<Xrgb8888>::new(8, 4), renderer_config());
     let texture = ImageData::new(ImagePixels::Static(&[255; 8 * 4 * 4]), ImageFormat::Rgba8, 8, 4);
@@ -1352,26 +1351,20 @@ fn images_keep_native_size_and_ownership_until_last_reference() {
     let first_id = first.id();
     renderer.render(0);
     drop(first);
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::new(8.0, 4.0));
     for (maximum, expected) in [
         (Size::new(8.0, 4.0), Size::new(8.0, 4.0)),
         (Size::new(4.0, 4.0), Size::new(4.0, 2.0)),
         (Size::new(8.0, 4.0), Size::new(8.0, 4.0)),
     ] {
-        tree.build(
-            &mut renderer,
-            FrameInfo::new(Size::new(8.0, 4.0)),
-            Duration::ZERO,
-            Input::None,
-            |ui: blit::Ui<'_, _>| {
-                let mut root = ui.layout(());
-                let mut child = root.child().ui();
-                let node = child.id();
-                child.insert(retained.clone());
-                drop(child);
-                assert_eq!(root.layout_child(node, Constraints::loose(maximum)), expected);
-            },
-        );
+        tree.build(&mut renderer, Duration::ZERO, Input::None, |ui: blit::Ui<'_, _>| {
+            let mut root = ui.layout(());
+            let mut child = root.child().ui();
+            let node = child.id();
+            child.insert(retained.clone());
+            drop(child);
+            assert_eq!(root.layout_child(node, Constraints::loose(maximum)), expected);
+        });
         tree.layout(&mut renderer);
         let screen = renderer.screen().to_logical(SCALE);
         renderer.paint(screen, &Clear);

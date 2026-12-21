@@ -157,18 +157,23 @@ impl Application for App {
                 draw_button,
             );
             header.child().item(flex::item().grow()).insert(());
-            let mut popover = Popover::new(&mut self.settings)
+            let settings_id = {
+                let mut trigger = header.child().ui();
+                let id = trigger.id();
+                let press = trigger.interact(interact::press());
+                if press.hovered {
+                    self.settings = true;
+                }
+                draw_button(trigger, "settings", self.settings, press);
+                id
+            };
+            if let Some(ui) = Popover::new(&mut self.settings, settings_id)
                 .target_anchor(Anchor::BottomRight)
                 .child_anchor(Anchor::TopRight)
                 .y(sz::XXS)
-                .open_on_hover(true)
                 .close(PopoverClose::Exit)
-                .begin(header.child().ui());
+                .begin(header.child().ui())
             {
-                let trigger = popover.trigger();
-                draw_button(trigger.ui, "settings", trigger.open, trigger.press);
-            }
-            if let Some(ui) = popover.content() {
                 let mut popup = ui.layout(flex::column().gap(sz::SM)).pad(sz::MD);
                 popup.insert(
                     Rectangle::new()
@@ -199,32 +204,28 @@ impl Application for App {
             let border = Border::new(1.0, colors::BORDER);
             let radius = BorderRadius::all(2.0);
             let text_style = TextStyle::new().size(14.0);
-            let mut popover = Popover::new(&mut self.performance)
-                .target_anchor(Anchor::TopRight)
-                .child_anchor(Anchor::BottomRight)
-                .y(-8.0)
-                .close(PopoverClose::Manual)
-                .begin(
-                    root.child().place(
-                        blit::Id::ROOT,
-                        absolute::place()
-                            .target_anchor(Anchor::BottomRight)
-                            .child_anchor(Anchor::BottomRight)
-                            .x(-sz::LG)
-                            .y(-sz::LG),
-                    ),
+            let badge_id = {
+                let mut trigger = root.child().place(
+                    blit::Id::ROOT,
+                    absolute::place()
+                        .target_anchor(Anchor::BottomRight)
+                        .child_anchor(Anchor::BottomRight)
+                        .x(-sz::LG)
+                        .y(-sz::LG),
                 );
-            {
-                let trigger = popover.trigger();
-                let fps = trigger.ui.context().profiler.fps();
-                let latest = trigger.ui.context().profiler.total().latest;
+                let id = trigger.id();
+                let press = trigger.interact(interact::press());
+                if press.activated {
+                    self.performance = !self.performance;
+                }
+                let fps = trigger.context().profiler.fps();
+                let latest = trigger.context().profiler.total().latest;
                 let mut badge = trigger
-                    .ui
                     .layout(flex::row().gap(8.0).align(Align::Center))
                     .pad(Sides::xy(12.0, 8.0));
                 badge.insert(
                     Rectangle::new()
-                        .background(if trigger.press.hovered || trigger.open {
+                        .background(if press.hovered || self.performance {
                             colors::CANVAS
                         } else {
                             colors::SURFACE_HIGH
@@ -247,8 +248,15 @@ impl Application for App {
                     ))
                     .style(text_style.color(colors::TEXT)),
                 );
-            }
-            if let Some(ui) = popover.content() {
+                id
+            };
+            if let Some(ui) = Popover::new(&mut self.performance, badge_id)
+                .target_anchor(Anchor::TopRight)
+                .child_anchor(Anchor::BottomRight)
+                .y(-8.0)
+                .close(PopoverClose::Manual)
+                .begin(root.child().ui())
+            {
                 let dim = text_style.color(colors::TEXT_DIM);
                 let bright = text_style.color(colors::TEXT);
                 let right = TextOptions::new().horizontal_align(HorizontalAlign::Right);
@@ -1131,7 +1139,9 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
         .minimum_thumb_extent(sz::XXL)
         .floating(true)
         .begin(ui);
-    scrollbar(view.scrollbar());
+    if let Some(bar) = view.scrollbar() {
+        scrollbar(bar);
+    }
     view.content()
 }
 

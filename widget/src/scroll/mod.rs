@@ -9,11 +9,11 @@ mod list;
 use core::time::Duration;
 
 use blit::{
-    Animation, Axis, Constraints, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope, Size, Ui,
-    internal::animator::Animator,
+    Animation, Axis, Constraints, Context, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope,
+    Ui, internal::animator::Animator,
 };
 
-use crate::{Context, interact};
+use crate::interact;
 
 #[must_use]
 pub struct ScrollBar<'a, C: Context> {
@@ -38,35 +38,12 @@ impl<'a, C: Context> ScrollBar<'a, C> {
 struct ThumbPlace<T> {
     axis: Axis,
     minimum: T,
-    source: ThumbSource<T>,
-}
-
-#[derive(Clone, Copy)]
-enum ThumbSource<T> {
-    Content(Id, T),
-    Progress(ThumbProgress),
+    progress: ThumbProgress,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> Place<C> for ThumbPlace<T> {
     fn place(&self, cx: &mut PlaceCx<'_, C>, track: Rect<T>) -> Point<T> {
-        let viewport = self.axis.extent(track.size());
-        let progress = match self.source {
-            ThumbSource::Content(content_id, offset) => {
-                let content = cx
-                    .area(content_id)
-                    .map_or(T::ZERO, |area| self.axis.extent(area.size()));
-                let maximum = (content - viewport).max(T::ZERO);
-                if maximum <= T::ZERO || viewport <= T::ZERO {
-                    cx.layout(Constraints::tight(Size::ZERO));
-                    return Point::new(track.x, track.y);
-                }
-                ThumbProgress {
-                    position: offset.clamp(T::ZERO, maximum).to_f32() / maximum.to_f32(),
-                    visible_fraction: viewport.to_f32() / content.to_f32(),
-                }
-            }
-            ThumbSource::Progress(progress) => progress,
-        };
+        let (viewport, progress) = (self.axis.extent(track.size()), self.progress);
         let mut size = track.size();
         let extent = T::from_f32(viewport.to_f32() * progress.visible_fraction)
             .max(self.minimum.max(T::ZERO))
@@ -289,7 +266,7 @@ fn update<C: Context>(
         state.content_extent = axis.extent(area.size());
     }
 
-    let motion = content_input(ui, axis);
+    let motion = content_input(ui, axis, !state.inertia.tracking && state.inertia.velocity != 0.0);
     if motion.active || motion.deactivated || motion.delta != Point::ZERO {
         state.request = Request::default();
     }
@@ -327,31 +304,24 @@ fn scrollbar_input<C: Context>(
 ) -> (bool, Option<ScrollbarInput>) {
     let thumb_id = ui.resolve(scroll, THUMB);
     let track_id = ui.resolve(scroll, TRACK);
-    let (thumb_area, thumb, thumb_drag) = {
+    let drag = interact::drag().on_press(true);
+    let (thumb_area, thumb) = {
         let mut part = ui.node(thumb_id);
-        (
-            part.area(),
-            part.interact(interact::press()),
-            part.interact(interact::drag()),
-        )
+        (part.area(), part.interact(drag))
     };
-    let (track_area, track, track_drag) = {
+    let (track_area, track) = {
         let mut part = ui.node(track_id);
-        (
-            part.area(),
-            part.interact(interact::press()),
-            part.interact(interact::drag()),
-        )
+        (part.area(), part.interact(drag))
     };
-    let active = thumb.active || track.active || thumb_drag.active || track_drag.active;
+    let active = thumb.active || track.active;
     // cancelled drags leave the offset alone
-    let thumb_moved = thumb_drag.active || thumb_drag.released;
+    let thumb_moved = thumb.active || thumb.released;
     let track_delta = match axis {
-        Axis::Horizontal => track_drag.delta.x,
-        Axis::Vertical => track_drag.delta.y,
+        Axis::Horizontal => track.delta.x,
+        Axis::Vertical => track.delta.y,
     };
-    let track_moved = track_drag.active || track_drag.released && track_delta != C::Scalar::ZERO;
-    if !thumb_moved && !track.activated && !track_moved {
+    let track_moved = track.active || track.released && track_delta != C::Scalar::ZERO;
+    if !thumb_moved && !track_moved {
         return (active, None);
     }
     state.last_frame = Some(ui.time());
@@ -365,44 +335,45 @@ fn scrollbar_input<C: Context>(
     let travel = travel.to_f32();
     let action = if thumb_moved {
         let delta = match axis {
-            Axis::Horizontal => thumb_drag.delta.x,
-            Axis::Vertical => thumb_drag.delta.y,
+            Axis::Horizontal => thumb.delta.x,
+            Axis::Vertical => thumb.delta.y,
         };
         ScrollbarInput::Thumb(delta.to_f32() / travel)
-    } else {
-        let pointer = if track_moved {
-            Some(track_drag.position)
-        } else {
-            track.contact.and_then(|id| ui.contact_position(id))
+    } else if let Some(area) = track_area {
+        let position = match axis {
+            Axis::Horizontal => track.position.x - area.x,
+            Axis::Vertical => track.position.y - area.y,
         };
-        match (track_area, pointer) {
-            (Some(track), Some(pointer)) => {
-                let position = match axis {
-                    Axis::Horizontal => pointer.x - track.x,
-                    Axis::Vertical => pointer.y - track.y,
-                };
-                ScrollbarInput::Track(((position.to_f32() - extent.to_f32() / 2.0) / travel).clamp(0.0, 1.0))
-            }
-            _ => ScrollbarInput::Idle,
-        }
+        ScrollbarInput::Track(((position.to_f32() - extent.to_f32() / 2.0) / travel).clamp(0.0, 1.0))
+    } else {
+        ScrollbarInput::Idle
     };
     (active, Some(action))
 }
 
 /// wheel scrolling and touch panning over the content
-fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis) -> interact::scroll::Response {
+fn content_input<C: Context>(ui: &mut Ui<'_, C>, axis: Axis, coasting: bool) -> interact::scroll::Response {
     let scroll = ui.interact(interact::scroll().axis(axis));
-    let pan = ui.interact(interact::drag().axis(axis).touch_only(true));
+    let pan = ui.interact(interact::drag().axis(axis).touch_only(true).on_press(coasting));
     if !pan.active && !pan.deactivated {
         return scroll;
     }
     // touches pan the content, moving it against the finger
+    let mut delta = Point::new(-pan.delta.x.to_f32(), -pan.delta.y.to_f32());
+    if pan.activated {
+        let distance = libm::hypotf(delta.x, delta.y);
+        if distance > 0.0 {
+            let scale = (1.0 - ui.slop().touch.to_f32() / distance).max(0.0);
+            delta.x *= scale;
+            delta.y *= scale;
+        }
+    }
     interact::scroll::Response {
         active: pan.active,
         activated: pan.activated,
         deactivated: pan.deactivated,
         released: pan.released,
-        delta: Point::new(-pan.delta.x.to_f32(), -pan.delta.y.to_f32()),
+        delta,
         continuous: true,
     }
 }
@@ -418,13 +389,6 @@ fn content_motion<C: Context>(
     let now = ui.time();
     let previous = state.last_frame.replace(now);
     let elapsed = previous.map_or(0.0, |previous| now.saturating_sub(previous).as_secs_f32());
-    if matches!(ui.input(), blit::input::Input::Touch { phase: blit::input::TouchPhase::Down, position, .. }
-        if ui.area().is_some_and(|area| area.contains(*position)))
-    {
-        state.stop();
-        state.sample_time = Some(now);
-        return 0.0;
-    }
     let moving = motion.active || motion.deactivated || motion.delta != Point::ZERO;
     let delta = match axis {
         Axis::Horizontal => motion.delta.x,
@@ -435,16 +399,10 @@ fn content_motion<C: Context>(
         if motion.activated || motion.deactivated && !motion.released {
             state.velocity = 0.0;
             state.pending_delta = 0.0;
+            state.remainder = 0.0;
         }
         if motion.activated {
-            if matches!(ui.input(), blit::input::Input::Touch { .. }) {
-                let distance = libm::hypotf(motion.delta.x, motion.delta.y);
-                if distance > 0.0 {
-                    direct_delta *= (1.0 - C::SLOP.to_f32() / distance).max(0.0);
-                }
-            } else {
-                state.sample_time = previous;
-            }
+            state.sample_time = if delta == 0.0 { Some(now) } else { previous };
         }
         state.tracking = motion.active;
     } else if moving {
@@ -553,7 +511,7 @@ const MAX_SCROLL_VELOCITY: f32 = 12_000.0;
 mod tests {
     use std::cell::Cell;
 
-    use blit::{Fit, FrameInfo, Size, Spring, Tree, input::Input};
+    use blit::{Fit, Size, Slop, Spring, Tree, input::Input};
 
     use super::*;
     use crate::test::TestContext;
@@ -561,7 +519,7 @@ mod tests {
     #[test]
     fn release_preserves_recent_velocity() {
         for gap in [0, 16, 33, 100, 500] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::uniform(200.0));
             let mut inertia = Inertia {
                 velocity: 1000.0,
                 tracking: true,
@@ -571,7 +529,6 @@ mod tests {
             };
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::uniform(200.0)),
                 Duration::from_millis(64 + gap),
                 Input::None,
                 |mut ui: Ui<'_, TestContext>| {
@@ -599,12 +556,12 @@ mod tests {
         use blit::input::TouchPhase;
 
         for held in [false, true] {
-            let mut tree = Tree::default();
+            let mut tree = Tree::new(Size::uniform(200.0));
+            tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
             let mut state = ScrollState::<f32>::new();
             let mut step = |millis, phase: Option<TouchPhase>, y| {
                 tree.build(
                     &mut TestContext,
-                    FrameInfo::new(Size::uniform(200.0)),
                     Duration::from_millis(millis),
                     phase.map_or(Input::None, |phase| Input::Touch {
                         id: 1,
@@ -613,7 +570,9 @@ mod tests {
                     }),
                     |ui: Ui<'_, TestContext>| {
                         let mut scroll = Scroll::new(&mut state).begin(ui);
-                        scroll.scrollbar().thumb();
+                        if let Some(bar) = scroll.scrollbar() {
+                            bar.thumb();
+                        }
                         scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
                     },
                 );
@@ -640,37 +599,37 @@ mod tests {
 
     #[test]
     fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
-        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 199.0)] {
-            let mut tree = Tree::default();
+        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 200.0)] {
+            let mut tree = crate::test::tree();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     let mut scroll = Scroll::new(&mut state).floating(floating).begin(ui);
-                    let (track, thumb) = {
-                        let mut bar = scroll.scrollbar();
+                    let bar = scroll.scrollbar().map(|mut bar| {
                         bar.track.fit(Fit::exact(Size::uniform(1.0)));
-                        let track = bar.track.area();
-                        let thumb = bar.thumb().area();
-                        (track, thumb)
-                    };
+                        (bar.track.area(), bar.thumb().area())
+                    });
                     let mut ui = scroll.content();
                     ui.fit(Fit::exact(Size::new(0.0, height)));
-                    (ui.area(), track, thumb)
+                    (ui.area(), bar)
                 })
             };
+            // the bar appears once a layout shows overflow and has an area the build after
             step();
-            let (area, track, thumb) = step();
+            step();
+            let (area, bar) = step();
             assert_eq!(area.unwrap().width, width);
-            let track = track.unwrap();
-            assert_eq!(track.y < 200.0 && track.height > 0.0, height > 200.0);
-            let thumb = thumb.unwrap();
-            assert_eq!(thumb.height > 0.0, height > 200.0);
+            assert_eq!(bar.is_some(), height > 200.0);
+            if let Some((track, thumb)) = bar {
+                let (track, thumb) = (track.unwrap(), thumb.unwrap());
+                assert!(track.y < 200.0 && track.height > 0.0 && thumb.height > 0.0);
+            }
         }
     }
 
     #[test]
     fn requests_and_focus_reveal_content() {
-        let mut tree = Tree::default();
+        let mut tree = crate::test::tree();
         let mut state = ScrollState::<f32>::new();
         let focused = Cell::new(None);
         let target = Cell::new(None);
@@ -678,7 +637,9 @@ mod tests {
             for _ in 0..3 {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     let mut scroll = Scroll::new(state).begin(ui);
-                    scroll.scrollbar().thumb();
+                    if let Some(bar) = scroll.scrollbar() {
+                        bar.thumb();
+                    }
                     let mut rows = scroll.content().layout(crate::layout::flex::column());
                     for index in 10..20u8 {
                         let mut row = rows.child().key(Scope::ROOT, index).ui();
@@ -710,7 +671,7 @@ mod tests {
 
     #[test]
     fn animated_requests_retarget_bound_and_settle() {
-        let mut tree = Tree::default();
+        let mut tree = Tree::new(Size::uniform(100.0));
         let mut state = ScrollState {
             content_extent: 1000.0,
             viewport_extent: 100.0,
@@ -720,7 +681,6 @@ mod tests {
         let mut step = |state: &mut ScrollState<f32>, animation: Animation, millis| {
             tree.build(
                 &mut TestContext,
-                FrameInfo::new(Size::uniform(100.0)),
                 Duration::from_millis(millis),
                 Input::None,
                 |mut ui: Ui<'_, TestContext>| animate(state, &mut ui, animation, true),

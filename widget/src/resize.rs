@@ -1,6 +1,6 @@
-use blit::{Axis, Container, LayoutCx, Scalar, Scope, Size, Ui};
+use blit::{Axis, Container, Context, LayoutCx, Scalar, Scope, Size, Ui};
 
-use crate::{Context, interact};
+use crate::interact;
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,28 +1,15 @@
-use blit::KeyboardEvent;
+use blit::{
+    KeyRoute,
+    input::{Key, KeyInput},
+};
 
 use super::*;
 
 #[test]
-fn keyboard_input_bubbles_until_claimed() {
-    #[derive(Clone, Copy)]
-    struct Keyboard(&'static str, Option<&'static str>);
-
-    impl Interact<TestContext> for Keyboard {
-        type State = ();
-        type Response = Option<&'static str>;
-
-        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Self::Response {
-            let input = cx.keyboard()?;
-            if self.1.is_some_and(|text| input != KeyboardEvent::Text(text)) {
-                return None;
-            }
-            cx.claim_keyboard();
-            Some(self.0)
-        }
-    }
-
+fn keyboard_routes_by_tier_and_call_site() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let focused = Cell::new(None);
+    let extra_global = Cell::new(false);
     let build = |mut ui: Ui<'_>| {
         if let Some(key) = focused.get() {
             let target = ui.resolve(Scope::ROOT, key);
@@ -30,34 +17,89 @@ fn keyboard_input_bubbles_until_claimed() {
         } else {
             ui.clear_focus();
         }
+        // prepending a conditional call on the same node must not steal another call's event
+        let extra = extra_global
+            .get()
+            .then(|| ui.keyboard(KeyRoute::Global, "z"))
+            .flatten()
+            .map(|_| "extra");
+        let shortcut = ui
+            .keyboard(KeyRoute::Global, Modifiers::CONTROL | Key::Character('s'))
+            .map(|_| "save");
+        let global = ui.keyboard(KeyRoute::Global, ..).map(|_| "global");
         let mut root = ui.layout(Overlay);
-        let mut branch = |parent_key, parent, child_key, child| {
-            let mut branch = root.child().key(Scope::ROOT, parent_key).ui();
-            let parent = branch.interact(Keyboard(parent, None));
-            let child = branch
-                .layout(Overlay)
-                .child()
-                .key(Scope::ROOT, child_key)
-                .ui()
-                .interact(Keyboard(child, Some(child)));
-            [parent, child]
-        };
-        let [a, b] = branch(1, "a", 2, "b");
-        let [c, d] = branch(3, "c", 4, "d");
-        let mut handled = [a, b, c, d].into_iter().flatten();
+        let mut branch = root.child().key(Scope::ROOT, 1).ui();
+        let bubble = branch.keyboard(KeyRoute::Bubble, ..).map(|_| "bubble");
+        let leaf = branch
+            .layout(Overlay)
+            .child()
+            .key(Scope::ROOT, 2)
+            .ui()
+            .keyboard(KeyRoute::Focused, "a")
+            .map(|_| "leaf");
+        let mut handled = [extra, shortcut, global, bubble, leaf].into_iter().flatten();
         let winner = handled.next();
         assert_eq!(handled.next(), None, "input was handled more than once");
         winner
     };
     assert_eq!(render(&mut tree, &mut context, build), None);
     let mut next = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], build);
-    assert_eq!(next(Input::Text("b".into())), Some("b"));
-    assert_eq!(next(Input::Text("d".into())), Some("a"));
-    focused.set(Some(4));
+    assert_eq!(next(Input::Text("x".into())), Some("global"));
+    assert_eq!(
+        next(Input::Key(KeyInput {
+            modifiers: Modifiers::CONTROL,
+            ..KeyInput::new(Key::Character('s'))
+        })),
+        Some("save")
+    );
+    // flipping the conditional call on the same frame still delivers to the winning call site
+    extra_global.set(true);
+    assert_eq!(next(Input::Text("x".into())), Some("global"));
+    assert_eq!(next(Input::Text("z".into())), Some("extra"));
+    // focused leaf claims matched input, unmatched bubbles to parent
+    focused.set(Some(2));
     next(Input::None);
-    assert_eq!(next(Input::Text("d".into())), Some("d"));
-    assert_eq!(next(Input::Text("x".into())), Some("c"));
+    assert_eq!(next(Input::Text("a".into())), Some("leaf"));
+    assert_eq!(next(Input::Text("x".into())), Some("bubble"));
     assert_eq!(next(Input::MouseLeave), None);
+}
+
+#[test]
+fn keyboard_respects_moved_floor_and_pointer_hits() {
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let build = |mut ui: Ui<'_>| {
+        let bg_bubble = ui.keyboard(KeyRoute::Bubble, ..).map(|_| "bg");
+        let mut root = ui.layout(Overlay);
+        let hovered = {
+            let mut under = root.child().ui();
+            under.constrain(Constraints::tight(Size::uniform(100.0)));
+            under.interact(Hover)
+        };
+        // keyboard-only overlay node does not block pointer hits underneath
+        let mut key_only = root.child().key(Scope::ROOT, 1).ui();
+        key_only
+            .constrain(Constraints::tight(Size::uniform(100.0)))
+            .parent(Id::ROOT)
+            .z_index(1);
+        key_only.focus();
+        let moved_key = key_only
+            .keyboard(KeyRoute::Focused, [Key::Enter, Key::Tab])
+            .map(|_| "moved");
+        (hovered, bg_bubble.or(moved_key))
+    };
+    render(&mut tree, &mut context, build);
+    let mut next = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], build);
+    assert!(
+        next(Input::MouseMove {
+            position: Point::new(50.0, 50.0),
+            modifiers: Modifiers::NONE,
+        })
+        .0,
+        "keyboard-only node blocked pointer hover"
+    );
+    // unmatched key in moved node does not bubble past its floor to root
+    assert_eq!(next(Input::Key(KeyInput::new(Key::Escape))).1, None);
+    assert_eq!(next(Input::Key(KeyInput::new(Key::Enter))).1, Some("moved"));
 }
 
 /// whether the pointer is over this widget
@@ -73,17 +115,24 @@ impl<C: Context> Interact<C> for Hover {
     }
 }
 
-/// claims a contact as it ends, reporting whether the claim held
+/// captures a contact as it ends, reporting whether this slot captured it
 #[derive(Clone, Copy)]
-struct ClaimEnded;
+struct CaptureEnded;
 
-impl<C: Context> Interact<C> for ClaimEnded {
+impl<C: Context> Interact<C> for CaptureEnded {
     type State = ();
     type Response = bool;
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
-        let ended = cx.contacts().find(|contact| contact.phase == Ended);
-        ended.is_some_and(|mut contact| contact.claim())
+        cx.contacts().any(|contact| contact.phase == Ended && contact.owned)
+    }
+
+    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+        for contact in cx.contacts() {
+            if contact.phase == Ended {
+                cx.capture(contact.id);
+            }
+        }
     }
 }
 
@@ -102,7 +151,7 @@ impl<C: Context> Interact<C> for Wheel {
     }
 }
 
-/// claims two contacts and reports their distance
+/// captures two contacts and reports their distance
 #[derive(Clone, Copy)]
 struct Pinch;
 
@@ -111,14 +160,24 @@ impl<C: Context<Scalar = f32>> Interact<C> for Pinch {
     type Response = Option<f32>;
 
     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Option<f32> {
-        let mut free = cx.contacts().filter(|contact| contact.free);
-        let [mut a, mut b] = [free.next()?, free.next()?];
+        let mut owned = cx.contacts().filter(|contact| contact.owned);
+        let [a, b] = [owned.next()?, owned.next()?];
         if a.phase == Cancelled || b.phase == Cancelled {
             return None;
         }
-        a.capture();
-        b.capture();
         Some((b.position.x - a.position.x).hypot(b.position.y - a.position.y))
+    }
+
+    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, f32>) {
+        let mut pending = cx.contacts();
+        let (Some(a), Some(b)) = (pending.next(), pending.next()) else {
+            return;
+        };
+        if a.phase == Cancelled || b.phase == Cancelled {
+            return;
+        }
+        cx.capture(a.id);
+        cx.capture(b.id);
     }
 }
 
@@ -187,18 +246,19 @@ fn deepest_gesture_captures_first() {
 }
 
 #[test]
-fn gestures_on_one_widget_share_captures() {
+fn gestures_on_one_widget_own_captures_separately() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
     let build = |mut ui: Ui<'_>| {
-        ui.interact(CAPTURE);
-        ui.interact(Pinch)
+        let watch = ui.interact(WATCH)[0];
+        let pinch = ui.interact(Pinch);
+        (watch, pinch)
     };
     render(&mut tree, &mut context, &build);
     let mut step = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], &build);
-    assert_eq!(step(pointer(Some(1), Down, [10.0, 10.0])), None);
-    // the pinch still sees the fingers its widget captured
-    assert_eq!(step(pointer(Some(2), Down, [20.0, 10.0])), Some(10.0));
-    assert_eq!(step(pointer(Some(1), Move, [0.0, 10.0])), Some(20.0));
+    assert!(step(pointer(Some(1), Down, [10.0, 10.0])).0.is_some());
+    // once pinch captures both fingers, the sibling slot on the same widget stops seeing them
+    assert_eq!(step(pointer(Some(2), Down, [20.0, 10.0])), (None, Some(10.0)));
+    assert_eq!(step(pointer(Some(1), Move, [0.0, 10.0])), (None, Some(20.0)));
 }
 
 #[test]
@@ -312,29 +372,29 @@ fn named_kinds_follow_reordered_nodes() {
 #[test]
 fn kind_order_follows_requests() {
     let (mut tree, mut context) = tree(Size::uniform(200.0));
-    let claim_first = Cell::new(true);
+    let capture_first = Cell::new(true);
     let build = |mut ui: Ui<'_>| {
-        let capture = Watch(|contact| contact.phase == Ended);
-        if claim_first.get() {
-            let claimed = ui.interact(ClaimEnded);
-            ui.interact(capture);
-            claimed
+        let watch = Watch(|contact| contact.phase == Ended);
+        if capture_first.get() {
+            let won = ui.interact(CaptureEnded);
+            ui.interact(watch);
+            won
         } else {
-            ui.interact(capture);
-            ui.interact(ClaimEnded)
+            ui.interact(watch);
+            ui.interact(CaptureEnded)
         }
     };
     for first in [true, false] {
-        claim_first.set(first);
+        capture_first.set(first);
         render(&mut tree, &mut context, &build);
-        let claimed = render_inputs(
+        let won = render_inputs(
             &mut tree,
             &mut context,
             Duration::ZERO,
             [pointer(Some(1), Down, [10.0, 10.0]), pointer(Some(1), Up, [10.0, 10.0])],
             &build,
         );
-        assert_eq!(claimed, first);
+        assert_eq!(won, first);
     }
 }
 
@@ -543,13 +603,18 @@ fn removed_scroll_owner_keeps_its_sequence() {
 fn focus_within_reads_the_previous_layout() {
     let (mut tree, mut context) = tree(Size::uniform(100.0));
     let focus = Cell::new(false);
+    let moved = Cell::new(false);
     let child = Cell::new(None);
     let seen = Cell::new(None);
     let build = |ui: Ui<'_>| {
-        let mut list = ui.layout(Rects);
+        let mut root = ui.layout(Rects);
+        let mut list = root.child().item(Rect::new(0.0, 0.0, 100.0, 100.0)).layout(Rects);
         // before any child is built
         seen.set(list.focus_within());
         let mut field = list.child().item(Rect::new(0.0, 0.0, 10.0, 10.0)).ui();
+        if moved.get() {
+            field.parent(Id::ROOT);
+        }
         field.interact(WATCH);
         child.set(Some(field.id()));
         if focus.get() {
@@ -562,6 +627,10 @@ fn focus_within_reads_the_previous_layout() {
     focus.set(false);
     render(&mut tree, &mut context, &build);
     assert!(seen.get().is_some() && seen.get() == child.get());
+    moved.set(true);
+    render(&mut tree, &mut context, &build);
+    render(&mut tree, &mut context, &build);
+    assert_eq!(seen.get(), None);
 }
 
 #[test]
@@ -633,4 +702,103 @@ fn unmounted_target_cancels_pending_contact() {
     step(Input::None);
     // the ancestor does not inherit the contact
     assert_eq!(step(pointer(Some(1), Move, [30.0, 10.0])), None);
+}
+
+#[test]
+fn compacting_state_preserves_surviving_interactions() {
+    #[derive(Clone, Copy)]
+    struct Large(u64);
+
+    impl<C: Context<Scalar = f32>> Interact<C> for Large {
+        type State = [u64; 8];
+        type Response = (u64, u64);
+
+        fn update(&self, state: &mut [u64; 8], _: &mut InteractCx<'_, f32>) -> (u64, u64) {
+            state[0] += 1;
+            state[7] = self.0;
+            (state[7], state[0])
+        }
+    }
+
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let mut step = |count: usize| {
+        render(&mut tree, &mut context, |ui: Ui<'_>| {
+            let mut root = ui.layout(Overlay);
+            let mut first = (0, 0);
+            for index in 0..count {
+                let value = root
+                    .child()
+                    .key(Scope::ROOT, index)
+                    .ui()
+                    .interact(Large(index as u64 + 10));
+                if index == 0 {
+                    first = value;
+                }
+            }
+            first
+        })
+    };
+
+    assert_eq!(step(128), (10, 1));
+    // dropping almost all slots triggers compaction while keeping the surviving slot's state
+    assert_eq!(step(1), (10, 2));
+    assert_eq!(step(1), (10, 3));
+    // clearing all slots resets storage cleanly
+    assert_eq!(step(0), (0, 0));
+    assert_eq!(step(1), (10, 1));
+}
+
+#[test]
+fn capture_takes_contact_from_descendants_and_ancestors() {
+    /// whether a contact is free, capturing pending contacts when set
+    #[derive(Clone, Copy)]
+    struct Take(bool);
+
+    impl<C: Context> Interact<C> for Take {
+        type State = ();
+        type Response = bool;
+
+        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+            cx.contacts().next().is_some()
+        }
+
+        fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+            if !self.0 {
+                return;
+            }
+            for contact in cx.contacts() {
+                cx.capture(contact.id);
+            }
+        }
+    }
+
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let takes = Cell::new([false; 2]);
+    // free contacts of the outer, middle and inner widgets
+    let build = |mut ui: Ui<'_>| {
+        let outer = ui.interact(Take(false));
+        let mut layout = ui.layout(Overlay);
+        let mut middle = layout.child().ui();
+        let between = middle.interact(Take(takes.get()[0]));
+        let mut layout = middle.layout(Overlay);
+        let mut inner = layout.child().ui();
+        let within = inner.interact(Take(takes.get()[1]));
+        inner.insert(Fill('B', Size::uniform(200.0)));
+        [outer, between, within]
+    };
+    render(&mut tree, &mut context, &build);
+    let mut step = |input| render_inputs(&mut tree, &mut context, Duration::ZERO, [input], &build);
+    for (touch, taking, down, moved) in [
+        (1, [false, false], [true, true, true], [true, true, true]),
+        // middle capturing removes the contact from both descendants and ancestors
+        (2, [true, false], [false, true, false], [false, true, false]),
+        // the innermost widget to capture wins
+        (3, [true, true], [false, false, true], [false, false, true]),
+    ] {
+        takes.set(taking);
+        step(Input::None);
+        assert_eq!(step(pointer(Some(touch), Down, [10.0, 10.0])), down);
+        assert_eq!(step(pointer(Some(touch), Move, [30.0, 10.0])), moved);
+        step(pointer(Some(touch), Up, [30.0, 10.0]));
+    }
 }

@@ -1,8 +1,8 @@
 use std::{hint::black_box, time::Duration};
 
 use blit::{
-    Animation, Context, Easing, FrameInfo, Interact, InteractCx, Layout, LayoutCx, Motion, Point, Scope, Size, Spring,
-    Tree, Tween, Ui, input::Input,
+    Animation, Context, Easing, Interact, InteractCx, Layout, LayoutCx, Motion, Point, Scope, Size, Spring, Tree,
+    Tween, Ui, input::Input,
 };
 
 #[global_allocator]
@@ -49,7 +49,7 @@ fn motion_spring_size(bencher: divan::Bencher, count: usize) {
 
 #[divan::bench(args = [100, 1000])]
 fn build_passive(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
         build(&mut tree, count, |mut ui, _| {
             ui.insert(());
@@ -59,27 +59,21 @@ fn build_passive(bencher: divan::Bencher, count: usize) {
 
 #[divan::bench(args = [100, 1000])]
 fn build_explicit_ids(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            Duration::ZERO,
-            Input::None,
-            |ui: Ui<'_, ()>| {
-                let mut root = ui.layout(Stack::default());
-                for index in 0..count {
-                    root.child().key(Scope::ROOT, index).insert(());
-                }
-            },
-        );
+        tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+            let mut root = ui.layout(Stack::default());
+            for index in 0..count {
+                root.child().key(Scope::ROOT, index).insert(());
+            }
+        });
         black_box(&tree);
     });
 }
 
 #[divan::bench(args = [100, 1000])]
 fn build_interactive(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
         build(&mut tree, count, |mut ui, _| {
             black_box(ui.interact(Hover));
@@ -89,7 +83,7 @@ fn build_interactive(bencher: divan::Bencher, count: usize) {
 
 #[divan::bench(args = [100, 1000])]
 fn build_motions(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
         build(&mut tree, count, |mut ui, _| {
             ui.motion(Motion::new(Tween::new(1.0, Easing::LINEAR))).insert(());
@@ -100,29 +94,23 @@ fn build_motions(bencher: divan::Bencher, count: usize) {
 #[divan::bench(args = [100, 1000])]
 fn build_named_parent(bencher: divan::Bencher, count: usize) {
     let bench_root = 1000;
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            Duration::ZERO,
-            Input::None,
-            |ui: Ui<'_, ()>| {
-                let mut outer = ui.layout(Stack::default());
-                let mut root = outer.child().key(Scope::ROOT, bench_root).layout(Stack::default());
-                let target = root.id();
-                for _ in 0..count {
-                    root.child().ui().parent(target).insert(());
-                }
-            },
-        );
+        tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+            let mut outer = ui.layout(Stack::default());
+            let mut root = outer.child().key(Scope::ROOT, bench_root).layout(Stack::default());
+            let target = root.id();
+            for _ in 0..count {
+                root.child().ui().parent(target).insert(());
+            }
+        });
         black_box(&tree);
     });
 }
 
 #[divan::bench(args = [100, 1000])]
 fn build_and_layout(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
         build(&mut tree, count, |mut ui, _| {
             ui.insert(());
@@ -134,7 +122,7 @@ fn build_and_layout(bencher: divan::Bencher, count: usize) {
 
 #[divan::bench(args = [100, 1000])]
 fn build_interactive_and_layout(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
         build(&mut tree, count, |mut ui, _| {
             black_box(ui.interact(Hover));
@@ -146,7 +134,7 @@ fn build_interactive_and_layout(bencher: divan::Bencher, count: usize) {
 
 #[divan::bench]
 fn build_interactive_after_peak(bencher: divan::Bencher) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     build(&mut tree, 100_000, |mut ui, _| {
         black_box(ui.interact(Hover));
     });
@@ -162,61 +150,42 @@ fn build_interactive_after_peak(bencher: divan::Bencher) {
 
 #[divan::bench(args = [1000])]
 fn build_areas_and_layout(bencher: divan::Bencher, count: usize) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     bencher.bench_local(|| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            Duration::ZERO,
-            Input::None,
-            |mut ui: Ui<'_, ()>| {
-                for index in 0..10 {
-                    let id = ui.resolve(Scope::ROOT, index);
-                    black_box(ui.node(id).area());
-                }
-                let mut root = ui.layout(Stack::default());
-                for index in 0..count {
-                    root.child().key(Scope::ROOT, index).insert(());
-                }
-            },
-        );
+        tree.build(&mut (), Duration::ZERO, Input::None, |mut ui: Ui<'_, ()>| {
+            for index in 0..10 {
+                let id = ui.resolve(Scope::ROOT, index);
+                black_box(ui.node(id).area());
+            }
+            let mut root = ui.layout(Stack::default());
+            for index in 0..count {
+                root.child().key(Scope::ROOT, index).insert(());
+            }
+        });
         tree.layout(&mut ());
         black_box(&tree);
     });
 }
 
 fn build(tree: &mut Tree<()>, count: usize, mut child: impl for<'a> FnMut(Ui<'a, ()>, usize)) {
-    tree.build(
-        &mut (),
-        FrameInfo::new(Size::uniform(1000.0)),
-        Duration::ZERO,
-        Input::None,
-        |ui: Ui<'_, ()>| {
-            let mut root = ui.layout(Stack::default());
-            for index in 0..count {
-                child(root.child().ui(), index);
-            }
-        },
-    );
+    tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+        let mut root = ui.layout(Stack::default());
+        for index in 0..count {
+            child(root.child().ui(), index);
+        }
+    });
     black_box(tree);
 }
 
 fn animate(bencher: divan::Bencher, count: usize, animation: Animation) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     let mut elapsed = Duration::ZERO;
     let mut render = |elapsed: Duration, target: f32| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            elapsed,
-            Input::None,
-            |mut ui: Ui<'_, ()>| {
-                for index in 0..count {
-                    let id = ui.resolve(Scope::ROOT, index);
-                    black_box(ui.node(id).animate(target, animation).value());
-                }
-            },
-        );
+        tree.build(&mut (), elapsed, Input::None, |ui: Ui<'_, ()>| {
+            for _ in 0..count {
+                black_box(ui.animate(target, animation).value());
+            }
+        });
         tree.layout(&mut ());
         black_box(&tree);
     };
@@ -229,7 +198,7 @@ fn animate(bencher: divan::Bencher, count: usize, animation: Animation) {
 }
 
 fn motions(bencher: divan::Bencher, count: usize, animation: Animation, size: bool) {
-    let mut tree = Tree::default();
+    let mut tree = Tree::new(Size::uniform(1000.0));
     let mut elapsed = Duration::ZERO;
     let config = Motion {
         animation,
@@ -242,21 +211,15 @@ fn motions(bencher: divan::Bencher, count: usize, animation: Animation, size: bo
         },
     };
     let mut render = |elapsed: Duration, target: f32| {
-        tree.build(
-            &mut (),
-            FrameInfo::new(Size::uniform(1000.0)),
-            elapsed,
-            Input::None,
-            |ui: Ui<'_, ()>| {
-                let mut root = ui.layout(Stack {
-                    size: Size::uniform(if size { target } else { 10.0 }),
-                    position: if size { Point::ZERO } else { Point::new(target, target) },
-                });
-                for index in 0..count {
-                    root.child().key(Scope::ROOT, index).ui().motion(config).insert(());
-                }
-            },
-        );
+        tree.build(&mut (), elapsed, Input::None, |ui: Ui<'_, ()>| {
+            let mut root = ui.layout(Stack {
+                size: Size::uniform(if size { target } else { 10.0 }),
+                position: if size { Point::ZERO } else { Point::new(target, target) },
+            });
+            for index in 0..count {
+                root.child().key(Scope::ROOT, index).ui().motion(config).insert(());
+            }
+        });
         tree.layout(&mut ());
         black_box(&tree);
     };

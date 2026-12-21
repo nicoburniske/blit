@@ -10,11 +10,12 @@ pub struct Timer<'a> {
 impl Timer<'_> {
     /// fraction of the current period elapsed in `0..=1`
     ///
-    /// reading it wakes every frame while the timer runs
-    pub fn phase(&self) -> f32 {
+    /// while running, wakes after `interval` or at the period end, whichever is sooner
+    pub fn phase(&self, interval: Duration) -> f32 {
         let now = self.now;
+        let interval = interval.as_nanos().min(u64::MAX as u128) as u64;
         self.timers.with_mut(self.index, |state| {
-            state.live = true;
+            state.due = state.due.min(now.saturating_add(interval));
             if state.once && state.count != 0 {
                 return 1.0;
             }
@@ -77,12 +78,12 @@ pub struct TimerState {
     // next deadline while running, remaining time while paused
     next: u64,
     period: u64,
+    // earliest wake requested by phase this frame
+    due: u64,
     count: u32,
     once: bool,
     paused: bool,
     fired: bool,
-    // phase was read this frame
-    live: bool,
 }
 
 impl TimerState {
@@ -101,11 +102,11 @@ impl TimerState {
         let index = timers.resolve(Call::new(target, location), || Self {
             next: now.saturating_add(period),
             period,
+            due: u64::MAX,
             count: 0,
             once,
             paused: false,
             fired: false,
-            live: false,
         });
         timers.with_mut(index, |timer| {
             // a changed period or repetition starts over while keeping pause state
@@ -114,7 +115,7 @@ impl TimerState {
                 timer.once = once;
                 timer.reset(now);
             }
-            timer.live = false;
+            timer.due = u64::MAX;
             timer.fired = timer.is_running() && now >= timer.next;
             if timer.fired {
                 let periods = if once { 1 } else { (now - timer.next) / period + 1 };
@@ -125,9 +126,9 @@ impl TimerState {
         Timer { timers, index, now }
     }
 
-    /// when this timer next needs a frame, which is `now` while its phase is read
-    pub fn next_wake(&self, now: u64) -> Option<u64> {
-        self.is_running().then_some(if self.live { now } else { self.next })
+    /// when this timer next needs a frame
+    pub fn next_wake(&self) -> Option<u64> {
+        self.is_running().then_some(self.next.min(self.due))
     }
 }
 

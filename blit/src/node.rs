@@ -44,6 +44,8 @@ pub struct StoredNode {
     pub item: BumpId,
     pub target: NodeId,
     pub interactive: bool,
+    // set by Ui::parent, input inside does not bubble past this node
+    pub moved: bool,
 }
 
 // settings most nodes leave unset, kept apart so nodes stay small

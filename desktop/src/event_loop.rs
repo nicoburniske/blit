@@ -4,7 +4,7 @@ use std::{
 };
 
 use blit::{
-    FrameInfo, LogicalPoint, Size, Tree,
+    LogicalPoint, LogicalSize, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use blit_executor::LocalExecutor;
@@ -94,19 +94,22 @@ impl<A: Application> Session<A> {
                     });
                     let (app, mut context) = init(input, executor.root(), window.clone())?;
                     let desktop = context.as_mut();
-                    desktop.graphics.set_scale(window.scale_factor() as f32);
+                    let scale = window.scale_factor() as f32;
+                    desktop.graphics.set_scale(scale);
                     let stages = Stages {
                         build: desktop.profiler.register("build"),
                         layout: desktop.profiler.register("layout"),
                         paint: desktop.profiler.register("paint"),
                     };
                     desktop.graphics.register_profiler(&mut desktop.profiler);
+                    let mut tree = Tree::new(logical_size(size, scale));
+                    tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
                     let mut runner = Runner {
                         app,
                         executor,
                         context,
                         stages,
-                        tree: Tree::default(),
+                        tree,
                         proxy,
                         window,
                         ui_scale: 1.0,
@@ -291,6 +294,7 @@ impl<A: Application> Runner<A> {
             self.render_deferred = true;
             return;
         }
+        self.tree.set_size(logical_size(size, self.scale()));
         let time = self.started_at.elapsed();
         if self.inputs.is_empty()
             && self.tree.next_wake().is_none_or(|wake| wake > time)
@@ -299,8 +303,6 @@ impl<A: Application> Runner<A> {
         {
             return;
         }
-        let scale = self.scale();
-        let info = FrameInfo::new(Size::new(size.width as f32 / scale, size.height as f32 / scale));
         let no_input = self.inputs.is_empty().then_some(Input::None);
         let stages = self.stages;
         {
@@ -310,7 +312,7 @@ impl<A: Application> Runner<A> {
         }
         for input in self.inputs.drain(..).chain(no_input) {
             self.tree
-                .build(&mut self.context, info, time, input, |ui: blit::Ui<'_, A::Context>| {
+                .build(&mut self.context, time, input, |ui: blit::Ui<'_, A::Context>| {
                     self.app.build(ui)
                 });
             let desktop = self.context.as_mut();
@@ -640,4 +642,8 @@ fn logical_position(position: PhysicalPosition<f64>, scale_factor: f32) -> Logic
         x: (position.x / scale_factor as f64) as f32,
         y: (position.y / scale_factor as f64) as f32,
     }
+}
+
+fn logical_size(size: PhysicalSize<u32>, scale_factor: f32) -> LogicalSize {
+    LogicalSize::new(size.width as f32 / scale_factor, size.height as f32 / scale_factor)
 }

@@ -107,6 +107,6 @@ impl Dock {
             );
         }
         controls(toolbar.child().ui(), self.selected);
-        phase.phase()
+        phase.phase(Duration::ZERO)
     }
 }
