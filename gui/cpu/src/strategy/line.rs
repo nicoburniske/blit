@@ -88,10 +88,9 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                 next += 1;
             }
             if self.active.is_empty() {
-                line = self
-                    .starts
-                    .get(next)
-                    .map_or(ranges_valid_until, |&(start, _)| start.max(line + 1).min(ranges_valid_until));
+                line = self.starts.get(next).map_or(ranges_valid_until, |&(start, _)| {
+                    start.max(line + 1).min(ranges_valid_until)
+                });
                 continue;
             }
 
@@ -206,7 +205,12 @@ impl<B: PixelBuffer> RenderStrategy<B> for Scanline {
                     let pixels = buffer.write_line(line as usize, x as usize..draw.range.end as usize);
                     match draw.row {
                         Row::Fill(BandFill::Solid(color)) => B::Pixel::blend_slice(pixels, color),
-                        Row::Fill(BandFill::Bordered { border, fill, left, right }) => {
+                        Row::Fill(BandFill::Bordered {
+                            border,
+                            fill,
+                            left,
+                            right,
+                        }) => {
                             B::Pixel::blend_slice(&mut pixels[..left], border);
                             B::Pixel::blend_slice(&mut pixels[left..right], fill);
                             B::Pixel::blend_slice(&mut pixels[right..], border);

@@ -27,9 +27,7 @@ impl<T> Arena<T> {
     pub fn insert_with(&mut self, create: impl FnOnce(Index<T>) -> T) -> Index<T> {
         if let Some(slot) = self.slots.get_mut(self.free_head as usize) {
             let generation = slot.generation | 1;
-            let id = Index::from(
-                NonZeroU64::new((u64::from(generation) << 32) | u64::from(self.free_head)).unwrap(),
-            );
+            let id = Index::from(NonZeroU64::new((u64::from(generation) << 32) | u64::from(self.free_head)).unwrap());
             let value = create(id);
             // the free list contains only vacant slots
             self.free_head = unsafe { slot.data.next_free };

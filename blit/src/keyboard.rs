@@ -136,9 +136,7 @@ impl KeyRouter {
     ) {
         self.winner = None;
         if let Some(event) = keyboard_event(input) {
-            let focused = focused
-                .and_then(|id| slots.node(id))
-                .map(|node| node.index() as u32);
+            let focused = focused.and_then(|id| slots.node(id)).map(|node| node.index() as u32);
             let floor = focused.map_or(0, |node| interact::floor(nodes, node));
             let mut best: Option<((u8, u32), Call)> = None;
             for slot in &self.slots {

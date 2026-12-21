@@ -28,12 +28,17 @@
             {
               name = "pre-commit";
               path = pkgs.writeShellScript "pre-commit" ''
+                set -euo pipefail
+                failed=0
                 for f in $(git diff --cached --name-only --diff-filter=ACM -- '*.rs'); do
-                  git show ":$f" | ${rust}/bin/rustfmt --check --edition 2024 || {
+                  out=$(git show ":$f" | ${rust}/bin/rustfmt --check --edition 2024)
+                  if [ -n "$out" ]; then
+                    echo "$out"
                     echo "unformatted: $f" >&2
-                    exit 1
-                  }
+                    failed=1
+                  fi
                 done
+                exit "$failed"
               '';
             }
           ];

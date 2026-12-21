@@ -257,8 +257,7 @@ impl Application for App {
                 let fps = fps.map(|fps| scratch.fmt(format_args!("{fps:03.0}")));
                 let total = latest.map(|total| scratch.fmt(format_args!("{:5.2}", total.as_secs_f64() * 1000.0)));
                 badge.child().insert(
-                    Text::new(fps.as_deref().unwrap_or("---"))
-                        .style(text_style.weight(600).color(colors::TEXT)),
+                    Text::new(fps.as_deref().unwrap_or("---")).style(text_style.weight(600).color(colors::TEXT)),
                 );
                 badge
                     .child()
@@ -268,8 +267,7 @@ impl Application for App {
                     .item(flex::item().width(1.0).height(12.0))
                     .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));
                 badge.child().insert(
-                    Text::new(total.as_deref().unwrap_or("   --"))
-                        .style(text_style.weight(600).color(colors::TEXT)),
+                    Text::new(total.as_deref().unwrap_or("   --")).style(text_style.weight(600).color(colors::TEXT)),
                 );
                 badge
                     .child()
@@ -308,9 +306,7 @@ impl Application for App {
                 {
                     let mut table = popup.child().layout(grid::new(3).column_gap(18.0).row_gap(4.0));
                     table.child().insert(Text::new("stage").style(dim));
-                    table
-                        .child()
-                        .insert(Text::new("avg (ms)").style(bright).options(right));
+                    table.child().insert(Text::new("avg (ms)").style(bright).options(right));
                     table.child().insert(Text::new("p99 (ms)").style(bright).options(right));
                     for index in 0..=table.context().profiler.stages().len() {
                         let (name, stats) = match index {
@@ -1224,7 +1220,10 @@ fn panel() -> Rectangle<'static> {
 fn well() -> Rectangle<'static> {
     Rectangle::new()
         .background(LinearGradient::new(&colors::WELL_RECESSED).angle(90.0))
-        .border(Border::new(sz::BORDER, LinearGradient::new(&colors::RIM_INSET).angle(90.0)))
+        .border(Border::new(
+            sz::BORDER,
+            LinearGradient::new(&colors::RIM_INSET).angle(90.0),
+        ))
         .radius(sz::RADIUS_INNER)
 }
 

@@ -1,9 +1,6 @@
 use std::{io, time::Duration};
 
-use blit::{
-    Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size,
-    input::Key,
-};
+use blit::{Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size, input::Key};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 use blit_tui::{
     Ui,
