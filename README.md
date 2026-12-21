@@ -51,7 +51,7 @@ fn main() -> std::io::Result<()> {
 
     // runs every frame and rebuilds the whole ui
     blit_tui::run(|mut ui| {
-        // keyboard events route declaratively without stealing pointer hits
+        // keyboard events route declaratively
         let quit = ui.keyboard(KeyRoute::Global, "q");
         if quit.is_some() {
             ui.context_mut().quit = true;
