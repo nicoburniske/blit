@@ -529,7 +529,7 @@ impl<C: Context> Tree<C> {
             .values()
             .filter_map(Animator::start_time)
             .chain(self.motions.iter().filter_map(|state| state.animator.start_time()))
-            .chain(self.timers.values().filter_map(|timer| timer.next_wake(now)))
+            .chain(self.timers.values().filter_map(TimerState::next_wake))
             // a moving curve started in the past and needs a frame now
             .map(|wake| Duration::from_nanos(wake.max(now)))
             .chain(self.interaction.deadline)

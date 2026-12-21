@@ -76,7 +76,7 @@ fn initial_value_and_timer_phase() {
         let result = render_inputs(&mut tree, &mut context, time, [], |ui: Ui<'_>| {
             (
                 ui.animate(0.0, Tween::new(1.0, Easing::LINEAR)).initial(10.0).value(),
-                ui.timer(Duration::from_secs(1)).phase(),
+                ui.timer(Duration::from_secs(1)).phase(Duration::ZERO),
             )
         });
         assert_eq!(result, (value, phase), "{millis}ms");
@@ -104,7 +104,7 @@ fn repeated_calls_from_one_site_are_keyed_by_order() {
 }
 
 #[test]
-fn phase_wakes_every_frame_until_paused() {
+fn phase_wakes_until_paused() {
     let (mut tree, mut context) = tree(Size::uniform(10.0));
     let period = Duration::from_secs(1);
 
@@ -116,19 +116,20 @@ fn phase_wakes_every_frame_until_paused() {
         Reset,
     }
 
-    for (millis, action, expected, cycles, paused, active) in [
-        (0, Action::None, 0.0, 0, false, true),
-        (250, Action::Pause, 0.25, 0, true, false),
-        (750, Action::None, 0.25, 0, true, false),
-        (750, Action::Reset, 0.0, 0, true, false),
-        (1000, Action::None, 0.0, 0, true, false),
-        (1000, Action::Resume, 0.0, 0, false, true),
-        (1250, Action::None, 0.25, 0, false, true),
-        (2500, Action::Pause, 0.5, 1, true, false),
-        (3000, Action::Resume, 0.5, 1, false, true),
-        (3750, Action::None, 0.25, 2, false, true),
-        (4000, Action::Reset, 0.0, 0, false, true),
-        (4250, Action::None, 0.25, 0, false, true),
+    for (millis, action, interval, expected, cycles, paused, wake) in [
+        (0, Action::None, 0, 0.0, 0, false, Some(0)),
+        (250, Action::Pause, 0, 0.25, 0, true, None),
+        (750, Action::None, 0, 0.25, 0, true, None),
+        (750, Action::Reset, 0, 0.0, 0, true, None),
+        (1000, Action::None, 0, 0.0, 0, true, None),
+        (1000, Action::Resume, 0, 0.0, 0, false, Some(1000)),
+        (1250, Action::None, 200, 0.25, 0, false, Some(1450)),
+        (1900, Action::None, 200, 0.9, 0, false, Some(2000)),
+        (2500, Action::Pause, 0, 0.5, 1, true, None),
+        (3000, Action::Resume, 0, 0.5, 1, false, Some(3000)),
+        (3750, Action::None, 0, 0.25, 2, false, Some(3750)),
+        (4000, Action::Reset, 0, 0.0, 0, false, Some(4000)),
+        (4250, Action::None, 0, 0.25, 0, false, Some(4250)),
     ] {
         for step in [action, Action::None] {
             let (value, count, is_paused) = render_inputs(
@@ -146,13 +147,12 @@ fn phase_wakes_every_frame_until_paused() {
                         Action::Resume => anim.set_paused(false),
                         Action::Reset => anim.reset(),
                     }
-                    (anim.phase(), anim.count(), anim.paused())
+                    (anim.phase(Duration::from_millis(interval)), anim.count(), anim.paused())
                 },
             );
             assert_eq!((value, count, is_paused), (expected, cycles, paused), "{millis}ms");
         }
-        let wake = active.then_some(Duration::from_millis(millis));
-        assert_eq!(tree.next_wake(), wake, "{millis}ms");
+        assert_eq!(tree.next_wake(), wake.map(Duration::from_millis), "{millis}ms");
     }
 }
 

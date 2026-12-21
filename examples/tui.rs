@@ -797,7 +797,7 @@ impl Default for WidgetsPage {
 
 impl WidgetsPage {
     fn build(&mut self, ui: Ui<'_>) {
-        let phase = ui.interval(Duration::from_secs(3)).phase();
+        let phase = ui.interval(Duration::from_secs(3)).phase(Duration::from_millis(33));
         let ratio = (phase * std::f32::consts::TAU).sin() * 0.25 + 0.5;
         for (x, value) in self.sparkline.iter_mut().enumerate() {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;
