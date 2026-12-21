@@ -516,9 +516,32 @@ fn rasterize_edge(cells: &mut [f32], touched: &mut [u32], width: usize, top: usi
 
 /// strokes each flattened subpath as rails offset along the curve's normals, joined and capped,
 /// so the outline is a union of closed pieces that all wind the same way
-fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke, half: f32, step: f32, emit: &mut F) {
+fn stroke_path<F: FnMut(Vec2, Vec2)>(
+    flatten: Flatten<'_>,
+    stroke: path::Stroke<'_>,
+    half: f32,
+    step: f32,
+    emit: &mut F,
+) {
     // a miter longer than the limit times the width bevels instead
     let miter_denom = 2.0 / (stroke.miter_limit * stroke.miter_limit);
+    // an odd dash pattern repeats once more so its dashes and gaps alternate,
+    // and one finer than the tolerance draws solid
+    let (dash, scale) = (stroke.dash, flatten.scale);
+    let cycle = dash.iter().sum::<f32>() * if dash.len() % 2 == 1 { 2.0 } else { 1.0 };
+    let dashed = cycle * scale > TOLERANCE && cycle.is_finite() && dash.iter().all(|&length| length >= 0.0);
+    // each subpath starts the pattern at the offset as its entry, the length left in it, and whether it draws
+    let initial = if dashed {
+        let mut offset = stroke.dash_offset - cycle * math::floorf(stroke.dash_offset / cycle);
+        let (mut index, mut on) = (0, true);
+        while offset > 0.0 && offset >= dash[index] {
+            offset -= dash[index];
+            (index, on) = ((index + 1) % dash.len(), !on);
+        }
+        (index, (dash[index] - offset) * scale, on)
+    } else {
+        (0, 0.0, true)
+    };
 
     // clockwise arcs of at most half a turn split into equal steps of at most step,
     // optionally mirrored through the center
@@ -545,7 +568,7 @@ fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke,
 
     // the outer side takes the join and the inner side closes through the center
     // a straight reversal has no inner side so the left one takes the join alone
-    let emit_join = |p: Vec2, n0: Vec2, n1: Vec2, join: Join, emit: &mut F| {
+    let emit_join = |p: Vec2, n0: Vec2, n1: Vec2, emit: &mut F| {
         let ((a, b), (c, d)) = if n0.cross(n1) <= 0.0 {
             ((n0, n1), (-n1, -n0))
         } else {
@@ -555,7 +578,7 @@ fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke,
         emit(p, p + d * half);
         let (p0, p1) = (p + a * half, p + b * half);
         let denom = 1.0 + a.dot(b);
-        match join {
+        match stroke.join {
             Join::Miter if denom > 1e-6 && denom >= miter_denom => {
                 let miter = p + (a + b) * (half / denom);
                 emit(p0, miter);
@@ -608,12 +631,15 @@ fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke,
         Vec2::new(-v.y, v.x) * (1.0 / v.length())
     };
 
-    // the subpath start with its first normal, and the last point with its normal
-    let (mut start, mut first) = (Vec2::new(0.0, 0.0), None);
-    let (mut p, mut last) = (Vec2::new(0.0, 0.0), None);
+    // a solid subpath's start with its normal, the last point, and the normal its rails end with while drawing
+    let (mut first, mut p, mut last) = (None, Vec2::new(0.0, 0.0), None);
+    let (mut index, mut remaining, mut on) = initial;
     for event in flatten {
         match event {
-            Flat::Start(point) => (start, first, p, last) = (point, None, point, None),
+            Flat::Start(point) => {
+                (first, p, last) = (None, point, None);
+                (index, remaining, on) = initial;
+            }
             Flat::Points(mut points) => {
                 let head = points.tangent();
                 // the curve's normal at p and the normal its rails end with, known once the first piece is
@@ -625,9 +651,12 @@ fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke,
                     }
                     let (n0, rail) = normals.unwrap_or_else(|| {
                         let n0 = normal(head, points.inv, d);
-                        match last {
-                            Some(last) => emit_join(p, last, n0, stroke.join, emit),
-                            None => first = Some(n0),
+                        if on {
+                            match last {
+                                Some(last) => emit_join(p, last, n0, emit),
+                                None if dashed => emit_cap(p, -n0, emit),
+                                None => first = Some((p, n0)),
+                            }
                         }
                         (n0, n0)
                     });
@@ -641,32 +670,64 @@ fn stroke_path<F: FnMut(Vec2, Vec2)>(flatten: Flatten<'_>, stroke: path::Stroke,
                         let chord = normal(d, 0.0, d);
                         (chord, chord)
                     };
-                    if rail != from {
+                    if on && rail != from {
                         emit_turn(p, rail, from, emit);
                     }
-                    emit(p + from * half, b + to * half);
-                    emit(b - to * half, p - from * half);
+                    // dashes end and start where the pattern falls along the piece, on its rails exactly
+                    let (mut q, mut m) = (p, from);
+                    if dashed {
+                        let length = d.length();
+                        let mut at = 0.0;
+                        loop {
+                            // dashes end on a piece's end but start within the next piece, along it
+                            let next = at + remaining;
+                            if next > length || next == length && !on {
+                                break;
+                            }
+                            at = next;
+                            let t = at / length;
+                            let (q1, m1) = (p + d * t, from + (to - from) * t);
+                            if on {
+                                emit(q + m * half, q1 + m1 * half);
+                                emit(q1 - m1 * half, q - m * half);
+                                emit_cap(q1, m1, emit);
+                            } else {
+                                emit_cap(q1, -m1, emit);
+                            }
+                            (q, m, on) = (q1, m1, !on);
+                            index = (index + 1) % dash.len();
+                            remaining = dash[index] * scale;
+                        }
+                        remaining -= length - at;
+                    }
+                    if on {
+                        emit(q + m * half, b + to * half);
+                        emit(b - to * half, q - m * half);
+                    }
                     (p, normals) = (b, Some((n1, to)));
                 }
                 if let Some((n, rail)) = normals {
-                    if rail != n {
+                    if on && rail != n {
                         emit_turn(p, rail, n, emit);
                     }
-                    last = Some(n);
+                    last = on.then_some(n);
                 }
             }
             Flat::End { closed } => match (first, last) {
-                (Some(n1), Some(n0)) if closed => emit_join(start, n0, n1, stroke.join, emit),
-                (Some(n1), Some(n0)) => {
-                    emit_cap(p, n0, emit);
-                    emit_cap(start, -n1, emit);
-                }
+                (Some((start, n1)), Some(n0)) if closed => emit_join(start, n0, n1, emit),
                 // a subpath that never moves draws as a dot
-                _ if stroke.cap != Cap::Butt => {
-                    emit_cap(start, Vec2::new(0.0, 1.0), emit);
-                    emit_cap(start, Vec2::new(0.0, -1.0), emit);
+                (None, None) if on && stroke.cap != Cap::Butt => {
+                    emit_cap(p, Vec2::new(0.0, 1.0), emit);
+                    emit_cap(p, Vec2::new(0.0, -1.0), emit);
                 }
-                _ => {}
+                (first, last) => {
+                    if let Some(n0) = last {
+                        emit_cap(p, n0, emit);
+                    }
+                    if let Some((start, n1)) = first {
+                        emit_cap(start, -n1, emit);
+                    }
+                }
             },
         }
     }

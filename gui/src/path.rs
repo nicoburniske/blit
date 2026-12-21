@@ -13,8 +13,6 @@ use crate::{
     style::Fill,
 };
 
-// todo: dashes
-
 blit::builder! {
     /// filled or stroked vector path in logical coordinates
     ///
@@ -27,7 +25,7 @@ blit::builder! {
         rule: FillRule = FillRule::NonZero,
         /// paints the stroke outline with the fill instead of the interior
         #[into]
-        stroke: Option<Stroke> = None,
+        stroke: Option<Stroke<'a>> = None,
         opacity: f32 = 1.0,
     }
 }
@@ -48,7 +46,14 @@ impl Path<'_> {
             points,
             fill: FrameFill::new(self.fill, context),
             rule: self.rule,
-            stroke: self.stroke,
+            stroke: self.stroke.map(|stroke| FrameStroke {
+                width: stroke.width,
+                join: stroke.join,
+                cap: stroke.cap,
+                miter_limit: stroke.miter_limit,
+                dash: context.store_mut().slice_from(stroke.dash),
+                dash_offset: stroke.dash_offset,
+            }),
             opacity: self.opacity,
         };
         context.paint(bounds, &stored);
@@ -88,12 +93,16 @@ impl Path<'_> {
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct Stroke {
+    pub struct Stroke<'a> {
         new(width: f32),
         join: Join = Join::Miter,
         cap: Cap = Cap::Butt,
         /// miter length over width before a miter join falls back to bevel
         miter_limit: f32 = 4.0,
+        /// alternating dash and gap lengths, solid when empty or when any length is negative
+        dash: &'a [f32] = &[],
+        /// distance into the dash pattern where each subpath starts
+        dash_offset: f32 = 0.0,
     }
 }
 
@@ -233,21 +242,20 @@ where
 impl Hash for Path<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.verbs.hash(state);
-        self.points.len().hash(state);
-        for point in self.points {
-            [point.x, point.y]
-                .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
-                .hash(state);
-        }
         self.fill.hash(state);
         self.rule.hash(state);
-        if let Some(stroke) = self.stroke {
-            [stroke.width, stroke.miter_limit]
-                .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
-                .hash(state);
-            (stroke.join, stroke.cap).hash(state);
-        }
-        state.write_u32(if self.opacity == 0.0 { 0 } else { self.opacity.to_bits() });
+        self.stroke.map(|stroke| (stroke.join, stroke.cap)).hash(state);
+        // both zeros hash alike so hashing agrees with equality
+        let points = self.points.iter().flat_map(|point| [point.x, point.y]);
+        let stroke = self.stroke.iter().flat_map(|stroke| {
+            [stroke.width, stroke.miter_limit, stroke.dash_offset]
+                .into_iter()
+                .chain(stroke.dash.iter().copied())
+        });
+        points
+            .chain(stroke)
+            .chain([self.opacity])
+            .for_each(|value| state.write_u32(if value == 0.0 { 0 } else { value.to_bits() }));
     }
 }
 
@@ -258,7 +266,7 @@ pub struct FramePath {
     pub points: FrameSlice<LogicalPoint>,
     pub fill: FrameFill,
     pub rule: FillRule,
-    pub stroke: Option<Stroke>,
+    pub stroke: Option<FrameStroke>,
     pub opacity: f32,
 }
 
@@ -269,7 +277,14 @@ impl FramePath {
             points: list.store().view(self.points),
             fill: self.fill.view(list),
             rule: self.rule,
-            stroke: self.stroke,
+            stroke: self.stroke.map(|stroke| Stroke {
+                width: stroke.width,
+                join: stroke.join,
+                cap: stroke.cap,
+                miter_limit: stroke.miter_limit,
+                dash: list.store().view(stroke.dash),
+                dash_offset: stroke.dash_offset,
+            }),
             opacity: self.opacity,
         }
     }
@@ -283,4 +298,15 @@ impl Compare for FramePath {
     fn hash(input: &Self, list: &DisplayList, state: &mut impl Hasher) {
         input.view(list).hash(state);
     }
+}
+
+/// stroke with its dash pattern stored in a rendering context
+#[derive(Clone, Copy)]
+pub struct FrameStroke {
+    pub width: f32,
+    pub join: Join,
+    pub cap: Cap,
+    pub miter_limit: f32,
+    pub dash: FrameSlice<f32>,
+    pub dash_offset: f32,
 }

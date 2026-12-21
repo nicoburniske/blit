@@ -2387,6 +2387,63 @@ fn degenerate_geometry_stays_bounded() {
 }
 
 #[test]
+fn dashed_strokes_follow_the_pattern() {
+    let render = |build: &dyn Fn(&mut PathBuilder), stroke: Stroke| {
+        let mut renderer = new_renderer(VecBuffer::<BgrPixel>::new(100, 100), renderer_config());
+        let mut builder = PathBuilder::new();
+        build(&mut builder);
+        builder.path().fill(Color::WHITE).stroke(stroke).paint(&mut renderer);
+        renderer.render(0);
+        renderer
+            .buffer()
+            .pixels()
+            .iter()
+            .map(|pixel| pixel.red)
+            .collect::<Vec<_>>()
+    };
+    let line = |path: &mut PathBuilder| {
+        path.move_to(0.0, 20.5).line_to(100.0, 20.5);
+    };
+    // dashes and gaps alternate from the offset and an odd pattern repeats to stay alternating
+    let pixels = render(&line, Stroke::new(4.0).dash(&[10.0, 10.0]).dash_offset(5.0));
+    let row = |x: usize| pixels[20 * 100 + x];
+    assert_eq!([row(2), row(7), row(17), row(27), row(37)], [255, 0, 255, 0, 255]);
+    let pixels = render(&line, Stroke::new(4.0).dash(&[10.0]));
+    let row = |x: usize| pixels[20 * 100 + x];
+    assert_eq!([row(5), row(15), row(25)], [255, 0, 255]);
+    // zero length dashes draw their caps as dots
+    let pixels = render(&line, Stroke::new(4.0).cap(Cap::Round).dash(&[0.0, 20.0]));
+    let row = |x: usize| pixels[20 * 100 + x];
+    assert_eq!([row(0), row(20), row(30), row(40)], [255, 255, 0, 255]);
+    // a dash starting on a corner runs along the next side
+    let pixels = render(
+        &|path| {
+            path.rect(LogicalRect::new(10.0, 10.0, 20.0, 20.0));
+        },
+        Stroke::new(6.0).dash(&[10.0, 10.0]),
+    );
+    assert_eq!([pixels[8 * 100 + 31], pixels[12 * 100 + 31]], [0, 255]);
+    // a dashed circle stays within its ring
+    let pixels = render(
+        &|path| {
+            path.circle(50.0, 50.0, 30.0);
+        },
+        Stroke::new(6.0)
+            .cap(Cap::Square)
+            .dash(&[7.0, 5.0, 1.0, 5.0])
+            .dash_offset(3.0),
+    );
+    for (index, &red) in pixels.iter().enumerate() {
+        let (x, y) = ((index % 100) as f32 - 49.5, (index / 100) as f32 - 49.5);
+        let distance = math::sqrtf(x * x + y * y);
+        if !(25.0..35.5).contains(&distance) {
+            assert_eq!(red, 0, "{index}");
+        }
+    }
+    assert!(pixels.iter().filter(|&&red| red == 255).count() > 500);
+}
+
+#[test]
 fn zero_length_strokes_respect_caps() {
     // a repeated point and a bare close both mark a zero length subpath
     for (cap, close) in [Cap::Butt, Cap::Round, Cap::Square]
