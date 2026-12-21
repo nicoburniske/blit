@@ -1,7 +1,7 @@
 use blit::{Animation, Axis, Container, Context, Rect, Scalar, Scope, Ui};
 
 use super::{
-    CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, TRACK, ThumbPlace, ThumbSource, animate, update,
+    CONTENT, Goal, Request, ScrollItem, ScrollLayout, ScrollState, TRACK, ThumbPlace, ThumbProgress, animate, update,
 };
 
 blit::builder! {
@@ -63,6 +63,12 @@ impl<T: Scalar> Scroll<'_, T> {
             _ => animate(state, &mut ui, animation, viewport_known),
         }
         let offset = state.offset;
+        let maximum = state.maximum_offset();
+        // from the previous layout so the thumb trails content changes by a frame
+        let progress = (maximum > T::ZERO).then(|| ThumbProgress {
+            position: offset.clamp(T::ZERO, maximum).to_f32() / maximum.to_f32(),
+            visible_fraction: state.viewport_extent.to_f32() / state.content_extent.to_f32(),
+        });
         ui.clip();
         let viewport = ui.layout(ScrollLayout {
             axis,
@@ -73,12 +79,11 @@ impl<T: Scalar> Scroll<'_, T> {
         ScrollParts {
             viewport,
             parts,
-            content_id,
             axis,
-            offset,
             minimum: minimum_thumb_extent,
             floating,
             thumb_active,
+            progress,
         }
     }
 }
@@ -87,16 +92,17 @@ impl<T: Scalar> Scroll<'_, T> {
 pub struct ScrollParts<'ui, C: Context> {
     viewport: Container<'ui, C, ScrollLayout<C::Scalar>>,
     parts: Scope,
-    content_id: blit::Id,
     axis: Axis,
-    offset: C::Scalar,
     minimum: C::Scalar,
     floating: bool,
     thumb_active: bool,
+    progress: Option<ThumbProgress>,
 }
 
 impl<'ui, C: Context> ScrollParts<'ui, C> {
-    pub fn scrollbar(&mut self) -> super::ScrollBar<'_, C> {
+    /// builds the scrollbar while the content overflows the viewport
+    pub fn scrollbar(&mut self) -> Option<super::ScrollBar<'_, C>> {
+        let progress = self.progress?;
         let mut track = self
             .viewport
             .child()
@@ -106,16 +112,16 @@ impl<'ui, C: Context> ScrollParts<'ui, C> {
         if self.floating {
             track.z_index(1);
         }
-        super::ScrollBar {
+        Some(super::ScrollBar {
             track,
             active: self.thumb_active,
             parts: self.parts,
             place: ThumbPlace {
                 axis: self.axis,
                 minimum: self.minimum,
-                source: ThumbSource::Content(self.content_id, self.offset),
+                progress,
             },
-        }
+        })
     }
 
     pub fn content(self) -> Ui<'ui, C> {

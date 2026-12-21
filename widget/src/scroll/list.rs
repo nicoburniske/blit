@@ -7,8 +7,7 @@ use blit::{
 };
 
 use super::{
-    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, ThumbSource, content_input, content_motion,
-    scrollbar_input,
+    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, content_input, content_motion, scrollbar_input,
 };
 
 blit::builder! {
@@ -247,7 +246,7 @@ impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
             place: ThumbPlace {
                 axis: self.list.axis,
                 minimum: self.list.minimum,
-                source: ThumbSource::Progress(progress),
+                progress,
             },
         })
     }

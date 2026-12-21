@@ -10,7 +10,7 @@ use core::time::Duration;
 
 use blit::{
     Animation, Axis, Constraints, Context, Id, Layout, LayoutCx, NodeId, Place, PlaceCx, Point, Rect, Scalar, Scope,
-    Size, Ui, internal::animator::Animator,
+    Ui, internal::animator::Animator,
 };
 
 use crate::interact;
@@ -38,35 +38,12 @@ impl<'a, C: Context> ScrollBar<'a, C> {
 struct ThumbPlace<T> {
     axis: Axis,
     minimum: T,
-    source: ThumbSource<T>,
-}
-
-#[derive(Clone, Copy)]
-enum ThumbSource<T> {
-    Content(Id, T),
-    Progress(ThumbProgress),
+    progress: ThumbProgress,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> Place<C> for ThumbPlace<T> {
     fn place(&self, cx: &mut PlaceCx<'_, C>, track: Rect<T>) -> Point<T> {
-        let viewport = self.axis.extent(track.size());
-        let progress = match self.source {
-            ThumbSource::Content(content_id, offset) => {
-                let content = cx
-                    .area(content_id)
-                    .map_or(T::ZERO, |area| self.axis.extent(area.size()));
-                let maximum = (content - viewport).max(T::ZERO);
-                if maximum <= T::ZERO || viewport <= T::ZERO {
-                    cx.layout(Constraints::tight(Size::ZERO));
-                    return Point::new(track.x, track.y);
-                }
-                ThumbProgress {
-                    position: offset.clamp(T::ZERO, maximum).to_f32() / maximum.to_f32(),
-                    visible_fraction: viewport.to_f32() / content.to_f32(),
-                }
-            }
-            ThumbSource::Progress(progress) => progress,
-        };
+        let (viewport, progress) = (self.axis.extent(track.size()), self.progress);
         let mut size = track.size();
         let extent = T::from_f32(viewport.to_f32() * progress.visible_fraction)
             .max(self.minimum.max(T::ZERO))
@@ -593,7 +570,9 @@ mod tests {
                     }),
                     |ui: Ui<'_, TestContext>| {
                         let mut scroll = Scroll::new(&mut state).begin(ui);
-                        scroll.scrollbar().thumb();
+                        if let Some(bar) = scroll.scrollbar() {
+                            bar.thumb();
+                        }
                         scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
                     },
                 );
@@ -620,31 +599,31 @@ mod tests {
 
     #[test]
     fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
-        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 199.0)] {
+        for (floating, height, width) in [(false, 400.0, 199.0), (true, 400.0, 200.0), (false, 100.0, 200.0)] {
             let mut tree = crate::test::tree();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     let mut scroll = Scroll::new(&mut state).floating(floating).begin(ui);
-                    let (track, thumb) = {
-                        let mut bar = scroll.scrollbar();
+                    let bar = scroll.scrollbar().map(|mut bar| {
                         bar.track.fit(Fit::exact(Size::uniform(1.0)));
-                        let track = bar.track.area();
-                        let thumb = bar.thumb().area();
-                        (track, thumb)
-                    };
+                        (bar.track.area(), bar.thumb().area())
+                    });
                     let mut ui = scroll.content();
                     ui.fit(Fit::exact(Size::new(0.0, height)));
-                    (ui.area(), track, thumb)
+                    (ui.area(), bar)
                 })
             };
+            // the bar appears once a layout shows overflow and has an area the build after
             step();
-            let (area, track, thumb) = step();
+            step();
+            let (area, bar) = step();
             assert_eq!(area.unwrap().width, width);
-            let track = track.unwrap();
-            assert_eq!(track.y < 200.0 && track.height > 0.0, height > 200.0);
-            let thumb = thumb.unwrap();
-            assert_eq!(thumb.height > 0.0, height > 200.0);
+            assert_eq!(bar.is_some(), height > 200.0);
+            if let Some((track, thumb)) = bar {
+                let (track, thumb) = (track.unwrap(), thumb.unwrap());
+                assert!(track.y < 200.0 && track.height > 0.0 && thumb.height > 0.0);
+            }
         }
     }
 
@@ -658,7 +637,9 @@ mod tests {
             for _ in 0..3 {
                 crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
                     let mut scroll = Scroll::new(state).begin(ui);
-                    scroll.scrollbar().thumb();
+                    if let Some(bar) = scroll.scrollbar() {
+                        bar.thumb();
+                    }
                     let mut rows = scroll.content().layout(crate::layout::flex::column());
                     for index in 10..20u8 {
                         let mut row = rows.child().key(Scope::ROOT, index).ui();

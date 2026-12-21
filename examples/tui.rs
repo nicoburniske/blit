@@ -1163,7 +1163,9 @@ fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::Tui
 
 fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     let mut view = Scroll::new(state).minimum_thumb_extent(4).begin(ui);
-    scrollbar(view.scrollbar());
+    if let Some(bar) = view.scrollbar() {
+        scrollbar(bar);
+    }
     view.content()
 }
 

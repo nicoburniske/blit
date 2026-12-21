@@ -17,9 +17,10 @@
 //! # use blit_widget::scroll::{Scroll, ScrollState};
 //! fn scroll_area<'a, C: Context<Scalar = f32>>(ui: Ui<'a, C>, state: &mut ScrollState<f32>) -> Ui<'a, C> {
 //!     let mut parts = Scroll::new(state).begin(ui);
-//!     let mut bar = parts.scrollbar();
-//!     bar.track.fit(Fit::exact(Size::uniform(8.0)));
-//!     bar.thumb().insert(());
+//!     if let Some(mut bar) = parts.scrollbar() {
+//!         bar.track.fit(Fit::exact(Size::uniform(8.0)));
+//!         bar.thumb().insert(());
+//!     }
 //!     parts.content()
 //! }
 //! ```

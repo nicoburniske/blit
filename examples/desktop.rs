@@ -1139,7 +1139,9 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
         .minimum_thumb_extent(sz::XXL)
         .floating(true)
         .begin(ui);
-    scrollbar(view.scrollbar());
+    if let Some(bar) = view.scrollbar() {
+        scrollbar(bar);
+    }
     view.content()
 }
 
