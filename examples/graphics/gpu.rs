@@ -15,8 +15,8 @@ pub struct View {
 impl View {
     pub fn build(&mut self, ui: Ui<'_>) {
         let mut stage = ui.layout(());
-        stage.clip();
-        stage.insert(Rectangle::new().background(colors::TRACK));
+        stage.clip_rounded(sz::RADIUS_PANEL);
+        stage.insert(Rectangle::new().background(colors::TRACK).radius(sz::RADIUS_PANEL));
         let phase = self.dock.build(
             stage.child().ui(),
             &[("custom shader", 0), (knot::View::TITLE, 1), (tiles::View::TITLE, 2)],
@@ -30,7 +30,11 @@ impl View {
                 _ => self.tiles.build(stage.child().ui(), phase),
             }
         }
-        stage.insert(Rectangle::new().border(Border::new(1.0, colors::BORDER)));
+        stage.insert(
+            Rectangle::new()
+                .border(Border::new(sz::BORDER, LinearGradient::new(&colors::RIM).angle(90.0)))
+                .radius(sz::RADIUS_PANEL),
+        );
     }
 }
 

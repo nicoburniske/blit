@@ -1,25 +1,15 @@
 use std::ops::Range;
 
-use blit::{LogicalRect, Paint, Sides};
+use blit::{LogicalRect, Paint};
 use blit_cpu::{Pixel, PixelBuffer, PremultipliedRgbaColor, Render, RenderContext, RenderStrategy, Renderer};
-use blit_gui::{
-    color::Color,
-    damage::DamageTracker,
-    rectangle::Rectangle,
-    style::{Border, LinearGradient},
-    text::{Text, TextStyle},
-};
-use blit_gui_widget::{
-    interact,
-    layout::{Align, Justify, absolute, absolute::Anchor, flex},
-};
+use blit_gui::{color::Color, damage::DamageTracker};
+use blit_gui_widget::interact;
 
-use super::{Ui, button, colors, sz};
+use super::Ui;
 
 pub struct View {
     previous_phase: f32,
     axis: [f32; 3],
-    blur: bool,
 }
 
 impl Default for View {
@@ -27,25 +17,12 @@ impl Default for View {
         Self {
             previous_phase: 0.0,
             axis: [0.0, 0.6_f32.cos(), 0.6_f32.sin()],
-            blur: false,
         }
     }
 }
 
 impl View {
     pub const TITLE: &str = "ribbons";
-
-    pub fn controls(&mut self, ui: Ui<'_>) {
-        let mut row = ui
-            .layout(flex::row().gap(sz::SM).align(Align::Center))
-            .pad(Sides::new().left(sz::SM));
-        row.child()
-            .item(flex::item().width(1.0).height(24.0))
-            .insert(Rectangle::new().background(LinearGradient::new(&colors::RIM).angle(90.0)));
-        if button(row.child().ui(), "blur", self.blur) {
-            self.blur = !self.blur;
-        }
-    }
 
     pub fn build(&mut self, ui: Ui<'_>, phase: f32) {
         let mut stage = ui.layout(());
@@ -97,27 +74,6 @@ impl View {
 
         let axis = self.axis;
         stage.paint(move |cx, area| cx.context_mut().paint(area, &Ribbons { axis }));
-        if self.blur {
-            let stage_id = stage.id();
-            let mut panel = stage
-                .child()
-                .place(
-                    stage_id,
-                    absolute::place()
-                        .target_anchor(Anchor::Center)
-                        .child_anchor(Anchor::Center)
-                        .width(220.0)
-                        .height(96.0),
-                )
-                .layout(flex::column().justify(Justify::End))
-                .pad(sz::LG);
-            panel.clip();
-            panel.insert(blit_gui::blur::BackdropBlur::new(5.0));
-            panel.insert(Rectangle::new().border(Border::new(1.0, colors::TEXT_DIM)));
-            panel
-                .child()
-                .insert(Text::new("5px blur").style(TextStyle::new().size(sz::SM).color(colors::TEXT)));
-        }
     }
 }
 

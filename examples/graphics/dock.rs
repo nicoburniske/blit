@@ -24,19 +24,19 @@ impl Dock {
             .z_index(1)
             .motion(blit::Motion::new(Tween::new(0.220, Easing::EASE_IN_OUT)).size());
         shell.insert(
-            blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 88))
-                .radius(16.0)
-                .offset(blit::LogicalPoint::new(0.0, 3.0))
+            blit_gui::shadow::Shadow::new(Color::rgba(0, 0, 0, 96))
+                .radius(sz::RADIUS_PANEL)
+                .offset(blit::LogicalPoint::new(0.0, 4.0))
                 .blur(12.0),
         );
-        let mut toolbar = shell.child().layout(flex::row().align(Align::Center)).pad(sz::XS);
-        toolbar.clip_rounded(16.0);
+        let mut toolbar = shell.child().layout(flex::row().align(Align::Center)).pad(sz::XXS);
+        toolbar.clip_rounded(sz::RADIUS_PANEL);
         toolbar.interact(interact::press());
         toolbar.insert(
             Rectangle::new()
-                .background(LinearGradient::new(&colors::BUTTON).angle(90.0))
-                .border(Border::new(1.0, LinearGradient::new(&colors::RIM).angle(90.0)))
-                .radius(16.0),
+                .background(LinearGradient::new(&colors::SURFACE_RAISED).angle(90.0))
+                .border(Border::new(sz::BORDER, LinearGradient::new(&colors::RIM).angle(90.0)))
+                .radius(sz::RADIUS_PANEL),
         );
         {
             let mut row = toolbar.child().layout(flex::row().gap(sz::SM).align(Align::Center));
@@ -67,7 +67,7 @@ impl Dock {
                             1.0,
                             if press.hovered { Color::WHITE } else { stops[0].color },
                         ))
-                        .radius(10.0),
+                        .radius(sz::RADIUS_CONTROL),
                 );
                 let pressed = press.active;
                 button.paint(move |cx, area| {

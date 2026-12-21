@@ -1,4 +1,4 @@
-use blit::{Animation, Axis, Context, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween, Ui};
+use blit::{Animation, Axis, Container, Context, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween, Ui};
 use blit_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex},
@@ -38,7 +38,7 @@ pub fn board<C: Context>(
     columns: &mut [(&'static str, Vec<u32>)],
     height: C::Scalar,
     gap: C::Scalar,
-    mut decorate: impl FnMut(&mut Ui<'_, C>, &str),
+    mut decorate: impl FnMut(&mut Container<'_, C, flex::Layout<C::Scalar>>, &str),
     mut card: impl FnMut(Ui<'_, C>, Option<u32>, bool),
 ) {
     let spring = Spring::new(0.350, 0.15);
