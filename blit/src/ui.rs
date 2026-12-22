@@ -340,11 +340,16 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.interaction.mouse_position
     }
 
-    /// the position of a contact in this frame
+    /// a contact in this frame, with `over` and `owned` evaluated for this node
     ///
     /// ended and cancelled contacts remain available until the next build
-    pub fn contact_position(&self, id: ContactId) -> Option<Point<C::Scalar>> {
-        self.tree.interaction.contact_position(id)
+    pub fn contact(&self, id: ContactId) -> Option<Contact<C::Scalar>> {
+        let tree = &*self.tree;
+        let range = tree
+            .slots
+            .old(self.id)
+            .map(|node| (node as u32, tree.old_nodes[node].subtree_end));
+        tree.interaction.contact(id, self.id, range)
     }
 
     /// drag thresholds configured on the [`Tree`]

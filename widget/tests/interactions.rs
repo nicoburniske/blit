@@ -117,7 +117,9 @@ fn presses() {
                 last_contact = press.contact.or(last_contact);
                 (
                     press,
-                    last_contact.and_then(|id| ui.contact_position(id)),
+                    last_contact
+                        .and_then(|id| ui.contact(id))
+                        .map(|contact| contact.position),
                     ui.mouse_position(),
                 )
             })
@@ -539,7 +541,10 @@ fn long_press_and_drag_inside_vertical_scroll() {
             item.fit(Fit::exact(Size::new(200.0, 200.0)));
             let press = item.interact(interact::press());
             let long = item.interact(interact::long_press().duration(delay));
-            let position = long.contact.and_then(|id| item.contact_position(id));
+            let position = long
+                .contact
+                .and_then(|id| item.contact(id))
+                .map(|contact| contact.position);
             (press, long, position)
         });
         (press, long, position, scroll_state.offset, tree.next_wake())
@@ -590,6 +595,20 @@ fn long_press_and_drag_inside_vertical_scroll() {
     assert!(long.activated && long.active && press.deactivated && !press.active);
     let (long, press) = next(1316, pointer(Some(2), Up, 50.0, 50.0));
     assert!(long.released && !press.clicked);
+
+    // Ui::contact checks hit against the previous tree so parent sees over == true before building children
+    let mut tree = new_tree();
+    let mut over = None;
+    let mut next = |input| {
+        step(&mut tree, Duration::ZERO, input, |mut ui| {
+            let press = ui.interact(interact::press());
+            over = press.contact.and_then(|id| ui.contact(id)).map(|contact| contact.over);
+            ui.layout(()).into_child().insert(());
+        })
+    };
+    next(Input::None);
+    next(pointer(Some(1), Down, 50.0, 50.0));
+    assert_eq!(over, Some(true));
 
     // child drag capturing a contact does not leave stale pending state that drops the next long press
     let mut tree = new_tree();

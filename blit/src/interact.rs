@@ -668,11 +668,19 @@ impl<T: Scalar> InteractionState<T> {
         }
     }
 
-    pub fn contact_position(&self, id: ContactId) -> Option<Point<T>> {
-        self.contacts
-            .iter()
-            .find(|contact| contact.id == id)
-            .map(|contact| contact.position)
+    pub fn contact(&self, id: ContactId, owner: Id, range: Option<(u32, u32)>) -> Option<Contact<T>> {
+        let tracked = self.contacts.iter().find(|contact| contact.id == id)?;
+        Some(Contact {
+            id: tracked.id,
+            source: tracked.source,
+            phase: tracked.phase,
+            origin: tracked.origin,
+            position: tracked.position,
+            delta: tracked.delta,
+            started: tracked.started,
+            over: range.is_some_and(|(node, end)| tracked.hit.is_some_and(|hit| hit.reaches(node, end))),
+            owned: matches!(tracked.route.get(), Route::Captured { owner: captured } if captured.id == owner),
+        })
     }
 
     fn target(&self, position: Point<T>, nodes: &[StoredNode]) -> Option<HitTarget> {
