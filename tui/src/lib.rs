@@ -155,9 +155,10 @@ where
         context.as_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
-            context.as_mut().store.clear();
             self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
-                if !ui.context_mut().as_mut().quit {
+                let cx = ui.context_mut().as_mut();
+                cx.store.clear();
+                if !cx.quit {
                     render(ui);
                 }
             });

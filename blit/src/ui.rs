@@ -384,6 +384,11 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self.tree.request_frame();
     }
 
+    /// discards this frame and rebuilds before painting
+    pub fn discard_frame(&mut self) {
+        self.tree.discarded = true;
+    }
+
     /// temporary storage that stays usable while building this node
     pub fn scratch(&self) -> &'ui ScratchBuffer {
         &self.state.scratch

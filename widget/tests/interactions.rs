@@ -29,11 +29,12 @@ fn step<O>(
     tree: &mut Tree<TestContext>,
     time: Duration,
     input: Input<f32>,
-    build: impl FnOnce(Ui<'_, TestContext>) -> O,
+    mut build: impl FnMut(Ui<'_, TestContext>) -> O,
 ) -> O {
-    let output = tree.build(&mut TestContext, time, input, build);
+    let mut output = None;
+    tree.build(&mut TestContext, time, input, |ui| output = Some(build(ui)));
     tree.layout(&mut TestContext);
-    output
+    output.unwrap()
 }
 
 fn pointer(id: Option<u64>, phase: TouchPhase, x: f32, y: f32) -> Input<f32> {

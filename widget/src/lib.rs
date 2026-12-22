@@ -66,10 +66,15 @@ mod test {
     }
 
     /// builds and lays out one 200 by 200 frame
-    pub fn step<O>(tree: &mut Tree<TestContext>, input: Input<f32>, build: impl FnOnce(Ui<'_, TestContext>) -> O) -> O {
-        let output = tree.build(&mut TestContext, Duration::ZERO, input, build);
+    pub fn step<O>(
+        tree: &mut Tree<TestContext>,
+        input: Input<f32>,
+        mut build: impl FnMut(Ui<'_, TestContext>) -> O,
+    ) -> O {
+        let mut output = None;
+        tree.build(&mut TestContext, Duration::ZERO, input, |ui| output = Some(build(ui)));
         tree.layout(&mut TestContext);
-        output
+        output.unwrap()
     }
 
     /// a touch with an id, otherwise the primary mouse button

@@ -310,6 +310,7 @@ pub struct Tree<C: Context> {
     has_clips: bool,
     resized: bool,
     frame_requested: bool,
+    discarded: bool,
     /// the next frame updates interactions against this layout
     settle: bool,
 }
@@ -353,6 +354,7 @@ impl<C: Context> Tree<C> {
             has_clips: false,
             resized: false,
             frame_requested: true,
+            discarded: false,
             settle: false,
         }
     }
@@ -374,133 +376,106 @@ impl<C: Context> Tree<C> {
 
     /// rebuilds the tree for one input
     ///
+    /// may run `build` more than once if a widget calls [`Ui::discard_frame`]
+    ///
     /// call [`Self::layout`] after every build, as the next build reads that layout
-    pub fn build<R>(
+    pub fn build(
         &mut self,
         context: &mut C,
         time: Duration,
-        input: Input<C::Scalar>,
-        build: impl FnOnce(Ui<'_, C>) -> R,
-    ) -> R {
-        // interactions update against the previous layout, so every frame settles in one more
-        // unless nothing but settling built it
-        let settling = match input {
-            Input::None => {
-                core::mem::take(&mut self.settle) && !self.resized && self.next_wake().is_none_or(|wake| wake > time)
+        mut input: Input<C::Scalar>,
+        mut build: impl FnMut(Ui<'_, C>),
+    ) {
+        const MAX_DISCARDS: u8 = 3;
+        let mut discards = 0u8;
+        loop {
+            // interactions update against the previous layout, so every frame settles in one more
+            // unless nothing but settling built it
+            let settling = match input {
+                Input::None if discards == 0 => {
+                    core::mem::take(&mut self.settle)
+                        && !self.resized
+                        && self.next_wake().is_none_or(|wake| wake > time)
+                }
+                _ => false,
+            };
+            self.settle = !settling;
+            self.frame_requested = false;
+            self.discarded = false;
+            // interactions update against the previous build's nodes
+            self.interaction.begin(&input, time, &self.nodes);
+            self.keys.begin(
+                &input,
+                self.interaction.focused,
+                &self.nodes,
+                &self.slots,
+                &self.paint_order,
+            );
+            core::mem::swap(&mut self.nodes, &mut self.old_nodes);
+            core::mem::swap(&mut self.marks, &mut self.old_marks);
+            core::mem::swap(&mut self.placements, &mut self.old_placements);
+            self.nodes.clear();
+            self.marks.clear();
+            self.placements.clear();
+            self.z_indices.clear();
+            self.has_custom_order = false;
+            self.has_clips = false;
+            self.slots.begin();
+            self.focus = FocusRequest::Keep;
+            self.measures.clear();
+            self.paints.clear();
+            self.aux.clear();
+            self.places.clear();
+            self.node_motions.clear();
+            self.sites.clear();
+            self.bump.clear();
+            for kind in &mut self.layout_kinds {
+                kind.default_item = BumpId::NONE;
             }
-            _ => false,
-        };
-        self.settle = !settling;
-        self.frame_requested = false;
-        // interactions update against the previous build's nodes
-        self.interaction.begin(&input, time, &self.nodes);
-        self.keys.begin(
-            &input,
-            self.interaction.focused,
-            &self.nodes,
-            &self.slots,
-            &self.paint_order,
-        );
-        core::mem::swap(&mut self.nodes, &mut self.old_nodes);
-        core::mem::swap(&mut self.marks, &mut self.old_marks);
-        core::mem::swap(&mut self.placements, &mut self.old_placements);
-        self.nodes.clear();
-        self.marks.clear();
-        self.placements.clear();
-        self.z_indices.clear();
-        self.has_custom_order = false;
-        self.has_clips = false;
-        self.slots.begin();
-        self.focus = FocusRequest::Keep;
-        self.measures.clear();
-        self.paints.clear();
-        self.aux.clear();
-        self.places.clear();
-        self.node_motions.clear();
-        self.sites.clear();
-        self.bump.clear();
-        for kind in &mut self.layout_kinds {
-            kind.default_item = BumpId::NONE;
-        }
-        self.paint_order.clear();
-        self.time = time;
-        for state in &mut self.motions {
-            state.seen = false;
-        }
+            self.paint_order.clear();
+            self.time = time;
+            for state in &mut self.motions {
+                state.seen = false;
+            }
 
-        let root = self.push_node(None, Id::ROOT, Mark::Named);
-        let mut state = BuildState {
-            input,
-            scratch: core::mem::take(&mut self.scratch),
-            animations: self.animations.begin(),
-            timers: self.timers.begin(),
-        };
-        let old = self.slots.old(Id::ROOT).map_or(Slots::NONE, |node| node as u32);
-        let output = build(Ui::new(self, context, &state, root, old));
-        state.scratch.reset();
-        self.scratch = state.scratch;
-        self.animations = state.animations.finish();
-        self.timers = state.timers.finish();
-        // a scope this build did not make dies with the next one
-        let slots = &self.slots;
-        self.scopes.retain(|scope| slots.is_kept(scope.id));
-        assert_eq!(
-            self.nodes[0].subtree_end as usize,
-            self.nodes.len() - 1,
-            "a frame must have exactly one root"
-        );
-        output
+            let root = self.push_node(None, Id::ROOT, Mark::Named);
+            let mut state = BuildState {
+                input,
+                scratch: core::mem::take(&mut self.scratch),
+                animations: self.animations.begin(),
+                timers: self.timers.begin(),
+            };
+            let old = self.slots.old(Id::ROOT).map_or(Slots::NONE, |node| node as u32);
+            build(Ui::new(self, context, &state, root, old));
+            state.scratch.reset();
+            self.scratch = state.scratch;
+            self.animations = state.animations.finish();
+            self.timers = state.timers.finish();
+            // a scope this build did not make dies with the next one
+            let slots = &self.slots;
+            self.scopes.retain(|scope| slots.is_kept(scope.id));
+            assert_eq!(
+                self.nodes[0].subtree_end as usize,
+                self.nodes.len() - 1,
+                "a frame must have exactly one root"
+            );
+            if self.discarded {
+                if discards < MAX_DISCARDS {
+                    // a discarded layout only measures for its rebuild so motions and resizes wait for the painted one
+                    self.resolve_layout(context, false);
+                    discards += 1;
+                    input = Input::None;
+                    continue;
+                }
+                self.frame_requested = true;
+            }
+            return;
+        }
     }
 
     /// resolves layout, positioning, clipping and interaction for the built tree
     pub fn layout(&mut self, context: &mut C) {
-        let bump = core::mem::take(&mut self.bump);
-        let mut scratch = core::mem::take(&mut self.scratch);
-        layout::resolve(
-            self,
-            &bump,
-            &scratch,
-            context,
-            NodeId::new(0),
-            Constraints::tight(self.screen.size()),
-            true,
-        );
-        self.resized = false;
-        layout::position(self);
-        for state in &mut self.motions {
-            state.flying &= state.is_active();
-        }
-        // a lifted node paints above everything under its lift target while it flies to a new reference
-        for index in 0..self.node_motions.len() {
-            let NodeMotion {
-                node,
-                motion: Motion { lift: Some(lift), .. },
-            } = self.node_motions[index]
-            else {
-                continue;
-            };
-            let id = self.nodes[node.index()].id;
-            let flying = self
-                .motions
-                .binary_search_by_key(&id, |state| state.id)
-                .is_ok_and(|state| self.motions[state].flying);
-            // a target that was not built before the node leaves it with its own parent
-            if flying && let Some(parent) = ui::resolve_target(self, node, lift) {
-                self.aux_mut(node).visual_parent = parent;
-                self.set_z_index(node, i16::MAX);
-                self.has_custom_order = true;
-            }
-        }
-        paint::resolve_order(self, &scratch);
-        paint::resolve_clips(self);
-        // interactions bind against this build
-        interact::resolve(self);
-        self.animations.retain_seen();
-        self.motions.retain(|state| state.seen);
-        self.timers.retain_seen();
-        scratch.reset();
-        self.scratch = scratch;
-        self.bump = bump;
+        self.resolve_layout(context, true);
     }
 
     /// paints the resolved tree and releases its retained values
@@ -559,6 +534,60 @@ impl<C: Context> Tree<C> {
 //
 
 impl<C: Context> Tree<C> {
+    fn resolve_layout(&mut self, context: &mut C, commit: bool) {
+        let bump = core::mem::take(&mut self.bump);
+        let mut scratch = core::mem::take(&mut self.scratch);
+        layout::resolve(
+            self,
+            &bump,
+            &scratch,
+            context,
+            NodeId::new(0),
+            Constraints::tight(self.screen.size()),
+            commit,
+        );
+        if commit {
+            self.resized = false;
+        }
+        layout::position(self);
+        for state in &mut self.motions {
+            state.flying &= state.is_active();
+        }
+        // a lifted node paints above everything under its lift target while it flies to a new reference
+        for index in 0..self.node_motions.len() {
+            let NodeMotion {
+                node,
+                motion: Motion { lift: Some(lift), .. },
+            } = self.node_motions[index]
+            else {
+                continue;
+            };
+            let id = self.nodes[node.index()].id;
+            let flying = self
+                .motions
+                .binary_search_by_key(&id, |state| state.id)
+                .is_ok_and(|state| self.motions[state].flying);
+            // a target that was not built before the node leaves it with its own parent
+            if flying && let Some(parent) = ui::resolve_target(self, node, lift) {
+                self.aux_mut(node).visual_parent = parent;
+                self.set_z_index(node, i16::MAX);
+                self.has_custom_order = true;
+            }
+        }
+        paint::resolve_order(self, &scratch);
+        paint::resolve_clips(self);
+        // interactions bind against this build
+        interact::resolve(self);
+        self.animations.retain_seen();
+        if commit {
+            self.motions.retain(|state| state.seen);
+        }
+        self.timers.retain_seen();
+        scratch.reset();
+        self.scratch = scratch;
+        self.bump = bump;
+    }
+
     /// pushes a node and assigns `id` to it
     #[inline(always)] // fold parent branch into spawn_site and spawn_keyed
     fn push_node(&mut self, parent: Option<NodeId>, id: Id, mark: Mark) -> NodeId {

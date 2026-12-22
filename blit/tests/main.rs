@@ -117,11 +117,12 @@ fn render_inputs<O>(
     let mut inputs = inputs.into_iter();
     let mut input = inputs.next().unwrap_or(Input::None);
     let output = loop {
-        let output = tree.build(context, time, input, &mut build);
+        let mut output = None;
+        tree.build(context, time, input, |ui| output = Some(build(ui)));
         tree.layout(context);
         match inputs.next() {
             Some(next) => input = next,
-            None => break output,
+            None => break output.unwrap(),
         }
     };
     tree.paint(
