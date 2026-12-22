@@ -87,7 +87,7 @@ impl<C: blit::Context<Scalar = f32>> Interact<C> for LongPress {
     type State = bool;
     type Response = LongPressResponse;
 
-    fn capture(&self, active: &bool, cx: &mut CaptureCx<'_, f32>) {
+    fn capture(&self, active: &mut bool, cx: &mut CaptureCx<'_, f32>) {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }
@@ -136,7 +136,7 @@ impl<C: blit::Context<Scalar = f32>> Interact<C> for Pinch {
     type State = bool;
     type Response = Option<f32>;
 
-    fn capture(&self, active: &bool, cx: &mut CaptureCx<'_, f32>) {
+    fn capture(&self, active: &mut bool, cx: &mut CaptureCx<'_, f32>) {
         if *active {
             return;
         }

@@ -36,7 +36,7 @@ use crate::*;
 ///     type State = ();
 ///     type Response = bool;
 ///
-///     fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+///     fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
 ///         // already holding a captured contact
 ///         if cx.contacts().any(|contact| contact.owned) {
 ///             return;
@@ -68,7 +68,9 @@ pub trait Interact<C: Context>: Copy + 'static {
     type Response: Copy + 'static;
 
     /// captures pending contacts before any interaction updates
-    fn capture(&self, _state: &Self::State, _cx: &mut CaptureCx<'_, C::Scalar>) {}
+    ///
+    /// only called while a pending contact reaches this node, so state may be stale
+    fn capture(&self, _state: &mut Self::State, _cx: &mut CaptureCx<'_, C::Scalar>) {}
 
     /// the first call has no input or contacts
     fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response;
@@ -394,12 +396,12 @@ impl<T: Scalar> InteractionState<T> {
         }
 
         fn capture<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
-            state: &Bump,
+            state: &mut Bump,
             offset: u32,
             cx: &mut CaptureCx<'_, T>,
         ) {
             // safety: offset identifies a live value of this kind
-            let (config, state, _) = unsafe { state.get::<(K, K::State, K::Response)>(Offset::new(offset)) };
+            let (config, state, _) = unsafe { state.get_mut::<(K, K::State, K::Response)>(Offset::new(offset)) };
             config.capture(state, cx);
         }
 
@@ -1110,5 +1112,5 @@ impl<T: 'static> VTable<T> {
 }
 
 type UpdateFn<T> = fn(&mut Bump, u32, &mut InteractCx<'_, T>);
-type CaptureFn<T> = fn(&Bump, u32, &mut CaptureCx<'_, T>);
+type CaptureFn<T> = fn(&mut Bump, u32, &mut CaptureCx<'_, T>);
 type CopyFn = fn(&Bump, u32, &mut Bump) -> u32;

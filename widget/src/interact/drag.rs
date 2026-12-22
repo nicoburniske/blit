@@ -37,7 +37,7 @@ impl<C: Context> blit::Interact<C> for Interact {
     type State = bool;
     type Response = Response<C::Scalar>;
 
-    fn capture(&self, active: &bool, cx: &mut CaptureCx<'_, C::Scalar>) {
+    fn capture(&self, active: &mut bool, cx: &mut CaptureCx<'_, C::Scalar>) {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }

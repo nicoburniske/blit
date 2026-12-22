@@ -82,7 +82,7 @@ impl<C: Context<Scalar = f32>> Interact<C> for Watch {
         seen
     }
 
-    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, f32>) {
+    fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, f32>) {
         for contact in cx.contacts() {
             if (self.0)(&contact) {
                 cx.capture(contact.id);

@@ -127,7 +127,7 @@ impl<C: Context> Interact<C> for CaptureEnded {
         cx.contacts().any(|contact| contact.phase == Ended && contact.owned)
     }
 
-    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+    fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
         for contact in cx.contacts() {
             if contact.phase == Ended {
                 cx.capture(contact.id);
@@ -168,7 +168,7 @@ impl<C: Context<Scalar = f32>> Interact<C> for Pinch {
         Some((b.position.x - a.position.x).hypot(b.position.y - a.position.y))
     }
 
-    fn capture(&self, _: &(), cx: &mut CaptureCx<'_, f32>) {
+    fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, f32>) {
         let mut pending = cx.contacts();
         let (Some(a), Some(b)) = (pending.next(), pending.next()) else {
             return;
@@ -762,7 +762,7 @@ fn capture_takes_contact_from_descendants_and_ancestors() {
             cx.contacts().next().is_some()
         }
 
-        fn capture(&self, _: &(), cx: &mut CaptureCx<'_, C::Scalar>) {
+        fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
             if !self.0 {
                 return;
             }
