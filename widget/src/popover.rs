@@ -238,7 +238,9 @@ mod tests {
         // whether the popover was clicked, the scroll it was built in is moving, and the popover area
         let mut frame = |input| {
             time += Duration::from_millis(16);
-            let (clicked, popover) = tree.build(&mut TestContext, time, input, |ui: Ui<'_, TestContext>| {
+            let mut clicked = false;
+            let mut popover = blit::Id::ROOT;
+            tree.build(&mut TestContext, time, input, |ui: Ui<'_, TestContext>| {
                 let anchor = ui.id();
                 let mut content = Scroll::new(&mut scroll).begin(ui).content();
                 content.constrain(Constraints::tight(Size::new(200.0, 2000.0)));
@@ -249,7 +251,8 @@ mod tests {
                     .begin(content.layout(()).into_child().ui())
                     .unwrap();
                 ui.constrain(Constraints::tight(Size::uniform(50.0))).insert(());
-                (ui.interact(interact::press()).clicked, ui.id())
+                clicked |= ui.interact(interact::press()).clicked;
+                popover = ui.id();
             });
             tree.layout(&mut TestContext);
             (clicked, scroll.is_moving(), tree.area(popover).unwrap())
@@ -305,7 +308,7 @@ mod tests {
         let mut open = false;
 
         tree.build(&mut context, Duration::ZERO, Input::None, |ui: Ui<'_, TestContext>| {
-            render(ui, &mut open, false, |p| p)
+            render(ui, &mut open, false, |p| p);
         });
         tree.layout(&mut context);
         let mut expected = [true, true, false].into_iter();
@@ -351,10 +354,11 @@ mod tests {
             },
         ] {
             let released = matches!(input, Input::MouseUp { .. });
-            let (trigger_id, content_id, part) =
-                tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
-                    render(ui, &mut open, false, |p| p.width(5.0).height(4.0))
-                });
+            let mut ids = None;
+            tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+                ids = Some(render(ui, &mut open, false, |p| p.width(5.0).height(4.0)));
+            });
+            let (trigger_id, content_id, part) = ids.unwrap();
             assert_eq!(open, expected.next().unwrap());
             tree.layout(&mut context);
             if released {

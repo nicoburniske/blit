@@ -96,7 +96,7 @@ impl Animated<'_> {
             self.value = self.animations.with_mut(self.index, |animator| {
                 let (targets, animation) = (animator.targets, animator.kind.animation());
                 *animator = Animator::new([value], animation);
-                animator.advance(targets, [true], animation, now, true).0[0]
+                animator.advance(targets, [true], animation, now).0[0]
             });
         }
         self
@@ -239,7 +239,7 @@ pub fn animate_target<'a>(
         Animator::new([target], animation)
     });
     let value = animations.with_mut(index, |animator| {
-        animator.advance([target], [true], animation, now, true).0[0]
+        animator.advance([target], [true], animation, now).0[0]
     });
     Animated {
         animations,
@@ -250,6 +250,7 @@ pub fn animate_target<'a>(
     }
 }
 
+#[derive(Clone)]
 pub struct MotionState<T: Scalar> {
     pub id: Id,
     pub animator: Animator<T, 4>,
@@ -278,20 +279,11 @@ impl<T: Scalar> MotionState<T> {
         self.animator.is_active()
     }
 
-    pub fn advance(
-        &mut self,
-        target: Rect<T>,
-        config: Motion,
-        now: Duration,
-        resized: bool,
-        commit: bool,
-    ) -> ([T; 4], MotionProps) {
+    pub fn advance(&mut self, target: Rect<T>, config: Motion, now: Duration, resized: bool) -> ([T; 4], MotionProps) {
         let targets = [target.x, target.y, target.width, target.height];
         if !self.initialized || (resized && !config.resize) {
-            if commit {
-                self.animator = Animator::new(targets, config.animation);
-                self.initialized = true;
-            }
+            self.animator = Animator::new(targets, config.animation);
+            self.initialized = true;
             return (targets, MotionProps::NONE);
         }
         let properties = [MotionProps::X, MotionProps::Y, MotionProps::WIDTH, MotionProps::HEIGHT];
@@ -300,14 +292,11 @@ impl<T: Scalar> MotionState<T> {
             properties.map(|p| config.properties.intersects(p)),
             config.animation,
             now,
-            commit,
         );
         for (i, value) in values.iter_mut().enumerate().skip(2) {
             if *value < T::ZERO {
                 *value = T::ZERO;
-                if commit {
-                    self.animator.clamp(i, T::ZERO, T::UNBOUNDED, now);
-                }
+                self.animator.clamp(i, T::ZERO, T::UNBOUNDED, now);
             }
         }
         let mut animated = MotionProps::NONE;

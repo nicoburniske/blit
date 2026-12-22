@@ -11,7 +11,6 @@ pub struct TuiContext {
     pub quit: bool,
     pub(crate) stages: Stages,
     pub(crate) pending_copy: Option<String>,
-    pub(crate) pending_paste: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -48,10 +47,6 @@ impl blit_widget::Clipboard for TuiContext {
     }
 
     fn request_paste(&mut self) {}
-
-    fn paste(&self) -> Option<&str> {
-        self.pending_paste.as_deref()
-    }
 }
 
 impl AsMut<TuiContext> for TuiContext {
@@ -76,7 +71,6 @@ impl TuiContext {
             quit: false,
             stages,
             pending_copy: None,
-            pending_paste: None,
         }
     }
 }

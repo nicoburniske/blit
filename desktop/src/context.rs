@@ -16,7 +16,6 @@ pub struct DesktopContext<G> {
     pub quit: bool,
     pub(crate) clipboard: Option<Clipboard>,
     pub(crate) paste_requested: bool,
-    pub(crate) pending_paste: Option<String>,
 }
 
 impl<G: GraphicsBackend> DesktopContext<G> {
@@ -29,7 +28,6 @@ impl<G: GraphicsBackend> DesktopContext<G> {
             quit: false,
             clipboard,
             paste_requested: false,
-            pending_paste: None,
         }
     }
 }
@@ -57,10 +55,6 @@ impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
 
     fn request_paste(&mut self) {
         self.paste_requested = true;
-    }
-
-    fn paste(&self) -> Option<&str> {
-        self.pending_paste.as_deref()
     }
 }
 

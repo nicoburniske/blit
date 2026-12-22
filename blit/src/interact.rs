@@ -577,7 +577,7 @@ impl<T: Scalar> InteractionState<T> {
                     });
                 }
             }
-            Input::None | Input::Text(_) | Input::Key(_) => {}
+            Input::None | Input::Text(_) | Input::Paste(_) | Input::Key(_) => {}
         }
         let hover = self.mouse_position.and_then(|position| self.target(position, nodes));
         for index in 0..self.contacts.len() {

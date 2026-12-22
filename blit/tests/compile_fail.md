@@ -5,11 +5,12 @@ use blit::*;
 use std::time::Duration;
 
 fn escape(tree: &mut Tree<()>) {
-    let scratch = tree.build(
+    let mut escaped = None;
+    tree.build(
         &mut (),
         Duration::ZERO,
         input::Input::None,
-        |ui: Ui<'_, ()>| ui.scratch().alloc::<u8>(1),
+        |ui: Ui<'_, ()>| escaped = Some(ui.scratch().alloc::<u8>(1)),
     );
 }
 ```

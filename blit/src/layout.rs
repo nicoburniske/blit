@@ -584,10 +584,11 @@ pub fn resolve<C: Context>(
     let nodes = &tree.nodes[..end];
     // size channels by node index, taken once a motion animates a size
     let mut sizes = None;
+    let mut positions = (!commit && start == 0).then(|| scratch.alloc(tree.node_motions.len()));
     let mut index = start;
     while index < end {
         let stored = &nodes[index];
-        if !commit && start != 0 && stored.place.index().is_some() {
+        if start != 0 && stored.place.index().is_some() {
             index = stored.subtree_end as usize + 1;
             continue;
         }
@@ -599,7 +600,7 @@ pub fn resolve<C: Context>(
             node,
             motion: mut config,
         } = tree.node_motions[record];
-        if !commit && !config.properties.intersects(MotionProps::SIZE) {
+        if start != 0 && !config.properties.intersects(MotionProps::SIZE) {
             continue;
         }
         let id = stored.id;
@@ -607,12 +608,15 @@ pub fn resolve<C: Context>(
             config.properties &= MotionProps::POSITION;
         }
         let found = tree.motions.binary_search_by_key(&id, |state| state.id);
-        let mut initial = MotionState::new(id, node);
-        let state = match found {
-            Ok(index) => &mut tree.motions[index],
-            Err(_) => &mut initial,
+        let mut copy = match found {
+            Ok(index) if !commit => tree.motions[index].clone(),
+            _ => MotionState::new(id, node),
         };
-        let (values, animated) = state.advance(tree.placements[node.index()], config, tree.time, tree.resized, commit);
+        let state = match found {
+            Ok(index) if commit => &mut tree.motions[index],
+            _ => &mut copy,
+        };
+        let (values, animated) = state.advance(tree.placements[node.index()], config, tree.time, tree.resized);
         if commit {
             state.node = node;
             state.properties = config.properties;
@@ -634,10 +638,15 @@ pub fn resolve<C: Context>(
             }
             sizes[node.index()] = properties;
         }
+        if let Some(positions) = &mut positions
+            && config.properties.intersects(MotionProps::POSITION)
+        {
+            positions.push((node, config.properties, values[0], values[1]));
+        }
         if let Err(index) = found
             && commit
         {
-            tree.motions.insert(index, initial);
+            tree.motions.insert(index, copy);
         }
     }
     if let Some(sizes) = &sizes {
@@ -655,14 +664,25 @@ pub fn resolve<C: Context>(
             }
         }
     }
+    if let Some(positions) = &positions {
+        for &(node, properties, x, y) in positions.iter() {
+            let area = &mut tree.placements[node.index()];
+            if properties.intersects(MotionProps::X) {
+                area.x = x;
+            }
+            if properties.intersects(MotionProps::Y) {
+                area.y = y;
+            }
+        }
+    }
     size
 }
 
 /// offsets each area by its target
 pub fn position<C: Context>(tree: &mut Tree<C>) {
     let count = tree.nodes.len();
-    let placements = &mut tree.placements[..count];
     if tree.node_motions.is_empty() {
+        let placements = &mut tree.placements[..count];
         for index in 1..count {
             let reference = placements[tree.nodes[index].target.index()];
             let area = &mut placements[index];
@@ -673,41 +693,52 @@ pub fn position<C: Context>(tree: &mut Tree<C>) {
     }
     for index in 1..count {
         let stored = &tree.nodes[index];
-        let reference = placements[stored.target.index()];
-        let area = &mut placements[index];
+        let id = stored.id;
+        let target = stored.target;
+        let aux = stored.aux;
+        let reference = tree.placements[target.index()];
+        let area = &mut tree.placements[index];
         area.x += reference.x;
         area.y += reference.y;
-        let Some(record) = stored.aux.index().and_then(|aux| tree.aux[aux].motion.index()) else {
+        let Some(record) = aux.index().and_then(|aux| tree.aux[aux].motion.index()) else {
             continue;
         };
         let motion = tree.node_motions[record].motion;
-        // an instant motion lands at once
-        if motion.animation.is_instant() {
-            continue;
-        }
         // a node that changes reference continues from where it was on screen and its subtree follows
-        let id = stored.id;
-        let Some(old) = tree.slots.old(id) else {
-            continue;
-        };
-        // previous nodes belong to another build, so their references are read by value
-        let old_reference = tree.old_nodes[tree.old_nodes[old].target.index()].id;
-        if old_reference == tree.nodes[stored.target.index()].id {
+        let reparented = (!motion.animation.is_instant())
+            .then(|| tree.slots.old(id))
+            .flatten()
+            .filter(|&old| tree.old_nodes[tree.old_nodes[old].target.index()].id != tree.nodes[target.index()].id);
+        if reparented.is_none() && motion.lift.is_none() {
             continue;
         }
         let Ok(state) = tree.motions.binary_search_by_key(&id, |state| state.id) else {
             continue;
         };
-        tree.motions[state].flying = true;
-        let animator = &mut tree.motions[state].animator;
-        let start = tree.old_placements[old];
-        if motion.properties.intersects(MotionProps::X) && area.x != start.x {
-            animator.displace(0, area.x.delta(start.x), tree.time);
-            area.x = start.x;
+        if let Some(old) = reparented {
+            tree.motions[state].flying = true;
+            let animator = &mut tree.motions[state].animator;
+            let start = tree.old_placements[old];
+            let area = &mut tree.placements[index];
+            if motion.properties.intersects(MotionProps::X) && area.x != start.x {
+                animator.displace(0, area.x.delta(start.x), tree.time);
+                area.x = start.x;
+            }
+            if motion.properties.intersects(MotionProps::Y) && area.y != start.y {
+                animator.displace(1, area.y.delta(start.y), tree.time);
+                area.y = start.y;
+            }
         }
-        if motion.properties.intersects(MotionProps::Y) && area.y != start.y {
-            animator.displace(1, area.y.delta(start.y), tree.time);
-            area.y = start.y;
+        let motion_state = &mut tree.motions[state];
+        motion_state.flying &= motion_state.is_active();
+        // a lifted node paints above everything under its lift target while it flies to a new reference
+        let node = NodeId::new(index);
+        if motion_state.flying
+            && let Some(lift) = motion.lift
+            && let Some(parent) = ui::resolve_target(tree, node, lift)
+        {
+            tree.aux_mut(node).visual_parent = parent;
+            tree.set_z_index(node, i16::MAX);
         }
     }
 }

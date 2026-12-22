@@ -22,10 +22,11 @@ fn area<C: Context>(tree: &Tree<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
     tree.find(Scope::ROOT, key).and_then(|id| tree.area(id))
 }
 
-fn layout_frame<C: Context, R>(tree: &mut Tree<C>, context: &mut C, build: impl FnOnce(Ui<'_, C>) -> R) -> R {
-    let output = tree.build(context, Duration::ZERO, Input::None, build);
+fn layout_frame<C: Context, R>(tree: &mut Tree<C>, context: &mut C, mut build: impl FnMut(Ui<'_, C>) -> R) -> R {
+    let mut output = None;
+    tree.build(context, Duration::ZERO, Input::None, |ui| output = Some(build(ui)));
     tree.layout(context);
-    output
+    output.unwrap()
 }
 
 #[derive(Clone, Copy)]

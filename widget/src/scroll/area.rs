@@ -37,6 +37,9 @@ impl<T: Scalar> Scroll<'_, T> {
         let parts = ui.scope();
         let content_id = ui.resolve(parts, CONTENT);
         let (thumb_active, viewport_known) = update(state, &mut ui, parts, axis, scroll_speed, inertia_friction);
+        if !viewport_known {
+            ui.discard_frame();
+        }
         // a focus change reveals the focused node wherever it is
         if ui.focus_moved()
             && let Some(focused) = ui.focus_within()
@@ -57,7 +60,7 @@ impl<T: Scalar> Scroll<'_, T> {
                         animate(state, &mut ui, animation, viewport_known);
                     }
                     None if core::mem::replace(&mut state.request.missed, true) => state.request = Request::default(),
-                    None => ui.request_frame(),
+                    None => ui.discard_frame(),
                 }
             }
             _ => animate(state, &mut ui, animation, viewport_known),

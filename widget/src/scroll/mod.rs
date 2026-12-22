@@ -455,10 +455,7 @@ fn animate<C: Context>(
     let target = match request.target {
         // the widget that holds the content turns a node goal into an offset first
         Goal::None | Goal::Node(_) => return,
-        _ if !viewport_known => {
-            ui.request_frame();
-            return;
-        }
+        _ if !viewport_known => return,
         Goal::Offset(offset) => offset,
     };
     request.target = Goal::Offset(target);
@@ -475,7 +472,7 @@ fn animate<C: Context>(
     let animator = request
         .animator
         .get_or_insert_with(|| Animator::new([state.offset], Animation::default()));
-    animator.advance([goal], [true], animation, ui.time(), true);
+    animator.advance([goal], [true], animation, ui.time());
     let offset = animator.clamp(0, C::Scalar::ZERO, maximum, ui.time());
     if animator.is_active() {
         state.offset = offset;

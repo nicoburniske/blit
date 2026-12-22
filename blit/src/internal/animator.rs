@@ -41,7 +41,6 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         enabled: [bool; N],
         animation: impl Into<Animation>,
         now: Duration,
-        commit: bool,
     ) -> ([T; N], [bool; N]) {
         let mut animation = animation.into();
         // normalize motion params
@@ -104,25 +103,23 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
         for i in 0..N {
             active[i] &= enabled[i] && !instant;
         }
-        if commit {
-            if retarget {
-                let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
-                self.kind = Kind::new(animation, start, velocity, time);
-            }
-            self.values = values;
-            self.targets = targets;
-            self.active = active;
-            let (Kind::Tween {
-                displacement, velocity, ..
-            }
-            | Kind::Spring {
-                displacement, velocity, ..
-            }) = &mut self.kind;
-            for (i, enabled) in enabled.into_iter().enumerate() {
-                if !enabled || instant {
-                    displacement[i] = 0.0;
-                    velocity[i] = 0.0;
-                }
+        if retarget {
+            let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
+            self.kind = Kind::new(animation, start, velocity, time);
+        }
+        self.values = values;
+        self.targets = targets;
+        self.active = active;
+        let (Kind::Tween {
+            displacement, velocity, ..
+        }
+        | Kind::Spring {
+            displacement, velocity, ..
+        }) = &mut self.kind;
+        for (i, enabled) in enabled.into_iter().enumerate() {
+            if !enabled || instant {
+                displacement[i] = 0.0;
+                velocity[i] = 0.0;
             }
         }
         (values, active)

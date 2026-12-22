@@ -199,7 +199,9 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
                     ui.context_mut().copy(selected);
                 }
             }
-            Some(Edit::Paste) => ui.context_mut().request_paste(),
+            Some(Edit::Paste) if !matches!(event, Some(KeyboardEvent::Paste(_))) => {
+                ui.context_mut().request_paste();
+            }
             _ => {}
         }
     }
@@ -210,7 +212,10 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
     // line moves start from the caret as drawn before the edit clears upstream
     let (before, upstream) = ((state.cursor, state.anchor), state.upstream);
     let mut response = state.update(if focused { editing } else { None }, input_text, multiline, ui.time());
-    if focused && let Some(text) = ui.context().paste() {
+    if focused
+        && editing == Some(Edit::Paste)
+        && let Some(KeyboardEvent::Paste(text)) = event
+    {
         response.changed |= state.paste(text, multiline, ui.time());
     }
     response.focused = focused;
@@ -430,6 +435,7 @@ pub fn default_keymap(event: KeyboardEvent<'_>, multiline: bool) -> Option<Edit>
         {
             Some(Edit::Insert)
         }
+        KeyboardEvent::Paste(_) => Some(Edit::Paste),
         KeyboardEvent::Key(key) if key.pressed => {
             let extend = key.modifiers.contains(Modifiers::SHIFT);
             let macos = cfg!(target_os = "macos");
