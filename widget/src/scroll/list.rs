@@ -1,5 +1,5 @@
 use alloc::vec::Vec;
-use core::ops::Range;
+use core::{ops::Range, time::Duration};
 
 use blit::{
     Animation, Axis, Constraints, Container, Context, Id, Key, Layout, LayoutCx, Point, Rect, Scalar, Scope, Size, Ui,
@@ -69,14 +69,14 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             Some(_) => 0.0,
         };
         if viewport.is_none() {
-            ui.request_frame();
+            ui.discard_frame();
         }
         let row = state.sample.get(state.visible.start).copied();
         let current = state.first as f64
             + row.map_or(0.0, |row| {
                 (state.within.to_f32() / row.extent.to_f32()).clamp(0.0, 1.0) as f64
             });
-        let (request_delta, request_seek) = advance_request(state, &mut ui, animation, count, overscan, current);
+        let (request_delta, request_seek) = advance_request(state, ui.time(), animation, count, overscan, current);
         let row = state.sample.get(state.visible.start).copied();
         // treat large offsets into an unmeasured window as movement so the existing seek logic estimates the row
         let mut extra_delta = request_delta;
@@ -92,12 +92,14 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
                 state.request.target = Goal::Delta(delta.to_f32());
                 state.request.applied = 0.0;
                 state.request.animator = None;
-                ui.request_frame();
                 T::ZERO
             } else {
                 delta
             }
         };
+        if !matches!(state.request.target, Goal::None) {
+            ui.request_frame();
+        }
         let seek = match scrollbar {
             None | Some(ScrollbarInput::Idle | ScrollbarInput::Thumb(0.0)) => request_seek.or_else(|| {
                 if delta.to_f32().abs() > overscan.to_f32()
@@ -165,7 +167,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             anchor,
             count,
             size,
-            row_bounds: bounds,
+            floating,
         });
         state.sample.clear();
         let list = List {
@@ -502,23 +504,22 @@ impl<T: Scalar> ScrollListState<T> {
     }
 }
 
-fn advance_request<C: Context>(
-    state: &mut ScrollListState<C::Scalar>,
-    ui: &mut Ui<'_, C>,
+fn advance_request<T: Scalar>(
+    state: &mut ScrollListState<T>,
+    now: Duration,
     animation: Animation,
     count: Option<usize>,
-    overscan: C::Scalar,
+    overscan: T,
     current: f64,
-) -> (C::Scalar, Option<f64>) {
+) -> (T, Option<f64>) {
     if let Goal::Row { index, offset } = state.request.target {
         let index = index.min(count.unwrap_or(usize::MAX).saturating_sub(1));
         if animation.is_instant() {
             state.jump_to(index, offset);
-            return (C::Scalar::ZERO, None);
+            return (T::ZERO, None);
         }
         if state.sample.is_empty() {
-            ui.request_frame();
-            return (C::Scalar::ZERO, None);
+            return (T::ZERO, None);
         }
         // nearby targets convert to exact pixel deltas before starting a row space seek
         if state.request.animator.is_none()
@@ -532,28 +533,21 @@ fn advance_request<C: Context>(
         }
     }
     match state.request.target {
-        Goal::None => (C::Scalar::ZERO, None),
+        Goal::None => (T::ZERO, None),
         Goal::Delta(target) => {
             if (target - state.request.applied).abs() > overscan.to_f32() && state.average == 0.0 {
-                ui.request_frame();
-                return (C::Scalar::ZERO, None);
+                return (T::ZERO, None);
             }
             let request = &mut state.request;
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([request.applied], Animation::default()));
-            let (value, _) = animator.advance([target], [true], animation, ui.time(), true);
+            let (value, _) = animator.advance([target], [true], animation, now, true);
             let step = value[0] - request.applied + request.remainder;
             request.applied = value[0];
-            let whole = if step == 0.0 {
-                C::Scalar::ZERO
-            } else {
-                C::Scalar::from_f32(step)
-            };
+            let whole = if step == 0.0 { T::ZERO } else { T::from_f32(step) };
             request.remainder = step - whole.to_f32();
-            if animator.is_active() {
-                ui.request_frame();
-            } else {
+            if !animator.is_active() {
                 *request = Request::default();
             }
             (whole, None)
@@ -570,16 +564,15 @@ fn advance_request<C: Context>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([(current - target) as f32], Animation::default()));
-            animator.advance([0.0], [true], animation, ui.time(), true);
+            animator.advance([0.0], [true], animation, now, true);
             let min = -(target as f32);
             let max = count.map_or(f32::INFINITY, |count| (count.saturating_sub(1) as f64 - target) as f32);
-            let remaining = animator.clamp(0, min, max, ui.time());
+            let remaining = animator.clamp(0, min, max, now);
             if animator.is_active() {
-                ui.request_frame();
-                (C::Scalar::ZERO, Some((target + remaining as f64).max(0.0)))
+                (T::ZERO, Some((target + remaining as f64).max(0.0)))
             } else {
                 state.jump_to(index, offset);
-                (C::Scalar::ZERO, None)
+                (T::ZERO, None)
             }
         }
     }
@@ -677,7 +670,7 @@ struct VirtualLayout<T> {
     anchor: Anchor<T>,
     count: Option<usize>,
     size: Size<T>,
-    row_bounds: Constraints<T>,
+    floating: bool,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
@@ -706,7 +699,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
         } else {
             let cross = axis.extent(self.size);
             if cross > T::ZERO {
-                blit::Fit::exact(cross)
+                blit::Fit::new(T::ZERO, cross)
             } else {
                 let mut max = blit::Fit::ZERO;
                 for child in cx.children() {
@@ -758,20 +751,20 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
             }
         } else {
             for child in cx.children() {
-                match cx.item(child).0 {
-                    Kind::Row(_) => {
-                        let assigned = axis
-                            .extent(self.row_bounds.max)
-                            .min(extent)
-                            .max(axis.extent(self.row_bounds.min));
-                        cx.set_extent(child, assigned);
-                        cx.set_offset(child, T::ZERO);
-                    }
-                    Kind::Track => track = Some(child),
+                if let Kind::Track = cx.item(child).0 {
+                    track = Some(child);
+                }
+            }
+            let thickness = track.map_or(T::ZERO, |track| cx.fit(track, axis).natural.min(extent));
+            let gutter = if self.floating { T::ZERO } else { thickness };
+            let row_extent = (extent - gutter).max(T::ZERO);
+            for child in cx.children() {
+                if let Kind::Row(_) = cx.item(child).0 {
+                    cx.set_extent(child, row_extent);
+                    cx.set_offset(child, T::ZERO);
                 }
             }
             if let Some(track) = track {
-                let thickness = cx.fit(track, axis).natural.min(extent);
                 let thickness = cx.set_extent(track, thickness);
                 cx.set_offset(track, extent - thickness);
             }
@@ -1134,5 +1127,48 @@ mod tests {
                 assert!(!moving && dragged.0 > coasting.0 + 5);
             }
         }
+    }
+
+    #[test]
+    fn unmeasured_viewport_discards_frame() {
+        let mut tree = Tree::<TestContext>::new(Size::new(200.0, 100.0));
+        let mut state = ScrollListState::<f32>::default();
+        let mut build = |mounted: bool| {
+            let mut list_id = None;
+            let mut passes = 0;
+            tree.build(
+                &mut TestContext,
+                Duration::ZERO,
+                Input::None,
+                |ui: Ui<'_, TestContext>| {
+                    passes += 1;
+                    let mut row = ui.layout(crate::layout::flex::row());
+                    row.child().ui().fit(blit::Fit::exact(Size::new(60.0, 100.0)));
+                    if mounted {
+                        let slot = row.child().item(crate::layout::flex::item().grow()).ui();
+                        list_id = Some(slot.id());
+                        let mut list = ScrollList::new(&mut state).count(20).begin(slot);
+                        while let Some((_, mut item)) = list.next() {
+                            item.fit(blit::Fit::exact(Size::new(140.0, 20.0)));
+                        }
+                    }
+                },
+            );
+            tree.layout(&mut TestContext);
+            (passes, list_id.and_then(|id| tree.area(id)))
+        };
+        let (passes, area) = build(true);
+        assert_eq!(passes, 2);
+        assert_eq!(area.unwrap().width, 140.0);
+        let (passes, area) = build(true);
+        assert_eq!(passes, 1);
+        assert_eq!(area.unwrap().width, 140.0);
+        assert_eq!(build(false).0, 1);
+        let (passes, area) = build(true);
+        assert_eq!(passes, 2);
+        assert_eq!(area.unwrap().width, 140.0);
+        let (passes, area) = build(true);
+        assert_eq!(passes, 1);
+        assert_eq!(area.unwrap().width, 140.0);
     }
 }

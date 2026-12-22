@@ -455,10 +455,7 @@ fn animate<C: Context>(
     let target = match request.target {
         // the widget that holds the content turns a node goal into an offset first
         Goal::None | Goal::Node(_) => return,
-        _ if !viewport_known => {
-            ui.request_frame();
-            return;
-        }
+        _ if !viewport_known => return,
         Goal::Offset(offset) => offset,
     };
     request.target = Goal::Offset(target);
