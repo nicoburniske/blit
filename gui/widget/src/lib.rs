@@ -2,6 +2,8 @@
 //!
 //! a separate crate so `blit-gui` and the renderers don't depend on `blit-widget`
 
+#![no_std]
+
 pub mod text_input;
 
 pub use blit_widget::{interact, popover};
