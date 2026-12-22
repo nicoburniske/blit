@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use super::*;
 
 #[derive(Default)]
@@ -9,7 +7,7 @@ pub struct Dock {
 
 impl Dock {
     pub fn build(&mut self, ui: Ui<'_>, tabs: &[(&str, usize)], controls: impl FnOnce(Ui<'_>, usize)) -> f32 {
-        let mut phase = ui.interval(Duration::from_secs(24));
+        let mut phase = ui.interval(24.0);
         let target = ui.parent_id();
         let mut shell = ui
             .place(
@@ -107,6 +105,6 @@ impl Dock {
             );
         }
         controls(toolbar.child().ui(), self.selected);
-        phase.phase(Duration::ZERO)
+        phase.fraction(0.0)
     }
 }

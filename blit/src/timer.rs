@@ -10,10 +10,10 @@ pub struct Timer<'a> {
 impl Timer<'_> {
     /// fraction of the current period elapsed in `0..=1`
     ///
-    /// while running, wakes after `interval` or at the period end, whichever is sooner
-    pub fn phase(&self, interval: Duration) -> f32 {
+    /// while running, wakes after `interval` seconds or at the period end, whichever is sooner
+    pub fn fraction(&self, interval: f32) -> f32 {
         let now = self.now;
-        let interval = interval.as_nanos().min(u64::MAX as u128) as u64;
+        let interval = math::secs_to_nanos(interval);
         self.timers.with_mut(self.index, |state| {
             state.due = state.due.min(now.saturating_add(interval));
             if state.once && state.count != 0 {
@@ -78,7 +78,7 @@ pub struct TimerState {
     // next deadline while running, remaining time while paused
     next: u64,
     period: u64,
-    // earliest wake requested by phase this frame
+    /// earliest wake requested by [`Timer::fraction`] this frame
     due: u64,
     count: u32,
     once: bool,
@@ -92,13 +92,13 @@ impl TimerState {
         timers: &'a CallTable<Self>,
         now: Duration,
         target: Id,
-        period: Duration,
+        period: f32,
         once: bool,
         location: &'static Location<'static>,
     ) -> Timer<'a> {
         // not clamped as time since startup cannot reach u64 nanoseconds
         let now = now.as_nanos() as u64;
-        let period = period.as_nanos().min(u64::MAX as u128) as u64;
+        let period = math::secs_to_nanos(period);
         let index = timers.resolve(Call::new(target, location), || Self {
             next: now.saturating_add(period),
             period,

@@ -140,3 +140,11 @@ const EXP2_FRACTIONS: [f64; 32] = {
     }
     table
 };
+
+//
+// time
+//
+
+pub fn secs_to_nanos(seconds: f32) -> u64 {
+    (f64::from(seconds) * 1e9) as u64
+}

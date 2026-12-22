@@ -53,7 +53,7 @@ fn animation_and_timers() {
             |ui: Ui<'_>| {
                 (
                     ui.animate(target, Tween::new(1.0, Easing::LINEAR)).value(),
-                    ui.timer(Duration::from_millis(500)).fired(),
+                    ui.timer(0.5).fired(),
                 )
             },
         );
@@ -63,7 +63,7 @@ fn animation_and_timers() {
 }
 
 #[test]
-fn initial_value_and_timer_phase() {
+fn initial_value_and_timer_fraction() {
     let (mut tree, mut context) = tree(Size::uniform(1.0));
     // the last build settles with nothing left to wake for
     for (millis, value, phase, wake) in [
@@ -76,7 +76,7 @@ fn initial_value_and_timer_phase() {
         let result = render_inputs(&mut tree, &mut context, time, [], |ui: Ui<'_>| {
             (
                 ui.animate(0.0, Tween::new(1.0, Easing::LINEAR)).initial(10.0).value(),
-                ui.timer(Duration::from_secs(1)).phase(Duration::ZERO),
+                ui.timer(1.0).fraction(0.0),
             )
         });
         assert_eq!(result, (value, phase), "{millis}ms");
@@ -94,7 +94,7 @@ fn repeated_calls_from_one_site_are_keyed_by_order() {
             &mut context,
             Duration::from_millis(millis),
             [],
-            |ui: Ui<'_>| targets.map(|target| (ui.animate(target, tween).value(), ui.timer(Duration::ZERO).fired())),
+            |ui: Ui<'_>| targets.map(|target| (ui.animate(target, tween).value(), ui.timer(0.0).fired())),
         )
     };
     assert_eq!(next(0, [0.0, 10.0]), [(0.0, true), (10.0, true)]);
@@ -104,9 +104,9 @@ fn repeated_calls_from_one_site_are_keyed_by_order() {
 }
 
 #[test]
-fn phase_wakes_until_paused() {
+fn fraction_wakes_until_paused() {
     let (mut tree, mut context) = tree(Size::uniform(10.0));
-    let period = Duration::from_secs(1);
+    let period = 1.0;
 
     #[derive(Clone, Copy)]
     enum Action {
@@ -123,8 +123,8 @@ fn phase_wakes_until_paused() {
         (750, Action::Reset, 0, 0.0, 0, true, None),
         (1000, Action::None, 0, 0.0, 0, true, None),
         (1000, Action::Resume, 0, 0.0, 0, false, Some(1000)),
-        (1250, Action::None, 200, 0.25, 0, false, Some(1450)),
-        (1900, Action::None, 200, 0.9, 0, false, Some(2000)),
+        (1250, Action::None, 250, 0.25, 0, false, Some(1500)),
+        (1900, Action::None, 250, 0.9, 0, false, Some(2000)),
         (2500, Action::Pause, 0, 0.5, 1, true, None),
         (3000, Action::Resume, 0, 0.5, 1, false, Some(3000)),
         (3750, Action::None, 0, 0.25, 2, false, Some(3750)),
@@ -147,7 +147,7 @@ fn phase_wakes_until_paused() {
                         Action::Resume => anim.set_paused(false),
                         Action::Reset => anim.reset(),
                     }
-                    (anim.phase(Duration::from_millis(interval)), anim.count(), anim.paused())
+                    (anim.fraction(interval as f32 / 1000.0), anim.count(), anim.paused())
                 },
             );
             assert_eq!((value, count, is_paused), (expected, cycles, paused), "{millis}ms");
@@ -704,7 +704,7 @@ fn intervals_count_pause_and_reset() {
                 Duration::from_millis(millis),
                 [],
                 |ui: Ui<'_>| {
-                    let mut blink = ui.interval(Duration::from_millis(500));
+                    let mut blink = ui.interval(0.5);
                     let mut root = ui.layout(());
                     root.child().insert(());
                     match action {

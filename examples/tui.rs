@@ -1,4 +1,4 @@
-use std::{io, time::Duration};
+use std::io;
 
 use blit::{Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size, input::Key};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
@@ -794,7 +794,7 @@ impl Default for WidgetsPage {
 
 impl WidgetsPage {
     fn build(&mut self, ui: Ui<'_>) {
-        let phase = ui.interval(Duration::from_secs(3)).phase(Duration::from_millis(33));
+        let phase = ui.interval(3.0).fraction(0.033);
         let ratio = (phase * std::f32::consts::TAU).sin() * 0.25 + 0.5;
         for (x, value) in self.sparkline.iter_mut().enumerate() {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;

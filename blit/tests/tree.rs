@@ -541,7 +541,7 @@ fn padding_insets_children_while_content_keeps_the_full_box() {
 #[test]
 fn call_sites_identify_children() {
     let (mut tree, mut context) = tree(Size::uniform(1.0));
-    let period = Duration::from_millis(500);
+    let period = 0.5;
     // a child built first only later must not take the state of the children after it
     for (millis, extra, expected) in [(0, false, [false; 4]), (500, true, [true; 4])] {
         let time = Duration::from_millis(millis);
@@ -584,7 +584,7 @@ fn keyed_children_resolve_ahead_and_keep_state_across_parents() {
                 let mut parent = root.child().layout(Overlay);
                 if index == column {
                     let mut card = parent.child().key(scope, card_key).ui();
-                    fired = card.timer(Duration::from_millis(500)).fired();
+                    fired = card.timer(0.5).fired();
                     card.insert(Fill('B', Size::uniform(10.0)));
                 }
             }

@@ -104,7 +104,7 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
             active[i] &= enabled[i] && !instant;
         }
         if retarget {
-            let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
+            let time = now.saturating_add(math::secs_to_nanos(delay));
             self.kind = Kind::new(animation, start, velocity, time);
         }
         self.values = values;
@@ -134,7 +134,7 @@ impl<T: Scalar, const N: usize> Animator<T, N> {
             let (displacement, velocity, _) = self.sample(now);
             let animation = self.kind.animation();
             let (Animation::Tween(Tween { delay, .. }) | Animation::Spring(Spring { delay, .. })) = animation;
-            let time = now.saturating_add((f64::from(delay) * 1e9) as u64);
+            let time = now.saturating_add(math::secs_to_nanos(delay));
             self.kind = Kind::new(animation, displacement, velocity, time);
         }
         let (Kind::Tween { displacement, .. } | Kind::Spring { displacement, .. }) = &mut self.kind;

@@ -268,9 +268,9 @@ impl<'ui, C: Context> Ui<'ui, C> {
         )
     }
 
-    /// fires once, `duration` after this node first calls it from this site or after a reset
+    /// fires once, `duration` seconds after this node first calls it from this site or after a reset
     #[track_caller]
-    pub fn timer(&self, duration: Duration) -> Timer<'ui> {
+    pub fn timer(&self, duration: f32) -> Timer<'ui> {
         TimerState::update(
             &self.state.timers,
             self.tree.time,
@@ -281,11 +281,11 @@ impl<'ui, C: Context> Ui<'ui, C> {
         )
     }
 
-    /// fires every `period`, counting from when this node first calls it from this site or from a reset
+    /// fires every `period` seconds, counting from when this node first calls it from this site or from a reset
     ///
     /// a zero `period` never fires
     #[track_caller]
-    pub fn interval(&self, period: Duration) -> Timer<'ui> {
+    pub fn interval(&self, period: f32) -> Timer<'ui> {
         TimerState::update(
             &self.state.timers,
             self.tree.time,
