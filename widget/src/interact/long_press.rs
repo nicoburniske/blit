@@ -1,6 +1,8 @@
 use core::time::Duration;
 
-use blit::{CaptureCx, ContactId, ContactSource, Context, InteractCx, Phase, builder, input::MouseButton};
+use blit::{CaptureCx, ContactId, Context, InteractCx, Phase, builder};
+
+use super::Trigger;
 
 builder! {
     /// captures one contact after it stays over the widget for `duration` seconds
@@ -8,8 +10,7 @@ builder! {
     pub struct Interact {
         new(),
         duration: f32 = 0.5,
-        /// accepts only touch contacts
-        touch_only: bool = false,
+        trigger: Trigger = Trigger::PRIMARY,
     }
 }
 
@@ -38,12 +39,7 @@ impl<C: Context> blit::Interact<C> for Interact {
         let candidate = cx.contacts().find(|contact| {
             let matches = contact.phase == Phase::Started
                 || (*pending == Some(contact.id) && !matches!(contact.phase, Phase::Ended | Phase::Cancelled));
-            let source = match contact.source {
-                ContactSource::Touch(_) => true,
-                ContactSource::Mouse(MouseButton::Primary) => !self.touch_only,
-                ContactSource::Mouse(_) => false,
-            };
-            matches && contact.over && source
+            matches && contact.over && self.trigger.matches(contact.source)
         });
         *pending = candidate.map(|contact| contact.id);
         let Some(contact) = candidate else {

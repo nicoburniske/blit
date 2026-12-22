@@ -1,7 +1,9 @@
-use blit::{Axis, CaptureCx, ContactSource, Context, InteractCx, Phase, Point, Scalar, builder, input::MouseButton};
+use blit::{Axis, CaptureCx, ContactId, ContactSource, Context, InteractCx, Phase, Point, Scalar, builder};
+
+use super::Trigger;
 
 builder! {
-    /// follows one primary mouse press once it moves [`blit::Slop::mouse`] or touch once it moves [`blit::Slop::touch`]
+    /// follows one contact once it moves past its slop
     ///
     /// with an `axis`, starts only when movement is mostly along it
     #[derive(Clone, Copy, Debug)]
@@ -9,8 +11,7 @@ builder! {
         new(),
         #[into]
         axis: Option<Axis> = None,
-        /// accepts only touch contacts
-        touch_only: bool = false,
+        trigger: Trigger = Trigger::PRIMARY,
         /// starts the drag as the press lands, without waiting for movement or letting the widgets inside see it
         on_press: bool = false,
     }
@@ -30,6 +31,8 @@ pub struct Response<T> {
     pub position: Point<T>,
     /// movement since the previous update, or since the press when activated
     pub delta: Point<T>,
+    /// the contact for the active or released drag
+    pub contact: Option<ContactId>,
 }
 
 impl<C: Context> blit::Interact<C> for Interact {
@@ -43,10 +46,12 @@ impl<C: Context> blit::Interact<C> for Interact {
         }
         let slop = cx.slop();
         for contact in cx.contacts() {
+            if !self.trigger.matches(contact.source) {
+                continue;
+            }
             let slop = match contact.source {
                 ContactSource::Touch(_) => slop.touch,
-                ContactSource::Mouse(MouseButton::Primary) if !self.touch_only => slop.mouse,
-                ContactSource::Mouse(_) => continue,
+                ContactSource::Mouse(_) => slop.mouse,
             }
             .to_f32();
             let x = (contact.position.x - contact.origin.x).to_f32();
@@ -84,11 +89,12 @@ impl<C: Context> blit::Interact<C> for Interact {
         };
         // a release past the threshold starts and ends in one update
         *active = !matches!(contact.phase, Phase::Ended | Phase::Cancelled);
+        let released = contact.phase == Phase::Ended;
         Response {
             active: *active,
             activated: !was_active,
             deactivated: !*active,
-            released: contact.phase == Phase::Ended,
+            released,
             position: contact.position,
             delta: if was_active {
                 contact.delta
@@ -98,6 +104,7 @@ impl<C: Context> blit::Interact<C> for Interact {
                     contact.position.y - contact.origin.y,
                 )
             },
+            contact: (*active || released).then_some(contact.id),
         }
     }
 }

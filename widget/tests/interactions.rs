@@ -199,17 +199,18 @@ fn button_inside_scroll_clicks_or_cancels_on_pan() {
 #[test]
 fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     let idle = drag::Response::default();
-    let dragging = |x, y, dx, dy| drag::Response {
+    let dragging = |contact, x, y, dx, dy| drag::Response {
         active: true,
         position: Point::new(x, y),
         delta: Point::new(dx, dy),
+        contact,
         ..idle
     };
-    let let_go = |x, y, dx, dy| drag::Response {
+    let let_go = |contact, x, y, dx, dy| drag::Response {
         active: false,
         deactivated: true,
         released: true,
-        ..dragging(x, y, dx, dy)
+        ..dragging(contact, x, y, dx, dy)
     };
     let mut tree = new_tree();
     let build = |mut ui: Ui<'_, TestContext>| {
@@ -225,18 +226,21 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     next(Input::None);
     next(pointer(Some(1), Down, 10.0, 10.0));
     assert_eq!(next(pointer(Some(1), Move, 12.0, 10.0)), (idle, idle));
+    let first = next(pointer(Some(1), Move, 30.0, 10.0));
+    let contact = first.1.contact;
+    assert!(contact.is_some());
     let activated = drag::Response {
         activated: true,
-        ..dragging(30.0, 10.0, 20.0, 0.0)
+        ..dragging(contact, 30.0, 10.0, 20.0, 0.0)
     };
-    assert_eq!(next(pointer(Some(1), Move, 30.0, 10.0)), (idle, activated));
+    assert_eq!(first, (idle, activated));
     // a held drag ignores a second contact until the first ends
-    let held = dragging(30.0, 10.0, 0.0, 0.0);
+    let held = dragging(contact, 30.0, 10.0, 0.0, 0.0);
     assert_eq!(next(pointer(Some(2), Down, 50.0, 50.0)), (idle, held));
     assert_eq!(next(pointer(Some(2), Move, 80.0, 50.0)), (idle, held));
     assert_eq!(
         next(pointer(Some(1), Up, 35.0, 10.0)),
-        (idle, let_go(35.0, 10.0, 5.0, 0.0))
+        (idle, let_go(contact, 35.0, 10.0, 5.0, 0.0))
     );
     let taken = next(pointer(Some(2), Move, 90.0, 50.0));
     assert!(taken.1.activated && taken.1.active && taken.1.delta == Point::new(40.0, 0.0));
@@ -245,14 +249,14 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     // vertical movement goes to the pan and stays there
     next(pointer(Some(3), Down, 10.0, 10.0));
     let panned = next(pointer(Some(3), Move, 10.0, 30.0));
-    assert!(panned.0.activated && panned.1 == idle);
+    assert!(panned.0.activated && panned.0.contact.is_some() && panned.1 == idle);
     assert_eq!(
         next(pointer(Some(3), Move, 60.0, 30.0)),
-        (dragging(60.0, 30.0, 50.0, 0.0), idle)
+        (dragging(panned.0.contact, 60.0, 30.0, 50.0, 0.0), idle)
     );
     let cancelled = drag::Response {
         released: false,
-        ..let_go(60.0, 30.0, 0.0, 0.0)
+        ..let_go(None, 60.0, 30.0, 0.0, 0.0)
     };
     assert_eq!(next(Input::Cancel), (cancelled, idle));
 

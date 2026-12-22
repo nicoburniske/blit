@@ -1,8 +1,15 @@
-use blit::{ContactId, ContactSource, Context, InteractCx, Phase, input::MouseButton};
+use blit::{ContactId, Context, InteractCx, Phase, builder};
 
-/// clicks and press feedback
-#[derive(Clone, Copy, Debug)]
-pub struct Interact;
+use super::Trigger;
+
+builder! {
+    /// clicks and press feedback
+    #[derive(Clone, Copy, Debug)]
+    pub struct Interact {
+        new(),
+        trigger: Trigger = Trigger::PRIMARY,
+    }
+}
 
 /// the response of [`Interact`]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,13 +47,10 @@ impl<C: Context> blit::Interact<C> for Interact {
         // one press at a time, deeper widgets claimed theirs first
         if !active {
             *press = None;
-            if let Some(contact) = cx.contacts().find(|contact| {
-                contact.phase == Phase::Started
-                    && matches!(
-                        contact.source,
-                        ContactSource::Touch(_) | ContactSource::Mouse(MouseButton::Primary)
-                    )
-            }) && cx.claim(contact.id)
+            if let Some(contact) = cx
+                .contacts()
+                .find(|contact| contact.phase == Phase::Started && self.trigger.matches(contact.source))
+                && cx.claim(contact.id)
             {
                 *press = Some(contact.id);
                 active = true;
