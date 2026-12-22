@@ -161,7 +161,6 @@ where
                     render(ui);
                 }
             });
-            context.as_mut().pending_paste = None;
             context.as_mut().profiler.mark(stages.build, || self.started.elapsed());
             self.tree.layout(context);
             context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
@@ -250,10 +249,6 @@ where
                         result.redraw = true;
                     }
                 }
-                protocol::Event::Paste(character) => {
-                    context.as_mut().pending_paste.get_or_insert_default().push(*character);
-                    result.redraw = true;
-                }
                 _ => {}
             }
             let to_modifiers = |value: protocol::Modifiers| {
@@ -274,6 +269,7 @@ where
             };
             let input = match event {
                 protocol::Event::Text(character) => Some(Input::Text(character.into())),
+                protocol::Event::Paste(character) => Some(Input::Paste(character.into())),
                 protocol::Event::Key(key) => {
                     let modifiers = to_modifiers(key.modifiers);
                     let logical = match key.code {
@@ -363,6 +359,9 @@ where
                         inputs[result.input_count - 1] = input;
                     }
                     (Some(Input::Text(previous)), Input::Text(text)) => {
+                        previous.push_str(&text);
+                    }
+                    (Some(Input::Paste(previous)), Input::Paste(text)) => {
                         previous.push_str(&text);
                     }
                     (_, input) => {

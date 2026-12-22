@@ -42,7 +42,6 @@ pub mod text_input;
 pub trait Clipboard {
     fn copy(&mut self, text: &str);
     fn request_paste(&mut self);
-    fn paste(&self) -> Option<&str>;
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use crate::*;
 pub enum KeyboardEvent<'a> {
     Key(KeyInput),
     Text(&'a str),
+    Paste(&'a str),
 }
 
 /// routing tier for [`Ui::keyboard`]
@@ -186,6 +187,7 @@ fn keyboard_event<T>(input: &Input<T>) -> Option<KeyboardEvent<'_>> {
     match input {
         Input::Key(key) => Some(KeyboardEvent::Key(*key)),
         Input::Text(text) => Some(KeyboardEvent::Text(text.as_str())),
+        Input::Paste(text) => Some(KeyboardEvent::Paste(text.as_str())),
         _ => None,
     }
 }

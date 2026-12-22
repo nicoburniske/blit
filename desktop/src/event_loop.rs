@@ -296,10 +296,7 @@ impl<A: Application> Runner<A> {
         }
         self.tree.set_size(logical_size(size, self.scale()));
         let time = self.started_at.elapsed();
-        if self.inputs.is_empty()
-            && self.tree.next_wake().is_none_or(|wake| wake > time)
-            && self.context.as_mut().pending_paste.is_none()
-            && !self.context.as_mut().quit
+        if self.inputs.is_empty() && self.tree.next_wake().is_none_or(|wake| wake > time) && !self.context.as_mut().quit
         {
             return;
         }
@@ -316,7 +313,6 @@ impl<A: Application> Runner<A> {
                     self.app.build(ui)
                 });
             let desktop = self.context.as_mut();
-            desktop.pending_paste = None;
             desktop.profiler.mark(stages.build, || self.started_at.elapsed());
             if desktop.quit {
                 desktop.profiler.cancel_frame();
@@ -380,7 +376,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             Event::TasksReady => self.executor.run_ready(&mut self.context, &mut self.app),
             Event::Paste(text) => {
-                self.context.as_mut().pending_paste = Some(text);
+                self.inputs.push(Input::Paste(text));
                 true
             }
         };

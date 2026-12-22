@@ -37,6 +37,7 @@ pub enum Input<T> {
         phase: ScrollPhase,
     },
     Text(String),
+    Paste(String),
     Key(KeyInput),
 }
 
