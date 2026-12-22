@@ -476,6 +476,10 @@ impl<C: Context> Tree<C> {
     /// resolves layout, positioning, clipping and interaction for the built tree
     pub fn layout(&mut self, context: &mut C) {
         self.resolve_layout(context, true);
+        self.resized = false;
+        self.animations.retain_seen();
+        self.motions.retain(|state| state.seen);
+        self.timers.retain_seen();
     }
 
     /// paints the resolved tree and releases its retained values
@@ -546,43 +550,11 @@ impl<C: Context> Tree<C> {
             Constraints::tight(self.screen.size()),
             commit,
         );
-        if commit {
-            self.resized = false;
-        }
         layout::position(self);
-        for state in &mut self.motions {
-            state.flying &= state.is_active();
-        }
-        // a lifted node paints above everything under its lift target while it flies to a new reference
-        for index in 0..self.node_motions.len() {
-            let NodeMotion {
-                node,
-                motion: Motion { lift: Some(lift), .. },
-            } = self.node_motions[index]
-            else {
-                continue;
-            };
-            let id = self.nodes[node.index()].id;
-            let flying = self
-                .motions
-                .binary_search_by_key(&id, |state| state.id)
-                .is_ok_and(|state| self.motions[state].flying);
-            // a target that was not built before the node leaves it with its own parent
-            if flying && let Some(parent) = ui::resolve_target(self, node, lift) {
-                self.aux_mut(node).visual_parent = parent;
-                self.set_z_index(node, i16::MAX);
-                self.has_custom_order = true;
-            }
-        }
         paint::resolve_order(self, &scratch);
         paint::resolve_clips(self);
         // interactions bind against this build
         interact::resolve(self);
-        self.animations.retain_seen();
-        if commit {
-            self.motions.retain(|state| state.seen);
-        }
-        self.timers.retain_seen();
         scratch.reset();
         self.scratch = scratch;
         self.bump = bump;

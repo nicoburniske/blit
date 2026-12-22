@@ -542,7 +542,7 @@ fn advance_request<T: Scalar>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([request.applied], Animation::default()));
-            let (value, _) = animator.advance([target], [true], animation, now, true);
+            let (value, _) = animator.advance([target], [true], animation, now);
             let step = value[0] - request.applied + request.remainder;
             request.applied = value[0];
             let whole = if step == 0.0 { T::ZERO } else { T::from_f32(step) };
@@ -564,7 +564,7 @@ fn advance_request<T: Scalar>(
             let animator = request
                 .animator
                 .get_or_insert_with(|| Animator::new([(current - target) as f32], Animation::default()));
-            animator.advance([0.0], [true], animation, now, true);
+            animator.advance([0.0], [true], animation, now);
             let min = -(target as f32);
             let max = count.map_or(f32::INFINITY, |count| (count.saturating_sub(1) as f64 - target) as f32);
             let remaining = animator.clamp(0, min, max, now);
