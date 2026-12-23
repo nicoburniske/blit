@@ -18,7 +18,7 @@ use core::{any::TypeId, hash::Hasher, marker::PhantomData, mem::offset_of, ptr::
 
 use blit::{LogicalRect, PhysicalRect, Scale2};
 use blit_gui::{
-    Context,
+    HasText,
     damage::{DamageTracker, tile::TileDamage},
     display_list::{self, Compare, DisplayList},
     image::{ImageData, ImageHandle},
@@ -452,7 +452,7 @@ impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> blit::HasFrameStore
     }
 }
 
-impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Context for Renderer<B, S, D> {
+impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> HasText for Renderer<B, S, D> {
     fn text(&mut self) -> &mut dyn TextSystem {
         &mut *self.context.text.system
     }

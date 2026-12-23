@@ -73,7 +73,7 @@ impl<G: GraphicsBackend + Paint<T, f32>, T> Paint<T, f32> for Platform<G> {
     }
 }
 
-impl<G: GraphicsBackend> blit_gui::Context for Platform<G> {
+impl<G: GraphicsBackend> blit_gui::HasText for Platform<G> {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.graphics.text()
     }

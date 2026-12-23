@@ -109,7 +109,7 @@ impl blit::HasFrameStore for Renderer {
     }
 }
 
-impl blit_gui::Context for Renderer {
+impl blit_gui::HasText for Renderer {
     fn text(&mut self) -> &mut dyn TextSystem {
         &mut *self.text
     }

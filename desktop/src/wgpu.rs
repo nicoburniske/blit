@@ -106,7 +106,7 @@ where
     }
 }
 
-impl blit_gui::Context for Backend {
+impl blit_gui::HasText for Backend {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.renderer.text()
     }

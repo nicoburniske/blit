@@ -19,6 +19,6 @@ pub mod text;
 
 use crate::text::TextSystem;
 
-pub trait Context: blit::HasFrameStore {
+pub trait HasText {
     fn text(&mut self) -> &mut dyn TextSystem;
 }

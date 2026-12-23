@@ -50,7 +50,7 @@ use winit::{
 
 pub type GraphicsError = Box<dyn Error>;
 
-pub trait GraphicsBackend: blit_gui::Context + 'static {
+pub trait GraphicsBackend: blit::HasFrameStore + blit_gui::HasText + 'static {
     fn create_image(&mut self, data: ImageData) -> ImageHandle;
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError>;

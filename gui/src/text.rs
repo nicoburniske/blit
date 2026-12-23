@@ -5,12 +5,12 @@ use core::{
 };
 
 use blit::{
-    Content, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch,
-    ScratchBuffer, StrSource,
+    Content, Context, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint,
+    Scratch, ScratchBuffer, StrSource,
 };
 
 use crate::{
-    Context,
+    HasText,
     color::Color,
     display_list::{Compare, DisplayList},
 };
@@ -140,8 +140,8 @@ blit::builder! {
 
 impl<C> Content<C> for Text<'_>
 where
-    C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<FrameText, f32>,
+    C: Context<Scalar = f32>,
+    C::Platform: HasFrameStore + HasText + Paint<FrameText, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
@@ -165,8 +165,8 @@ blit::builder! {
 
 impl<C> Content<C> for RichText<'_>
 where
-    C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<FrameText, f32>,
+    C: Context<Scalar = f32>,
+    C::Platform: HasFrameStore + HasText + Paint<FrameText, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let platform = ui.context_mut().platform_mut();
@@ -204,8 +204,8 @@ blit::builder! {
 
 impl<C> Content<C> for FrameText
 where
-    C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<Self, f32>,
+    C: Context<Scalar = f32>,
+    C::Platform: HasText + Paint<Self, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;

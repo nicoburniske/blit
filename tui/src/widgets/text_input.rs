@@ -60,14 +60,14 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.platform_mut().renderer.text_run(text),
-            |cx, run, area, offset, position| {
+            |platform, text| platform.renderer.text_run(text),
+            |platform, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.platform_mut().renderer.offset_at_position(area, &request, position)
+                platform.renderer.offset_at_position(area, &request, position)
             },
-            |cx, run, area, offset, cursor, upstream| {
+            |platform, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.platform_mut().renderer.caret_rect(area, &request, cursor, upstream)
+                platform.renderer.caret_rect(area, &request, cursor, upstream)
             },
         );
         let display = if state.value().is_empty() {

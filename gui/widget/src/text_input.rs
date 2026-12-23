@@ -1,6 +1,6 @@
-use blit::{HasFrameStore, KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
+use blit::{Context, HasFrameStore, KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
 use blit_gui::{
-    Context,
+    HasText,
     color::Color,
     rectangle::{self, Rectangle},
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},
@@ -33,8 +33,8 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
     where
-        C: blit::Context<Scalar = f32>,
-        C::Platform: Context + blit_widget::Clipboard,
+        C: Context<Scalar = f32>,
+        C::Platform: HasFrameStore + HasText + blit_widget::Clipboard,
         C::Platform: Paint<rectangle::FrameRectangle, f32> + Paint<text::FrameText, f32>,
     {
         let Self {
@@ -59,14 +59,14 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.platform_mut().text().text_run(text, style),
-            |cx, run, area, offset, position| {
+            |platform, text| platform.text().text_run(text, style),
+            |platform, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.platform_mut().text().offset_at_position(area, &request, position)
+                platform.text().offset_at_position(area, &request, position)
             },
-            |cx, run, area, offset, cursor, upstream| {
+            |platform, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.platform_mut().text().caret_rect(area, &request, cursor, upstream)
+                platform.text().caret_rect(area, &request, cursor, upstream)
             },
         );
         let (display, color) = if state.value().is_empty() {

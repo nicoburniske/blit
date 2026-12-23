@@ -4,7 +4,7 @@ use std::{sync::mpsc, time::Duration};
 
 use blit::{HasFrameStore, LogicalRect, Paint, Rect, Size};
 use blit_gui::{
-    Context,
+    HasText,
     color::Color,
     image::{Image, ImageData, ImageFormat, ImagePixels, ImageSampling, ImageTiling},
     mesh::{Mesh, MeshVertex},
