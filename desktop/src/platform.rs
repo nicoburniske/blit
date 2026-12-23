@@ -7,7 +7,7 @@ use winit::window::Window;
 
 use crate::{GraphicsBackend, clipboard::Clipboard};
 
-pub struct DesktopContext<G> {
+pub struct Platform<G> {
     pub profiler: FrameProfiler,
     pub graphics: G,
     pub window: Arc<Window>,
@@ -18,7 +18,7 @@ pub struct DesktopContext<G> {
     pub(crate) paste_requested: bool,
 }
 
-impl<G: GraphicsBackend> DesktopContext<G> {
+impl<G: GraphicsBackend> Platform<G> {
     pub fn new(window: Arc<Window>, graphics: G) -> Self {
         let clipboard = Clipboard::new(window.clone());
         Self {
@@ -32,7 +32,7 @@ impl<G: GraphicsBackend> DesktopContext<G> {
     }
 }
 
-impl<G: GraphicsBackend> blit::Context for DesktopContext<G> {
+impl<G: GraphicsBackend> blit::Context for Platform<G> {
     type Scalar = f32;
     type Platform = Self;
 
@@ -45,7 +45,7 @@ impl<G: GraphicsBackend> blit::Context for DesktopContext<G> {
     }
 }
 
-impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
+impl<G: GraphicsBackend> blit::HasFrameStore for Platform<G> {
     fn store(&self) -> &blit::FrameStore {
         self.graphics.store()
     }
@@ -55,7 +55,7 @@ impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
     }
 }
 
-impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
+impl<G: GraphicsBackend> blit_widget::Clipboard for Platform<G> {
     fn copy(&mut self, text: &str) {
         if let Some(clipboard) = &mut self.clipboard {
             clipboard.copy(text);
@@ -67,13 +67,13 @@ impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
     }
 }
 
-impl<G: GraphicsBackend + Paint<T, f32>, T> Paint<T, f32> for DesktopContext<G> {
+impl<G: GraphicsBackend + Paint<T, f32>, T> Paint<T, f32> for Platform<G> {
     fn paint(&mut self, bounds: LogicalRect, command: &T) {
         self.graphics.paint(bounds, command);
     }
 }
 
-impl<G: GraphicsBackend> blit_gui::Context for DesktopContext<G> {
+impl<G: GraphicsBackend> blit_gui::Context for Platform<G> {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.graphics.text()
     }

@@ -13,12 +13,12 @@
 //!
 //! # custom context
 //!
-//! wrap [`TuiContext`] in your own struct and implement [`blit::Context`] with
-//! `type Platform = TuiContext`
+//! wrap [`Platform`] in your own struct and implement [`blit::Context`] with
+//! `type Platform = Platform`
 
 pub mod color;
-mod context;
 pub mod image;
+mod platform;
 mod protocol;
 mod renderer;
 mod terminal;
@@ -27,12 +27,12 @@ pub mod widgets;
 pub use blit_widget::{interact, layout};
 
 pub use self::{
-    context::TuiContext,
     image::Image,
+    platform::Platform,
     renderer::{RendererConfig, TuiRenderer, cell},
 };
 
-pub type Ui<'a> = blit::Ui<'a, TuiContext>;
+pub type Ui<'a> = blit::Ui<'a, Platform>;
 
 use std::{
     io,
@@ -52,7 +52,7 @@ const MAX_EVENTS_PER_FRAME: usize = 32;
 
 /// runs the ui with the built in terminal and event loop at up to 240 frames per second
 pub fn run(mut render: impl FnMut(Ui<'_>)) -> io::Result<()> {
-    let mut context = TuiContext::default();
+    let mut context = Platform::default();
     let mut session = Session::new()?;
     while session.pump(&mut context, &mut render)? {}
     Ok(())
@@ -61,9 +61,9 @@ pub fn run(mut render: impl FnMut(Ui<'_>)) -> io::Result<()> {
 /// owns terminal setup, input, presentation and frame timing
 ///
 /// call [`Session::pump`] to drive it from an application owned loop
-pub struct Session<C = TuiContext>
+pub struct Session<C = Platform>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     terminal: Terminal,
     config: RendererConfig,
@@ -79,7 +79,7 @@ where
 
 impl<C> Session<C>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     pub fn new() -> io::Result<Self> {
         let (wake, wake_writer) = UnixStream::pair()?;
@@ -154,18 +154,18 @@ where
             i32::from(self.config.rows),
         ));
         let stages = {
-            let tui = context.platform_mut();
-            tui.renderer.resize(self.config);
-            tui.profiler.begin_frame(now);
-            tui.stages
+            let platform = context.platform_mut();
+            platform.renderer.resize(self.config);
+            platform.profiler.begin_frame(now);
+            platform.stages
         };
         // the prefilled Input::None runs one pass when no events were collected
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
-                let tui = ui.context_mut().platform_mut();
-                tui.store.clear();
-                if !tui.quit {
+                let platform = ui.context_mut().platform_mut();
+                platform.store.clear();
+                if !platform.quit {
                     render(ui);
                 }
             });
@@ -180,27 +180,27 @@ where
                 .mark(stages.layout, || self.started.elapsed());
         }
         {
-            let tui = context.platform_mut();
-            if tui.quit {
-                tui.store.clear();
-                tui.profiler.cancel_frame();
-                self.finish(tui)?;
+            let platform = context.platform_mut();
+            if platform.quit {
+                platform.store.clear();
+                platform.profiler.cancel_frame();
+                self.finish(platform)?;
                 return Ok(false);
             }
-            tui.renderer.begin_frame();
+            platform.renderer.begin_frame();
         }
         self.tree.paint(
             context,
             |cx, area, _| cx.platform_mut().renderer.push_clip(area),
             |cx| cx.platform_mut().renderer.pop_clip(),
         );
-        let tui = context.platform_mut();
-        tui.store.clear();
-        tui.renderer.end_frame();
-        tui.profiler.mark(stages.paint, || self.started.elapsed());
-        self.present(tui)?;
-        tui.profiler.mark(stages.present, || self.started.elapsed());
-        tui.profiler.finish_frame();
+        let platform = context.platform_mut();
+        platform.store.clear();
+        platform.renderer.end_frame();
+        platform.profiler.mark(stages.paint, || self.started.elapsed());
+        self.present(platform)?;
+        platform.profiler.mark(stages.present, || self.started.elapsed());
+        platform.profiler.finish_frame();
         // establish the earliest time for the following frame
         self.next_frame = now + self.frame_interval;
         Ok(true)
@@ -220,7 +220,7 @@ where
 
     pub fn poll(
         &mut self,
-        context: &mut TuiContext,
+        context: &mut Platform,
         mut timeout: Option<Duration>,
         inputs: &mut [Input<i32>],
     ) -> io::Result<Poll> {
@@ -390,7 +390,7 @@ where
         Ok(result)
     }
 
-    pub fn present(&mut self, context: &mut TuiContext) -> io::Result<()> {
+    pub fn present(&mut self, context: &mut Platform) -> io::Result<()> {
         let copy = context.pending_copy.take();
         let output = context.renderer.output();
         // avoid flushing when rendering produced no terminal changes
@@ -411,7 +411,7 @@ where
     }
 
     /// clears terminal images from the context and restores terminal state
-    pub fn finish(&mut self, context: &mut TuiContext) -> io::Result<()> {
+    pub fn finish(&mut self, context: &mut Platform) -> io::Result<()> {
         if !self.active {
             return Ok(());
         }

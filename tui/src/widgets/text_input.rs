@@ -3,7 +3,7 @@ pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_k
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
@@ -35,7 +35,7 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
     where
-        C: blit::Context<Scalar = i32, Platform = TuiContext>,
+        C: blit::Context<Scalar = i32, Platform = Platform>,
     {
         let Self {
             state,

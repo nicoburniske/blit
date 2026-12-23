@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use blit::{Content, Paint, Size, Ui};
 
-use crate::TuiContext;
+use crate::Platform;
 
 blit::builder! {
     /// Kitty image placed in a cell area
@@ -17,7 +17,7 @@ blit::builder! {
 
 impl<C> Content<C> for Image
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();

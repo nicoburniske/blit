@@ -1144,7 +1144,7 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::TuiContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::Platform> {
     let mut view = Split::new(state).begin(ui);
     {
         let divider = view.divider();
@@ -1166,7 +1166,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, blit_tui::TuiContext>) {
+fn scrollbar(mut bar: ScrollBar<'_, blit_tui::Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(1)));
     bar.track.insert(Block::new().background(colors::TRACK));
     let color = if bar.active {

@@ -1,7 +1,7 @@
 use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, HorizontalAlign, TextAttributes, TextOptions},
@@ -21,7 +21,7 @@ blit::builder! {
 
 impl<C> Content<C> for Gauge<'_>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let ratio = self.ratio.clamp(0.0, 1.0);

@@ -1,7 +1,7 @@
 use blit::{Content, Size, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
 };
@@ -20,7 +20,7 @@ blit::builder! {
 
 impl<C> Content<C> for Sparkline<'_>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let len = self.data.len() as i32;

@@ -58,7 +58,7 @@ fn main() {
             let graphics = cpu::Backend::new(window.clone(), text, cpu::Config::default())?;
             #[cfg(feature = "wgpu")]
             let graphics = wgpu::Backend::new(window.clone(), text, wgpu::Config::default())?;
-            let mut context = DesktopContext::new(window, graphics);
+            let mut context = Platform::new(window, graphics);
             context.profiler.set_enabled(true);
             Ok((App::default(), context))
         },
@@ -67,10 +67,10 @@ fn main() {
 }
 
 #[cfg(not(feature = "wgpu"))]
-type DesktopContext = blit_desktop::DesktopContext<cpu::Backend>;
+type Platform = blit_desktop::Platform<cpu::Backend>;
 #[cfg(feature = "wgpu")]
-type DesktopContext = blit_desktop::DesktopContext<wgpu::Backend>;
-type Ui<'a> = blit::Ui<'a, DesktopContext>;
+type Platform = blit_desktop::Platform<wgpu::Backend>;
+type Ui<'a> = blit::Ui<'a, Platform>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -116,7 +116,7 @@ impl Application for App {
     type Graphics = cpu::Backend;
     #[cfg(feature = "wgpu")]
     type Graphics = wgpu::Backend;
-    type Context = DesktopContext;
+    type Context = Platform;
 
     fn input(&mut self, _: Self::Input) {}
 
@@ -934,7 +934,7 @@ impl ScrollPage {
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, DesktopContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, Platform> {
     let mut view = Split::new(state).divider_extent(sz::LG).begin(ui);
     {
         let divider = view.divider();
@@ -1203,7 +1203,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, DesktopContext>) {
+fn scrollbar(mut bar: ScrollBar<'_, Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(10.0)));
     let color = if bar.active { colors::TEXT_DIM } else { colors::BORDER };
     let mut thumb = bar.thumb().layout(()).pad(2.0);

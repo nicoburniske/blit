@@ -1,7 +1,7 @@
 use blit::{Content, Paint, PhysicalRect, StrSource};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRun},
@@ -31,7 +31,7 @@ impl<'a> Block<'a> {
 
 impl<C> Content<C> for Block<'_>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
@@ -184,7 +184,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    context: &mut TuiContext,
+    context: &mut Platform,
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,
@@ -222,7 +222,7 @@ fn paint_title_row(
     }
 }
 
-fn paint_title(context: &mut TuiContext, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
+fn paint_title(context: &mut Platform, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
     if width == 0 {
         return;
     }
@@ -285,12 +285,12 @@ mod tests {
     use blit::{Constraints, Size, Tree, input::Input};
 
     use super::*;
-    use crate::{RendererConfig, TuiContext, TuiRenderer, layout::flex, widgets::shadow::Shadow};
+    use crate::{Platform, RendererConfig, TuiRenderer, layout::flex, widgets::shadow::Shadow};
 
     #[test]
     fn block_and_shadow_paint_into_cells() {
         let renderer = TuiRenderer::new(RendererConfig::new().columns(20).rows(5));
-        let mut context = TuiContext::new(renderer);
+        let mut context = Platform::new(renderer);
         let mut tree = Tree::new(Size::new(20, 5));
         context.renderer.begin_frame();
         tree.build(

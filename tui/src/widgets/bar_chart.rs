@@ -1,7 +1,7 @@
 use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, HorizontalAlign, TextOptions, TextRun},
@@ -30,7 +30,7 @@ struct FrameBar {
 
 impl<'a, C, I, L> Content<C> for BarChart<I>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
     I: IntoIterator<Item = (L, u64)>,
     I::IntoIter: ExactSizeIterator,
     L: Into<StrSource<'a>>,

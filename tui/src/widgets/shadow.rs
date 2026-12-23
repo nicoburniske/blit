@@ -1,7 +1,7 @@
 use blit::{Content, PhysicalPoint, PhysicalRect, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
 };
@@ -16,7 +16,7 @@ blit::builder! {
 
 impl<C> Content<C> for Shadow
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {

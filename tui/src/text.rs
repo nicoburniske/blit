@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use blit::{Content, Paint, PhysicalPoint, StrSource};
 
-use crate::{TuiContext, color::Color};
+use crate::{Platform, color::Color};
 
 //
 // widgets
@@ -22,7 +22,7 @@ blit::builder! {
 
 impl<C> Content<C> for Text<'_>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
@@ -51,7 +51,7 @@ blit::builder! {
 
 impl<C> Content<C> for RichText<'_>
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let run = ui
@@ -87,7 +87,7 @@ blit::builder! {
 
 impl<C> Content<C> for FrameText
 where
-    C: blit::Context<Scalar = i32, Platform = TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;

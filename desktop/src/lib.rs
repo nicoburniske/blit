@@ -13,8 +13,8 @@
 //!
 //! # custom context
 //!
-//! wrap [`DesktopContext`] in your own struct and implement [`blit::Context`] with
-//! `type Platform = DesktopContext<G>`
+//! wrap [`Platform`] in your own struct and implement [`blit::Context`] with
+//! `type Platform = Platform<G>`
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
@@ -23,15 +23,15 @@ pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
 pub use winit;
 
 pub use self::{
-    context::DesktopContext,
     event_loop::{Session, run},
+    platform::Platform,
 };
 
 mod clipboard;
-mod context;
 #[cfg(feature = "cpu")]
 pub mod cpu;
 mod event_loop;
+mod platform;
 #[cfg(feature = "wgpu")]
 pub mod wgpu;
 
@@ -100,7 +100,7 @@ impl<T> EventLoopProxy<T> {
 pub trait Application: Sized + 'static {
     type Input: Send + 'static;
     type Graphics: GraphicsBackend;
-    type Context: blit::Context<Scalar = f32, Platform = DesktopContext<Self::Graphics>>;
+    type Context: blit::Context<Scalar = f32, Platform = Platform<Self::Graphics>>;
 
     /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);
