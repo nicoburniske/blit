@@ -9,7 +9,7 @@ use crate::{
     physical_rect, push_draw,
 };
 
-impl Paint<FrameText> for Renderer {
+impl Paint<FrameText, f32> for Renderer {
     fn paint(&mut self, area: LogicalRect, value: &FrameText) {
         self.record(area).push(*value, draw);
     }

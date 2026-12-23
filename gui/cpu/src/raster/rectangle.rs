@@ -17,7 +17,7 @@ use crate::{
     strategy::command::{Coverage, Kind},
 };
 
-impl<B, S, D> Paint<FrameRectangle> for Renderer<B, S, D>
+impl<B, S, D> Paint<FrameRectangle, f32> for Renderer<B, S, D>
 where
     B: PixelBuffer,
     S: RenderStrategy<B>,

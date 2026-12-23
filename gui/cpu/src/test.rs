@@ -101,7 +101,7 @@ fn damage_compares_typed_inputs_and_hashes_only_visible_tiles() {
         fn render(&mut self, _: &(), _: &mut RenderContext<'_, Xrgb8888>) {}
     }
 
-    impl<B, S, D> Paint<Key> for Renderer<B, S, D>
+    impl<B, S, D> Paint<Key, f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,
@@ -112,7 +112,7 @@ fn damage_compares_typed_inputs_and_hashes_only_visible_tiles() {
         }
     }
 
-    impl<B, S, D, T> Paint<(Key, T)> for Renderer<B, S, D>
+    impl<B, S, D, T> Paint<(Key, T), f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,
@@ -312,7 +312,7 @@ fn custom_opaque_rectangles_skip_hidden_preparation_and_respect_clips() {
         }
     }
 
-    impl<B, S, D> Paint<Under> for Renderer<B, S, D>
+    impl<B, S, D> Paint<Under, f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,
@@ -339,7 +339,7 @@ fn custom_opaque_rectangles_skip_hidden_preparation_and_respect_clips() {
         }
     }
 
-    impl<B, S, D> Paint<Cover> for Renderer<B, S, D>
+    impl<B, S, D> Paint<Cover, f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,
@@ -483,7 +483,7 @@ fn prepared_draws_capture_data_and_drop_results_once() {
         }
     }
 
-    impl<B, S, D> Paint<Samples<'_>> for Renderer<B, S, D>
+    impl<B, S, D> Paint<Samples<'_>, f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,

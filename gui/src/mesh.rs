@@ -15,7 +15,7 @@ pub struct Mesh<'a> {
 
 impl Mesh<'_> {
     /// stores borrowed geometry in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FrameMesh, Scalar = f32>>(self, bounds: LogicalRect, context: &mut C) {
+    pub fn paint<C: HasFrameStore + Paint<FrameMesh, f32>>(self, bounds: LogicalRect, context: &mut C) {
         if self.indices.is_empty() || !self.is_valid() {
             return;
         }

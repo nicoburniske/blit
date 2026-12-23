@@ -10,7 +10,7 @@ use crate::{
 
 const CONIC_FILL: u32 = 1 << 2;
 
-impl Paint<FrameRectangle> for Renderer {
+impl Paint<FrameRectangle, f32> for Renderer {
     fn paint(&mut self, area: LogicalRect, value: &FrameRectangle) {
         self.record(area).push(*value, draw);
     }

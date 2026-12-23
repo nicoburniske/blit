@@ -29,7 +29,7 @@ blit::builder! {
 impl<C> Content<C> for Image
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: Paint<Self>,
+    C::Platform: Paint<Self, f32>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();

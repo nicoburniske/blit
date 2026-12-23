@@ -35,7 +35,7 @@ impl TextInput<'_> {
     where
         C: blit::Context<Scalar = f32>,
         C::Platform: Context + blit_widget::Clipboard,
-        C::Platform: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
+        C::Platform: Paint<rectangle::FrameRectangle, f32> + Paint<text::FrameText, f32>,
     {
         let Self {
             state,

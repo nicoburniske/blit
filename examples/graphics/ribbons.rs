@@ -81,7 +81,7 @@ struct Ribbons {
     axis: [f32; 3],
 }
 
-impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<Ribbons> for Renderer<B, S, D> {
+impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<Ribbons, f32> for Renderer<B, S, D> {
     fn paint(&mut self, area: LogicalRect, sculpture: &Ribbons) {
         self.record(area).push_render::<RibbonsRenderer>(
             (

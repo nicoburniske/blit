@@ -42,7 +42,7 @@ struct Interference {
     phase: f32,
 }
 
-impl Paint<Interference> for Renderer {
+impl Paint<Interference, f32> for Renderer {
     fn paint(&mut self, bounds: LogicalRect, signal: &Interference) {
         self.record(bounds)
             .push(signal.phase.to_bits(), |phase, cx| cx.render::<SignalRenderer>(phase));

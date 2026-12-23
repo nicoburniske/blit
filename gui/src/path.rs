@@ -32,7 +32,7 @@ blit::builder! {
 
 impl Path<'_> {
     /// stores borrowed geometry in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FramePath, Scalar = f32>>(self, context: &mut C) {
+    pub fn paint<C: HasFrameStore + Paint<FramePath, f32>>(self, context: &mut C) {
         if self.fill == Fill::Solid(Color::TRANSPARENT) || self.opacity <= 0.0 {
             return;
         }

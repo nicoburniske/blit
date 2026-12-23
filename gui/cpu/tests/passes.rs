@@ -60,7 +60,7 @@ fn pass_barriers_read_current_frame_and_respect_nested_clips() {
             PhysicalRect::new(output.x, output.y.saturating_sub(1).max(0), output.width, output.height)
         }
     }
-    impl<B, S, D> Paint<Shift> for Renderer<B, S, D>
+    impl<B, S, D> Paint<Shift, f32> for Renderer<B, S, D>
     where
         B: PixelBuffer<Pixel = Xrgb8888>,
         S: RenderStrategy<B>,

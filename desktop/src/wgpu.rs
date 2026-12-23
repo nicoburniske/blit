@@ -87,19 +87,6 @@ impl Backend {
     }
 }
 
-impl blit::Context for Backend {
-    type Scalar = f32;
-    type Platform = Self;
-
-    fn platform(&self) -> &Self {
-        self
-    }
-
-    fn platform_mut(&mut self) -> &mut Self {
-        self
-    }
-}
-
 impl blit::HasFrameStore for Backend {
     fn store(&self) -> &blit::FrameStore {
         self.renderer.store()
@@ -110,9 +97,9 @@ impl blit::HasFrameStore for Backend {
     }
 }
 
-impl<T> Paint<T> for Backend
+impl<T> Paint<T, f32> for Backend
 where
-    Renderer: Paint<T>,
+    Renderer: Paint<T, f32>,
 {
     fn paint(&mut self, bounds: LogicalRect, command: &T) {
         self.renderer.paint(bounds, command);

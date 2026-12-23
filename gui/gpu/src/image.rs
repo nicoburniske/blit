@@ -3,7 +3,7 @@ use blit_gui::image::{Image, ImageSampling};
 
 use crate::{DrawContext, Instance, Pipeline, Renderer, image_axis, image_flag, physical_rect, premultiplied};
 
-impl Paint<Image> for Renderer {
+impl Paint<Image, f32> for Renderer {
     fn paint(&mut self, area: LogicalRect, request: &Image) {
         self.record(area).push(request.clone(), draw);
     }

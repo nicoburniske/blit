@@ -4,7 +4,7 @@ use bytemuck::Zeroable;
 
 use crate::{DrawContext, Instance, Pipeline, Renderer, physical_rect};
 
-impl Paint<Clear> for Renderer {
+impl Paint<Clear, f32> for Renderer {
     fn paint(&mut self, bounds: LogicalRect, value: &Clear) {
         let mut record = self.record(bounds);
         record.clip = 0;

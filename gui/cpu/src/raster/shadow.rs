@@ -45,7 +45,7 @@ impl Default for Renderer {
     }
 }
 
-impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<Shadow> for crate::Renderer<B, S, D> {
+impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<Shadow, f32> for crate::Renderer<B, S, D> {
     fn paint(&mut self, area: LogicalRect, shadow: &Shadow) {
         let mut cx = self.record(area);
         cx.bounds = shadow.bounds(area).to_physical(Scale2::uniform(cx.scale));

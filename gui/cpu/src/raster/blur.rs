@@ -3,7 +3,7 @@ use blit_gui::{blur::BackdropBlur, damage::DamageTracker};
 
 use crate::{Pixel, PixelBuffer, PremultipliedRgbaColor, RenderContext, RenderStrategy, math};
 
-impl<B, S, D> Paint<BackdropBlur> for crate::Renderer<B, S, D>
+impl<B, S, D> Paint<BackdropBlur, f32> for crate::Renderer<B, S, D>
 where
     B: PixelBuffer,
     S: RenderStrategy<B>,

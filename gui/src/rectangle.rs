@@ -24,7 +24,7 @@ blit::builder! {
 impl<C> Content<C> for Rectangle<'_>
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: HasFrameStore + Paint<FrameRectangle>,
+    C::Platform: HasFrameStore + Paint<FrameRectangle, f32>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         if self.background == Fill::Solid(Color::TRANSPARENT) && self.border.width <= 0.0 {
@@ -45,7 +45,7 @@ where
 
 impl Rectangle<'_> {
     /// stores borrowed fills in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FrameRectangle, Scalar = f32>>(self, area: LogicalRect, context: &mut C) {
+    pub fn paint<C: HasFrameStore + Paint<FrameRectangle, f32>>(self, area: LogicalRect, context: &mut C) {
         let rectangle = FrameRectangle {
             background: FrameFill::new(self.background, context),
             border_fill: FrameFill::new(self.border.fill, context),

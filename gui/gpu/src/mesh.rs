@@ -3,7 +3,7 @@ use blit_gui::mesh::{self};
 
 use crate::{DrawContext, MeshData, Renderer};
 
-impl Paint<mesh::FrameMesh> for Renderer {
+impl Paint<mesh::FrameMesh, f32> for Renderer {
     fn paint(&mut self, bounds: LogicalRect, value: &mesh::FrameMesh) {
         self.record(bounds).push(*value, draw);
     }

@@ -7,7 +7,7 @@ use crate::{
     premultiplied,
 };
 
-impl Paint<Shadow> for Renderer {
+impl Paint<Shadow, f32> for Renderer {
     fn paint(&mut self, area: LogicalRect, shadow: &Shadow) {
         let mut record = self.record(area);
         record.bounds = shadow.bounds(area).to_physical(Scale2::uniform(record.scale));

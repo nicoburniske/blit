@@ -67,7 +67,7 @@ impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
     }
 }
 
-impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
+impl<G: GraphicsBackend + Paint<T, f32>, T> Paint<T, f32> for DesktopContext<G> {
     fn paint(&mut self, bounds: LogicalRect, command: &T) {
         self.graphics.paint(bounds, command);
     }

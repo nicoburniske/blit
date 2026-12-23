@@ -27,7 +27,7 @@ pub struct Renderer {
     rows: Vec<u32>,
 }
 
-impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<path::FramePath> for crate::Renderer<B, S, D> {
+impl<B: PixelBuffer, S: RenderStrategy<B>, D: DamageTracker> Paint<path::FramePath, f32> for crate::Renderer<B, S, D> {
     fn paint(&mut self, bounds: LogicalRect, value: &path::FramePath) {
         self.record(bounds).push_render::<Renderer>(*value, None);
     }

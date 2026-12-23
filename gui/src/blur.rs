@@ -11,7 +11,7 @@ blit::builder! {
 impl<C> Content<C> for BackdropBlur
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: Paint<Self>,
+    C::Platform: Paint<Self, f32>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));

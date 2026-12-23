@@ -15,7 +15,7 @@ use crate::{
     strategy::command::Kind,
 };
 
-impl<B, S, D> Paint<FrameText> for Renderer<B, S, D>
+impl<B, S, D> Paint<FrameText, f32> for Renderer<B, S, D>
 where
     B: PixelBuffer,
     S: RenderStrategy<B>,

@@ -141,7 +141,7 @@ blit::builder! {
 impl<C> Content<C> for Text<'_>
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<FrameText>,
+    C::Platform: Context + Paint<FrameText, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
@@ -166,7 +166,7 @@ blit::builder! {
 impl<C> Content<C> for RichText<'_>
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<FrameText>,
+    C::Platform: Context + Paint<FrameText, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let platform = ui.context_mut().platform_mut();
@@ -205,7 +205,7 @@ blit::builder! {
 impl<C> Content<C> for FrameText
 where
     C: blit::Context<Scalar = f32>,
-    C::Platform: Context + Paint<Self>,
+    C::Platform: Context + Paint<Self, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;

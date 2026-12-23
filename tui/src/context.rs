@@ -78,13 +78,13 @@ impl TuiContext {
     }
 }
 
-impl Paint<Image> for TuiContext {
+impl Paint<Image, i32> for TuiContext {
     fn paint(&mut self, area: PhysicalRect, image: &Image) {
         self.renderer.paint_image(area, image);
     }
 }
 
-impl Paint<FrameText> for TuiContext {
+impl Paint<FrameText, i32> for TuiContext {
     fn paint(&mut self, area: PhysicalRect, text: &FrameText) {
         self.renderer.paint_text(area, text);
     }
