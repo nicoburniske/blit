@@ -27,7 +27,7 @@ where
         let ratio = self.ratio.clamp(0.0, 1.0);
         let label = {
             let text = ui.scratch().str(self.label);
-            (!text.is_empty()).then(|| ui.context_mut().platform_mut().renderer.text_run(&text))
+            (!text.is_empty()).then(|| ui.platform_mut().renderer.text_run(&text))
         };
         let filled_color = self.filled;
         let unfilled_color = self.unfilled;
@@ -47,7 +47,7 @@ where
         });
         ui.paint(move |cx, area| {
             {
-                let mut cells = cx.context_mut().platform_mut().renderer.cells(area);
+                let mut cells = cx.platform_mut().renderer.cells(area);
                 let width = cells.columns();
                 let rows = cells.rows();
                 let filled = (width as f64 * ratio).round() as usize;
@@ -86,7 +86,7 @@ where
                             .horizontal_align(HorizontalAlign::Center),
                     );
                 let row = PhysicalRect::new(area.x, area.y + area.height / 2, area.width, 1);
-                cx.context_mut().platform_mut().paint(row, &text);
+                cx.platform_mut().paint(row, &text);
             }
         });
     }

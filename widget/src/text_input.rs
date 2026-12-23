@@ -196,11 +196,11 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
             Some(Edit::Copy | Edit::Cut) => {
                 let selected = state.selected_text();
                 if !selected.is_empty() {
-                    ui.context_mut().platform_mut().copy(selected);
+                    ui.platform_mut().copy(selected);
                 }
             }
             Some(Edit::Paste) if !matches!(event, Some(KeyboardEvent::Paste(_))) => {
-                ui.context_mut().platform_mut().request_paste();
+                ui.platform_mut().request_paste();
             }
             _ => {}
         }
@@ -219,7 +219,7 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
         response.changed |= state.paste(text, multiline, ui.time());
     }
     response.focused = focused;
-    let run = text_run(ui.context_mut().platform_mut(), &state.value);
+    let run = text_run(ui.platform_mut(), &state.value);
     if let Some(area) = ui.area().map(|area| area.inset(padding)) {
         let one = C::Scalar::from_f32(1.0);
         // visual lines only exist in the layout so these moves query it instead of scanning the text
@@ -231,7 +231,7 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
                 | Edit::MoveToLineEnd { extend }),
             ) = editing
         {
-            let platform = ui.context_mut().platform_mut();
+            let platform = ui.platform_mut();
             let caret = caret_rect(platform, run, area, state.offset, state.cursor, upstream);
             let left = area.x - state.offset.x - one;
             let below = caret.y + caret.height.max(one);
@@ -283,21 +283,14 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
             None
         };
         if let Some((position, extend)) = pointer {
-            let offset = offset_at(ui.context_mut().platform_mut(), run, area, state.offset, position);
+            let offset = offset_at(ui.platform_mut(), run, area, state.offset, position);
             state.move_to(offset, extend);
             state.preferred_x = None;
             state.upstream = false;
         }
         let moved = (state.cursor, state.anchor) != before;
         if focused && (response.changed || moved) {
-            let caret = caret_rect(
-                ui.context_mut().platform_mut(),
-                run,
-                area,
-                state.offset,
-                state.cursor,
-                state.upstream,
-            );
+            let caret = caret_rect(ui.platform_mut(), run, area, state.offset, state.cursor, state.upstream);
             if multiline {
                 if caret.y < area.y {
                     state.offset.y = (state.offset.y - area.y + caret.y).max(C::Scalar::ZERO);
@@ -314,14 +307,7 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
             }
         }
         // the end caret bounds scrolling so shrinking text or a growing area never leaves empty space
-        let end = caret_rect(
-            ui.context_mut().platform_mut(),
-            run,
-            area,
-            state.offset,
-            state.value.len(),
-            false,
-        );
+        let end = caret_rect(ui.platform_mut(), run, area, state.offset, state.value.len(), false);
         if multiline {
             let max_offset_y = (end.y + end.height + state.offset.y - area.y - area.height).max(C::Scalar::ZERO);
             if max_offset_y > C::Scalar::ZERO {

@@ -18,11 +18,7 @@ where
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
-            cx.context_mut()
-                .platform_mut()
-                .renderer
-                .cells(area)
-                .tint(self.color, self.opacity);
+            cx.platform_mut().renderer.cells(area).tint(self.color, self.opacity);
         });
     }
 }

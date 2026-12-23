@@ -75,7 +75,7 @@ impl TextInput<'_> {
                 (text, style.color)
             } else {
                 (
-                    ui.context_mut().platform_mut().text().text_run(&placeholder, style),
+                    ui.platform_mut().text().text_run(&placeholder, style),
                     placeholder_color,
                 )
             }
@@ -95,7 +95,7 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let context = cx.context_mut().platform_mut();
+            let context = cx.platform_mut();
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));

@@ -50,7 +50,7 @@ where
         } else {
             ui.fit(blit::Fit::loose(size));
         }
-        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }
 }
 

@@ -38,7 +38,7 @@ where
         let titles = self.titles.map(|title| {
             title.map(|title| {
                 let text = ui.scratch().str(title.text);
-                let text = ui.context_mut().platform_mut().renderer.text_run(&text);
+                let text = ui.platform_mut().renderer.text_run(&text);
                 TitleRun {
                     text,
                     color: title.color.unwrap_or(color),
@@ -52,7 +52,7 @@ where
         let border = self.border;
         let background = self.background;
         ui.paint(move |cx, area| {
-            let context = cx.context_mut().platform_mut();
+            let context = cx.platform_mut();
             let (width, height) = {
                 let mut cells = context.renderer.cells(area);
                 let width = cells.columns();

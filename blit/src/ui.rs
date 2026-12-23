@@ -19,6 +19,26 @@ pub struct Ui<'ui, C: Context> {
 }
 
 impl<'ui, C: Context> Ui<'ui, C> {
+    /// shared frame context
+    pub fn context(&self) -> &C {
+        self.context
+    }
+
+    /// mutable access to the shared frame context
+    pub fn context_mut(&mut self) -> &mut C {
+        self.context
+    }
+
+    /// shared access to the underlying platform context
+    pub fn platform(&self) -> &C::Platform {
+        self.context.platform()
+    }
+
+    /// mutable access to the underlying platform context
+    pub fn platform_mut(&mut self) -> &mut C::Platform {
+        self.context.platform_mut()
+    }
+
     /// establishes the current node's layout
     #[inline]
     pub fn layout<L: Layout<C>>(mut self, layout: L) -> Container<'ui, C, L> {
@@ -372,16 +392,6 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// the timestamp of this build
     pub fn time(&self) -> Duration {
         self.tree.time
-    }
-
-    /// shared frame context
-    pub fn context(&self) -> &C {
-        self.context
-    }
-
-    /// mutable access to the shared frame context
-    pub fn context_mut(&mut self) -> &mut C {
-        self.context
     }
 
     /// schedules another frame to be built

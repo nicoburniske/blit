@@ -30,8 +30,8 @@ where
         if self.background == Fill::Solid(Color::TRANSPARENT) && self.border.width <= 0.0 {
             return;
         }
-        let background = FrameFill::new(self.background, ui.context_mut().platform_mut());
-        let border_fill = FrameFill::new(self.border.fill, ui.context_mut().platform_mut());
+        let background = FrameFill::new(self.background, ui.platform_mut());
+        let border_fill = FrameFill::new(self.border.fill, ui.platform_mut());
         let rectangle = FrameRectangle {
             background,
             border_fill,
@@ -39,7 +39,7 @@ where
             radius: self.radius,
             opacity: self.opacity,
         };
-        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &rectangle));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &rectangle));
     }
 }
 

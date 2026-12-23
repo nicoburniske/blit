@@ -9,6 +9,6 @@ where
     C::Platform: Paint<Clear, f32>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }
 }

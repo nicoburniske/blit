@@ -145,7 +145,7 @@ where
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
-        let platform = ui.context_mut().platform_mut();
+        let platform = ui.platform_mut();
         let run = platform.text().text_run(&text, self.style);
         let colors = platform.store_mut().slice_from(&[self.style.color]);
         ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
@@ -169,7 +169,7 @@ where
     C::Platform: HasFrameStore + HasText + Paint<FrameText, f32>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
-        let platform = ui.context_mut().platform_mut();
+        let platform = ui.platform_mut();
         let run = platform.text().rich_text(self.text, self.spans, self.style);
         // empty spans lay out as one span in the base color
         let mut colors = platform.store_mut().slice(self.spans.len().max(1));
@@ -214,7 +214,7 @@ where
             let max_width = max.width.filter(|_| options.wrap != TextWrap::None);
             cx.platform_mut().text().measure(text, max_width, options)
         });
-        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }
 }
 

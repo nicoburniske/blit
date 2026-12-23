@@ -163,7 +163,7 @@ where
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
-                let platform = ui.context_mut().platform_mut();
+                let platform = ui.platform_mut();
                 platform.store.clear();
                 if !platform.quit {
                     render(ui);

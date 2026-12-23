@@ -75,7 +75,7 @@ impl TextInput<'_> {
             if placeholder.is_empty() {
                 text
             } else {
-                ui.context_mut().platform_mut().renderer.text_run(&placeholder)
+                ui.platform_mut().renderer.text_run(&placeholder)
             }
         } else {
             text
@@ -93,7 +93,7 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let renderer = &mut cx.context_mut().platform_mut().renderer;
+            let renderer = &mut cx.platform_mut().renderer;
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
@@ -120,7 +120,7 @@ impl TextInput<'_> {
                 .attributes(attributes)
                 .offset(offset)
                 .options(options);
-            cx.context_mut().platform_mut().paint(area, &text);
+            cx.platform_mut().paint(area, &text);
         });
         response
     }
