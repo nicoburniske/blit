@@ -16,7 +16,7 @@ blit::builder! {
 
 impl<C> Content<C> for Shadow
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
@@ -31,7 +31,7 @@ where
             let bottom = (area.y + area.height) as isize;
             let origin_x = shifted.x as isize;
             let origin_y = shifted.y as isize;
-            let mut cells = cx.context_mut().as_mut().renderer.cells(shifted);
+            let mut cells = cx.context_mut().platform_mut().renderer.cells(shifted);
             let style = CellStyle::new().background(self.color);
             for y in 0..cells.rows() {
                 for x in 0..cells.columns() {

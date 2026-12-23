@@ -29,6 +29,15 @@ impl Default for TuiContext {
 
 impl blit::Context for TuiContext {
     type Scalar = i32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 impl HasFrameStore for TuiContext {
@@ -47,12 +56,6 @@ impl blit_widget::Clipboard for TuiContext {
     }
 
     fn request_paste(&mut self) {}
-}
-
-impl AsMut<TuiContext> for TuiContext {
-    fn as_mut(&mut self) -> &mut TuiContext {
-        self
-    }
 }
 
 impl TuiContext {

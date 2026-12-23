@@ -165,7 +165,7 @@ pub struct Response {
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
 /// the queries reuse the run `text_run` registers, which is returned for painting
-pub fn drive<C: Context + Clipboard, R: Copy>(
+pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,
     multiline: bool,
@@ -196,11 +196,11 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
             Some(Edit::Copy | Edit::Cut) => {
                 let selected = state.selected_text();
                 if !selected.is_empty() {
-                    ui.context_mut().copy(selected);
+                    ui.context_mut().platform_mut().copy(selected);
                 }
             }
             Some(Edit::Paste) if !matches!(event, Some(KeyboardEvent::Paste(_))) => {
-                ui.context_mut().request_paste();
+                ui.context_mut().platform_mut().request_paste();
             }
             _ => {}
         }

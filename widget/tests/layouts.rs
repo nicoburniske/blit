@@ -10,12 +10,30 @@ struct TestContext;
 
 impl Context for TestContext {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 struct Cells;
 
 impl Context for Cells {
     type Scalar = i32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 fn area<C: Context>(tree: &Tree<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
@@ -253,6 +271,15 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
 
     impl Context for CountContext {
         type Scalar = f32;
+        type Platform = Self;
+
+        fn platform(&self) -> &Self {
+            self
+        }
+
+        fn platform_mut(&mut self) -> &mut Self {
+            self
+        }
     }
 
     struct CountedFlex(flex::Layout<f32>, usize);

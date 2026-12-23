@@ -34,6 +34,15 @@ impl<G: GraphicsBackend> DesktopContext<G> {
 
 impl<G: GraphicsBackend> blit::Context for DesktopContext<G> {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 impl<G: GraphicsBackend> blit::HasFrameStore for DesktopContext<G> {
@@ -61,12 +70,6 @@ impl<G: GraphicsBackend> blit_widget::Clipboard for DesktopContext<G> {
 impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for DesktopContext<G> {
     fn paint(&mut self, bounds: LogicalRect, command: &T) {
         self.graphics.paint(bounds, command);
-    }
-}
-
-impl<G> AsMut<DesktopContext<G>> for DesktopContext<G> {
-    fn as_mut(&mut self) -> &mut DesktopContext<G> {
-        self
     }
 }
 

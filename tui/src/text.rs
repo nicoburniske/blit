@@ -22,11 +22,11 @@ blit::builder! {
 
 impl<C> Content<C> for Text<'_>
 where
-    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
-        let run = ui.context_mut().as_mut().renderer.text_run(&text);
+        let run = ui.context_mut().platform_mut().renderer.text_run(&text);
         ui.insert(
             FrameText::new(run)
                 .color(self.color)
@@ -51,10 +51,14 @@ blit::builder! {
 
 impl<C> Content<C> for RichText<'_>
 where
-    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
-        let run = ui.context_mut().as_mut().renderer.rich_text(self.text, self.spans);
+        let run = ui
+            .context_mut()
+            .platform_mut()
+            .renderer
+            .rich_text(self.text, self.spans);
         ui.insert(
             FrameText::new(run)
                 .color(self.color)
@@ -83,16 +87,16 @@ blit::builder! {
 
 impl<C> Content<C> for FrameText
 where
-    C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;
         let options = self.options;
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| options.wrap != TextWrap::None);
-            cx.as_mut().renderer.measure(text, max_width, options)
+            cx.platform_mut().renderer.measure(text, max_width, options)
         });
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
     }
 }
 

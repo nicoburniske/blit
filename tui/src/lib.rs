@@ -13,8 +13,8 @@
 //!
 //! # custom context
 //!
-//! wrap [`TuiContext`] in your own struct, implement [`AsMut<TuiContext>`](AsMut) and
-//! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
+//! wrap [`TuiContext`] in your own struct and implement [`blit::Context`] with
+//! `type Platform = TuiContext`
 
 pub mod color;
 mod context;
@@ -63,7 +63,7 @@ pub fn run(mut render: impl FnMut(Ui<'_>)) -> io::Result<()> {
 /// call [`Session::pump`] to drive it from an application owned loop
 pub struct Session<C = TuiContext>
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     terminal: Terminal,
     config: RendererConfig,
@@ -79,7 +79,7 @@ where
 
 impl<C> Session<C>
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     pub fn new() -> io::Result<Self> {
         let (wake, wake_writer) = UnixStream::pair()?;
@@ -145,48 +145,57 @@ where
 
         // replay the collected inputs and draw the final resulting tree
         let now = self.started.elapsed();
-        context.as_mut().renderer.resize(self.config);
+        context.platform_mut().renderer.resize(self.config);
         self.tree.set_size(PhysicalSize::new(
             i32::from(self.config.columns),
             i32::from(self.config.rows),
         ));
         // the prefilled Input::None runs one pass when no events were collected
-        let stages = context.as_mut().stages;
-        context.as_mut().profiler.begin_frame(now);
+        let stages = context.platform().stages;
+        context.platform_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
-                let cx = ui.context_mut().as_mut();
+                let cx = ui.context_mut().platform_mut();
                 cx.store.clear();
                 if !cx.quit {
                     render(ui);
                 }
             });
-            context.as_mut().profiler.mark(stages.build, || self.started.elapsed());
+            context
+                .platform_mut()
+                .profiler
+                .mark(stages.build, || self.started.elapsed());
             self.tree.layout(context);
-            context.as_mut().profiler.mark(stages.layout, || self.started.elapsed());
+            context
+                .platform_mut()
+                .profiler
+                .mark(stages.layout, || self.started.elapsed());
         }
-        if context.as_mut().quit {
-            context.as_mut().store.clear();
-            context.as_mut().profiler.cancel_frame();
+        if context.platform().quit {
+            context.platform_mut().store.clear();
+            context.platform_mut().profiler.cancel_frame();
             self.finish(context)?;
             return Ok(false);
         }
-        context.as_mut().renderer.begin_frame();
+        context.platform_mut().renderer.begin_frame();
         self.tree.paint(
             context,
-            |cx, area, _| cx.as_mut().renderer.push_clip(area),
-            |cx| cx.as_mut().renderer.pop_clip(),
+            |cx, area, _| cx.platform_mut().renderer.push_clip(area),
+            |cx| cx.platform_mut().renderer.pop_clip(),
         );
-        context.as_mut().store.clear();
-        context.as_mut().renderer.end_frame();
-        context.as_mut().profiler.mark(stages.paint, || self.started.elapsed());
+        context.platform_mut().store.clear();
+        context.platform_mut().renderer.end_frame();
+        context
+            .platform_mut()
+            .profiler
+            .mark(stages.paint, || self.started.elapsed());
         self.present(context)?;
         context
-            .as_mut()
+            .platform_mut()
             .profiler
             .mark(stages.present, || self.started.elapsed());
-        context.as_mut().profiler.finish_frame();
+        context.platform_mut().profiler.finish_frame();
         // establish the earliest time for the following frame
         self.next_frame = now + self.frame_interval;
         Ok(true)
@@ -228,7 +237,7 @@ where
                 terminal::Event::Resize(size) => {
                     self.config = renderer_config(size, self.config)?;
                     self.query_cell_size = true;
-                    context.as_mut().renderer.resize(self.config);
+                    context.platform_mut().renderer.resize(self.config);
                     result.resized = true;
                     break;
                 }
@@ -240,13 +249,13 @@ where
                     self.query_cell_size = true;
                 }
                 protocol::Event::Color { slot, rgb } => {
-                    result.redraw |= context.as_mut().renderer.set_palette_color(*slot, *rgb);
+                    result.redraw |= context.platform_mut().renderer.set_palette_color(*slot, *rgb);
                 }
                 protocol::Event::CellSize { width, height } => {
                     let cell_size = PhysicalSize::new(i32::from(*width), i32::from(*height));
                     if self.config.cell_size != cell_size {
                         self.config.cell_size = cell_size;
-                        context.as_mut().renderer.resize(self.config);
+                        context.platform_mut().renderer.resize(self.config);
                         result.redraw = true;
                     }
                 }
@@ -377,8 +386,8 @@ where
     }
 
     pub fn present(&mut self, context: &mut C) -> io::Result<()> {
-        let copy = context.as_mut().pending_copy.take();
-        let output = context.as_mut().renderer.output();
+        let copy = context.platform_mut().pending_copy.take();
+        let output = context.platform_mut().renderer.output();
         // avoid flushing when rendering produced no terminal changes
         if output.is_empty() && copy.is_none() {
             return Ok(());
@@ -402,7 +411,7 @@ where
             return Ok(());
         }
         self.active = false;
-        let clear = context.as_mut().renderer.clear_kitty_graphics(&mut self.terminal);
+        let clear = context.platform_mut().renderer.clear_kitty_graphics(&mut self.terminal);
         let finish = self.terminal.finish();
         clear.and(finish)
     }

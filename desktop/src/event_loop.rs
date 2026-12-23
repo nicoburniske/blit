@@ -4,7 +4,7 @@ use std::{
 };
 
 use blit::{
-    LogicalPoint, LogicalSize, Slop, Tree,
+    Context, LogicalPoint, LogicalSize, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
 use blit_executor::LocalExecutor;
@@ -93,7 +93,7 @@ impl<A: Application> Session<A> {
                         let _ = wake.send_event(Event::TasksReady);
                     });
                     let (app, mut context) = init(input, executor.root(), window.clone())?;
-                    let desktop = context.as_mut();
+                    let desktop = context.platform_mut();
                     let scale = window.scale_factor() as f32;
                     desktop.graphics.set_scale(scale);
                     let stages = Stages {
@@ -223,7 +223,7 @@ impl<A: Application> Runner<A> {
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), RunError> {
-        self.context.as_mut().graphics.resize(size)?;
+        self.context.platform_mut().graphics.resize(size)?;
         self.render_deferred = self.occluded || size.width == 0 || size.height == 0;
         if !self.render_deferred {
             self.tree.request_frame();
@@ -290,20 +290,22 @@ impl<A: Application> Runner<A> {
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         let size = self.window.inner_size();
         let can_render = !self.occluded && size.width > 0 && size.height > 0;
-        if !can_render && !self.context.as_mut().quit {
+        if !can_render && !self.context.platform().quit {
             self.render_deferred = true;
             return;
         }
         self.tree.set_size(logical_size(size, self.scale()));
         let time = self.started_at.elapsed();
-        if self.inputs.is_empty() && self.tree.next_wake().is_none_or(|wake| wake > time) && !self.context.as_mut().quit
+        if self.inputs.is_empty()
+            && self.tree.next_wake().is_none_or(|wake| wake > time)
+            && !self.context.platform().quit
         {
             return;
         }
         let no_input = self.inputs.is_empty().then_some(Input::None);
         let stages = self.stages;
         {
-            let desktop = self.context.as_mut();
+            let desktop = self.context.platform_mut();
             desktop.profiler.begin_frame(time);
             desktop.graphics.reset_frame();
         }
@@ -312,7 +314,7 @@ impl<A: Application> Runner<A> {
                 .build(&mut self.context, time, input, |ui: blit::Ui<'_, A::Context>| {
                     self.app.build(ui)
                 });
-            let desktop = self.context.as_mut();
+            let desktop = self.context.platform_mut();
             desktop.profiler.mark(stages.build, || self.started_at.elapsed());
             if desktop.quit {
                 desktop.profiler.cancel_frame();
@@ -321,12 +323,12 @@ impl<A: Application> Runner<A> {
             }
             self.tree.layout(&mut self.context);
             self.context
-                .as_mut()
+                .platform_mut()
                 .profiler
                 .mark(stages.layout, || self.started_at.elapsed());
         }
         {
-            let desktop = self.context.as_mut();
+            let desktop = self.context.platform_mut();
             if std::mem::take(&mut desktop.paste_requested)
                 && let Some(clipboard) = &desktop.clipboard
             {
@@ -334,17 +336,17 @@ impl<A: Application> Runner<A> {
             }
         }
         if !can_render {
-            self.context.as_mut().profiler.cancel_frame();
+            self.context.platform_mut().profiler.cancel_frame();
             self.tree.request_frame();
             self.render_deferred = true;
             return;
         }
         self.tree.paint(
             &mut self.context,
-            |cx, area, radius| cx.as_mut().graphics.push_clip(area, radius),
-            |cx| cx.as_mut().graphics.pop_clip(),
+            |cx, area, radius| cx.platform_mut().graphics.push_clip(area, radius),
+            |cx| cx.platform_mut().graphics.pop_clip(),
         );
-        let desktop = self.context.as_mut();
+        let desktop = self.context.platform_mut();
         desktop.profiler.mark(stages.paint, || self.started_at.elapsed());
         let presented = match desktop.graphics.render(&mut desktop.profiler, self.started_at) {
             Ok(presented) => presented,
@@ -392,7 +394,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.context.as_mut().quit = true;
+                self.context.platform_mut().quit = true;
                 self.tree.request_frame();
                 self.redraw(event_loop);
             }
@@ -403,7 +405,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.context
-                    .as_mut()
+                    .platform_mut()
                     .graphics
                     .set_scale(scale_factor as f32 * self.ui_scale);
                 let size = self.window.inner_size();
@@ -570,7 +572,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                         if let Some(scale) = scale {
                             self.ui_scale = scale.clamp(0.5, 4.0);
                             let scale = self.scale();
-                            self.context.as_mut().graphics.set_scale(scale);
+                            self.context.platform_mut().graphics.set_scale(scale);
                         }
                     }
                     self.push_input(Input::Key(KeyInput {

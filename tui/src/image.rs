@@ -17,14 +17,14 @@ blit::builder! {
 
 impl<C> Content<C> for Image
 where
-    C: Paint<Self, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();
         let intrinsic = self.intrinsic;
         let fit = self.fit;
         ui.measure(move |cx, max| {
-            let cell = cx.as_mut().renderer.cell_size();
+            let cell = cx.platform_mut().renderer.cell_size();
             let width = f64::from(pixels.width) / f64::from(cell.width);
             let height = f64::from(pixels.height) / f64::from(cell.height);
             let mut size =
@@ -43,7 +43,7 @@ where
             }
             blit::Fit::loose(size)
         });
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
     }
 }
 

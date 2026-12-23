@@ -5,8 +5,8 @@ use core::{
 };
 
 use blit::{
-    Content, Fit, FrameSlice, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch, ScratchBuffer,
-    StrSource,
+    Content, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint, Scratch,
+    ScratchBuffer, StrSource,
 };
 
 use crate::{
@@ -140,12 +140,14 @@ blit::builder! {
 
 impl<C> Content<C> for Text<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: Context + Paint<FrameText>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = ui.scratch().str(self.text);
-        let run = ui.context_mut().text().text_run(&text, self.style);
-        let colors = ui.context_mut().store_mut().slice_from(&[self.style.color]);
+        let platform = ui.context_mut().platform_mut();
+        let run = platform.text().text_run(&text, self.style);
+        let colors = platform.store_mut().slice_from(&[self.style.color]);
         ui.insert(FrameText::new(run, colors).offset(self.offset).options(self.options));
     }
 }
@@ -163,12 +165,14 @@ blit::builder! {
 
 impl<C> Content<C> for RichText<'_>
 where
-    C: Context + Paint<FrameText>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: Context + Paint<FrameText>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
-        let run = ui.context_mut().text().rich_text(self.text, self.spans, self.style);
+        let platform = ui.context_mut().platform_mut();
+        let run = platform.text().rich_text(self.text, self.spans, self.style);
         // empty spans lay out as one span in the base color
-        let mut colors = ui.context_mut().store_mut().slice(self.spans.len().max(1));
+        let mut colors = platform.store_mut().slice(self.spans.len().max(1));
         if self.spans.is_empty() {
             colors.push(self.style.color);
         } else {
@@ -200,16 +204,17 @@ blit::builder! {
 
 impl<C> Content<C> for FrameText
 where
-    C: Context + Paint<Self>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: Context + Paint<Self>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let text = self.text;
         let options = self.options;
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| options.wrap != TextWrap::None);
-            cx.text().measure(text, max_width, options)
+            cx.platform_mut().text().measure(text, max_width, options)
         });
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &self));
     }
 }
 

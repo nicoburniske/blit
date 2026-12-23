@@ -13,8 +13,8 @@
 //!
 //! # custom context
 //!
-//! wrap [`DesktopContext`] in your own struct, implement [`AsMut<DesktopContext<G>>`](AsMut) and
-//! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
+//! wrap [`DesktopContext`] in your own struct and implement [`blit::Context`] with
+//! `type Platform = DesktopContext<G>`
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
@@ -100,7 +100,7 @@ impl<T> EventLoopProxy<T> {
 pub trait Application: Sized + 'static {
     type Input: Send + 'static;
     type Graphics: GraphicsBackend;
-    type Context: blit::Context<Scalar = f32> + AsMut<DesktopContext<Self::Graphics>>;
+    type Context: blit::Context<Scalar = f32, Platform = DesktopContext<Self::Graphics>>;
 
     /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);

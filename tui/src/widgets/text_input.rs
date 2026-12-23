@@ -35,7 +35,7 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
     where
-        C: blit::Context<Scalar = i32> + blit_widget::Clipboard + Paint<FrameText> + AsMut<TuiContext>,
+        C: blit::Context<Scalar = i32, Platform = TuiContext>,
     {
         let Self {
             state,
@@ -60,14 +60,14 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.as_mut().renderer.text_run(text),
+            |cx, text| cx.platform_mut().renderer.text_run(text),
             |cx, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.offset_at_position(area, &request, position)
+                cx.platform_mut().renderer.offset_at_position(area, &request, position)
             },
             |cx, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.caret_rect(area, &request, cursor, upstream)
+                cx.platform_mut().renderer.caret_rect(area, &request, cursor, upstream)
             },
         );
         let display = if state.value().is_empty() {
@@ -75,7 +75,7 @@ impl TextInput<'_> {
             if placeholder.is_empty() {
                 text
             } else {
-                ui.context_mut().as_mut().renderer.text_run(&placeholder)
+                ui.context_mut().platform_mut().renderer.text_run(&placeholder)
             }
         } else {
             text
@@ -84,7 +84,7 @@ impl TextInput<'_> {
         let pad = padding.size();
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0));
-            let mut fit = cx.as_mut().renderer.measure(display, max_width, options);
+            let mut fit = cx.platform_mut().renderer.measure(display, max_width, options);
             fit.min.width = 0;
             if multiline {
                 fit.min.height = 0;
@@ -93,7 +93,7 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let renderer = &mut cx.context_mut().as_mut().renderer;
+            let renderer = &mut cx.context_mut().platform_mut().renderer;
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
@@ -120,7 +120,7 @@ impl TextInput<'_> {
                 .attributes(attributes)
                 .offset(offset)
                 .options(options);
-            cx.context_mut().paint(area, &text);
+            cx.context_mut().platform_mut().paint(area, &text);
         });
         response
     }

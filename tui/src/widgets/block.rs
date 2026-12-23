@@ -31,14 +31,14 @@ impl<'a> Block<'a> {
 
 impl<C> Content<C> for Block<'_>
 where
-    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
                 let text = ui.scratch().str(title.text);
-                let text = ui.context_mut().as_mut().renderer.text_run(&text);
+                let text = ui.context_mut().platform_mut().renderer.text_run(&text);
                 TitleRun {
                     text,
                     color: title.color.unwrap_or(color),
@@ -52,9 +52,9 @@ where
         let border = self.border;
         let background = self.background;
         ui.paint(move |cx, area| {
-            let context = cx.context_mut();
+            let context = cx.context_mut().platform_mut();
             let (width, height) = {
-                let mut cells = context.as_mut().renderer.cells(area);
+                let mut cells = context.renderer.cells(area);
                 let width = cells.columns();
                 let height = cells.rows();
                 if let Some(background) = background {
@@ -184,7 +184,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    context: &mut (impl Paint<FrameText, Scalar = i32> + AsMut<TuiContext>),
+    context: &mut TuiContext,
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,
@@ -197,7 +197,6 @@ fn paint_title_row(
     }
     let mut measure = |title: TitleRun| {
         context
-            .as_mut()
             .renderer
             .measure(title.text, None, TextOptions::new().max_lines(1))
             .natural
@@ -223,14 +222,7 @@ fn paint_title_row(
     }
 }
 
-fn paint_title(
-    context: &mut impl Paint<FrameText, Scalar = i32>,
-    title: TitleRun,
-    origin_x: i32,
-    y: i32,
-    x: usize,
-    width: usize,
-) {
+fn paint_title(context: &mut TuiContext, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
     if width == 0 {
         return;
     }

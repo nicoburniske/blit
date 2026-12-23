@@ -14,12 +14,12 @@ blit::builder! {
 
 impl<C> Content<C> for Tint
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = TuiContext>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
             cx.context_mut()
-                .as_mut()
+                .platform_mut()
                 .renderer
                 .cells(area)
                 .tint(self.color, self.opacity);

@@ -57,6 +57,15 @@ mod test {
 
     impl blit::Context for TestContext {
         type Scalar = f32;
+        type Platform = Self;
+
+        fn platform(&self) -> &Self {
+            self
+        }
+
+        fn platform_mut(&mut self) -> &mut Self {
+            self
+        }
     }
 
     pub fn tree() -> Tree<TestContext> {

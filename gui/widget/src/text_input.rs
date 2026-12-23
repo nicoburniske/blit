@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
+use blit::{HasFrameStore, KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
 use blit_gui::{
     Context,
     color::Color,
@@ -33,8 +33,9 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
     where
-        C: Context + blit_widget::Clipboard,
-        C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
+        C: blit::Context<Scalar = f32>,
+        C::Platform: Context + blit_widget::Clipboard,
+        C::Platform: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
     {
         let Self {
             state,
@@ -58,14 +59,14 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.text().text_run(text, style),
+            |cx, text| cx.platform_mut().text().text_run(text, style),
             |cx, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.text().offset_at_position(area, &request, position)
+                cx.platform_mut().text().offset_at_position(area, &request, position)
             },
             |cx, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.text().caret_rect(area, &request, cursor, upstream)
+                cx.platform_mut().text().caret_rect(area, &request, cursor, upstream)
             },
         );
         let (display, color) = if state.value().is_empty() {
@@ -73,7 +74,10 @@ impl TextInput<'_> {
             if placeholder.is_empty() {
                 (text, style.color)
             } else {
-                (ui.context_mut().text().text_run(&placeholder, style), placeholder_color)
+                (
+                    ui.context_mut().platform_mut().text().text_run(&placeholder, style),
+                    placeholder_color,
+                )
             }
         } else {
             (text, style.color)
@@ -82,7 +86,7 @@ impl TextInput<'_> {
         let pad = padding.size();
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0.0));
-            let mut fit = cx.text().measure(display, max_width, options);
+            let mut fit = cx.platform_mut().text().measure(display, max_width, options);
             fit.min.width = 0.0;
             if multiline {
                 fit.min.height = 0.0;
@@ -91,7 +95,7 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let context = cx.context_mut();
+            let context = cx.context_mut().platform_mut();
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));

@@ -23,14 +23,15 @@ blit::builder! {
 
 impl<C> Content<C> for Rectangle<'_>
 where
-    C: HasFrameStore + Paint<FrameRectangle, Scalar = f32>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: HasFrameStore + Paint<FrameRectangle>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         if self.background == Fill::Solid(Color::TRANSPARENT) && self.border.width <= 0.0 {
             return;
         }
-        let background = FrameFill::new(self.background, ui.context_mut());
-        let border_fill = FrameFill::new(self.border.fill, ui.context_mut());
+        let background = FrameFill::new(self.background, ui.context_mut().platform_mut());
+        let border_fill = FrameFill::new(self.border.fill, ui.context_mut().platform_mut());
         let rectangle = FrameRectangle {
             background,
             border_fill,
@@ -38,7 +39,7 @@ where
             radius: self.radius,
             opacity: self.opacity,
         };
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &rectangle));
+        ui.paint(move |cx, area| cx.context_mut().platform_mut().paint(area, &rectangle));
     }
 }
 
