@@ -53,36 +53,17 @@ mod test {
         input::{Input, Modifiers, MouseButton, TouchPhase},
     };
 
-    pub struct TestContext;
-
-    impl blit::Context for TestContext {
-        type Scalar = f32;
-        type Platform = Self;
-
-        fn platform(&self) -> &Self {
-            self
-        }
-
-        fn platform_mut(&mut self) -> &mut Self {
-            self
-        }
-    }
-
-    pub fn tree() -> Tree<TestContext> {
+    pub fn tree() -> Tree<()> {
         let mut tree = Tree::new(Size::uniform(200.0));
         tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
         tree
     }
 
     /// builds and lays out one 200 by 200 frame
-    pub fn step<O>(
-        tree: &mut Tree<TestContext>,
-        input: Input<f32>,
-        mut build: impl FnMut(Ui<'_, TestContext>) -> O,
-    ) -> O {
+    pub fn step<O>(tree: &mut Tree<()>, input: Input<f32>, mut build: impl FnMut(Ui<'_, ()>) -> O) -> O {
         let mut output = None;
-        tree.build(&mut TestContext, Duration::ZERO, input, |ui| output = Some(build(ui)));
-        tree.layout(&mut TestContext);
+        tree.build(&mut (), Duration::ZERO, input, |ui| output = Some(build(ui)));
+        tree.layout(&mut ());
         output.unwrap()
     }
 

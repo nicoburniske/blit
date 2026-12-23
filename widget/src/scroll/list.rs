@@ -806,7 +806,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::test::{TestContext, pointer};
+    use crate::test::pointer;
 
     #[test]
     fn shrinking_anchor_keeps_the_window_bounded() {
@@ -945,19 +945,14 @@ mod tests {
         let mut tree = Tree::new(Size::new(50.0, 20.0));
         let mut state = ScrollListState::default();
         for _ in 0..2 {
-            tree.build(
-                &mut TestContext,
-                Duration::ZERO,
-                Input::None,
-                |ui: Ui<'_, TestContext>| {
-                    let mut list = ScrollList::new(&mut state).axis(Axis::Horizontal).count(10).begin(ui);
-                    while let Some((index, mut row)) = list.next() {
-                        row.constrain(Constraints::tight(Size::new(10.0, 20.0)));
-                        row.layout(()).child().key(Scope::ROOT, index).insert(());
-                    }
-                },
-            );
-            tree.layout(&mut TestContext);
+            tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+                let mut list = ScrollList::new(&mut state).axis(Axis::Horizontal).count(10).begin(ui);
+                while let Some((index, mut row)) = list.next() {
+                    row.constrain(Constraints::tight(Size::new(10.0, 20.0)));
+                    row.layout(()).child().key(Scope::ROOT, index).insert(());
+                }
+            });
+            tree.layout(&mut ());
         }
         assert_eq!(
             tree.find(Scope::ROOT, 2usize).and_then(|id| tree.area(id)),
@@ -971,18 +966,13 @@ mod tests {
         let mut state = ScrollListState::default();
         let animation = blit::Tween::new(0.250, blit::Easing::LINEAR);
         let mut step = |state: &mut ScrollListState<f32>, millis| {
-            tree.build(
-                &mut TestContext,
-                Duration::from_millis(millis),
-                Input::None,
-                |ui: Ui<'_, TestContext>| {
-                    let mut list = ScrollList::new(state).count(1_000).animation(animation).begin(ui);
-                    while let Some((_, mut row)) = list.next() {
-                        row.constrain(Constraints::tight(Size::new(80.0, 10.0))).insert(());
-                    }
-                },
-            );
-            tree.layout(&mut TestContext);
+            tree.build(&mut (), Duration::from_millis(millis), Input::None, |ui: Ui<'_, ()>| {
+                let mut list = ScrollList::new(state).count(1_000).animation(animation).begin(ui);
+                while let Some((_, mut row)) = list.next() {
+                    row.constrain(Constraints::tight(Size::new(80.0, 10.0))).insert(());
+                }
+            });
+            tree.layout(&mut ());
         };
         step(&mut state, 0);
         step(&mut state, 0);
@@ -1024,7 +1014,7 @@ mod tests {
     }
 
     fn settle_frame(
-        tree: &mut Tree<TestContext>,
+        tree: &mut Tree<()>,
         state: &mut ScrollListState<f32>,
         count: Option<usize>,
         row: impl Fn(usize) -> (u64, f32),
@@ -1039,14 +1029,14 @@ mod tests {
     }
 
     fn render_frame(
-        tree: &mut Tree<TestContext>,
+        tree: &mut Tree<()>,
         state: &mut ScrollListState<f32>,
         count: Option<usize>,
         input: Input<f32>,
         row: impl Fn(usize) -> (u64, f32),
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
         let mut thumb = None;
-        tree.build(&mut TestContext, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+        tree.build(&mut (), Duration::ZERO, input, |ui: Ui<'_, ()>| {
             let mut list = ScrollList::new(&mut *state)
                 .count(count)
                 .begin(ui)
@@ -1062,7 +1052,7 @@ mod tests {
                 thumb = Some(bar.thumb().id());
             }
         });
-        tree.layout(&mut TestContext);
+        tree.layout(&mut ());
         (
             tree.find(Scope::ROOT, row(state.position().0).0)
                 .and_then(|id| tree.area(id)),
@@ -1072,7 +1062,7 @@ mod tests {
 
     #[test]
     fn stopping_inertia_does_not_click_row() {
-        let mut tree = Tree::<TestContext>::new(Size::new(80.0, 50.0));
+        let mut tree = Tree::<()>::new(Size::new(80.0, 50.0));
         tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
         let mut state = ScrollListState::<f32>::default();
         let mut time = Duration::ZERO;
@@ -1080,7 +1070,7 @@ mod tests {
         let mut frame = |input| {
             time += Duration::from_millis(16);
             let (mut clicked, mut swiped, mut thumb) = (false, false, None);
-            tree.build(&mut TestContext, time, input, |mut ui: Ui<'_, TestContext>| {
+            tree.build(&mut (), time, input, |mut ui: Ui<'_, ()>| {
                 swiped = ui.interact(crate::interact::drag().axis(Axis::Horizontal)).active;
                 clicked = ui.interact(crate::interact::press()).clicked;
                 let mut list = ScrollList::new(&mut state)
@@ -1096,7 +1086,7 @@ mod tests {
                     thumb = Some(bar.thumb().id());
                 }
             });
-            tree.layout(&mut TestContext);
+            tree.layout(&mut ());
             let thumb: Option<Rect<f32>> = thumb.and_then(|id| tree.area(id));
             (clicked, swiped, state.is_moving(), state.position(), thumb)
         };
@@ -1131,30 +1121,25 @@ mod tests {
 
     #[test]
     fn unmeasured_viewport_discards_frame() {
-        let mut tree = Tree::<TestContext>::new(Size::new(200.0, 100.0));
+        let mut tree = Tree::<()>::new(Size::new(200.0, 100.0));
         let mut state = ScrollListState::<f32>::default();
         let mut build = |mounted: bool| {
             let mut list_id = None;
             let mut passes = 0;
-            tree.build(
-                &mut TestContext,
-                Duration::ZERO,
-                Input::None,
-                |ui: Ui<'_, TestContext>| {
-                    passes += 1;
-                    let mut row = ui.layout(crate::layout::flex::row());
-                    row.child().ui().fit(blit::Fit::exact(Size::new(60.0, 100.0)));
-                    if mounted {
-                        let slot = row.child().item(crate::layout::flex::item().grow()).ui();
-                        list_id = Some(slot.id());
-                        let mut list = ScrollList::new(&mut state).count(20).begin(slot);
-                        while let Some((_, mut item)) = list.next() {
-                            item.fit(blit::Fit::exact(Size::new(140.0, 20.0)));
-                        }
+            tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
+                passes += 1;
+                let mut row = ui.layout(crate::layout::flex::row());
+                row.child().ui().fit(blit::Fit::exact(Size::new(60.0, 100.0)));
+                if mounted {
+                    let slot = row.child().item(crate::layout::flex::item().grow()).ui();
+                    list_id = Some(slot.id());
+                    let mut list = ScrollList::new(&mut state).count(20).begin(slot);
+                    while let Some((_, mut item)) = list.next() {
+                        item.fit(blit::Fit::exact(Size::new(140.0, 20.0)));
                     }
-                },
-            );
-            tree.layout(&mut TestContext);
+                }
+            });
+            tree.layout(&mut ());
             (passes, list_id.and_then(|id| tree.area(id)))
         };
         let (passes, area) = build(true);

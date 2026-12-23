@@ -13,36 +13,16 @@ use blit_widget::{
     scroll::{Scroll, ScrollState},
 };
 
-struct TestContext;
-
-impl blit::Context for TestContext {
-    type Scalar = f32;
-    type Platform = Self;
-
-    fn platform(&self) -> &Self {
-        self
-    }
-
-    fn platform_mut(&mut self) -> &mut Self {
-        self
-    }
-}
-
-fn new_tree() -> Tree<TestContext> {
+fn new_tree() -> Tree<()> {
     let mut tree = Tree::new(Size::uniform(200.0));
     tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
     tree
 }
 
-fn step<O>(
-    tree: &mut Tree<TestContext>,
-    time: Duration,
-    input: Input<f32>,
-    mut build: impl FnMut(Ui<'_, TestContext>) -> O,
-) -> O {
+fn step<O>(tree: &mut Tree<()>, time: Duration, input: Input<f32>, mut build: impl FnMut(Ui<'_, ()>) -> O) -> O {
     let mut output = None;
-    tree.build(&mut TestContext, time, input, |ui| output = Some(build(ui)));
-    tree.layout(&mut TestContext);
+    tree.build(&mut (), time, input, |ui| output = Some(build(ui)));
+    tree.layout(&mut ());
     output.unwrap()
 }
 
@@ -222,7 +202,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
         ..dragging(contact, x, y, dx, dy)
     };
     let mut tree = new_tree();
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let pan = ui.interact(interact::drag().axis(Axis::Vertical));
         let slider = ui
             .layout(())
@@ -272,7 +252,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     // removing the dragged widget cancels without release
     let mut tree = new_tree();
     let mounted = Cell::new(true);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let handle = ui.resolve(Scope::ROOT, 1000u32);
         let drag = ui.node(handle).interact(interact::drag());
         if mounted.get() {
@@ -458,7 +438,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
     let mut tree = new_tree();
     let change_focus = Cell::new(false);
     let clear_focus = Cell::new(false);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         if clear_focus.replace(false) {
             ui.clear_focus();
         }
@@ -805,7 +785,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     // uncaptured scroll follows reordered nodes, and a new sequence ends the held one
     let mut tree = new_tree();
     let order = Cell::new([0u32, 1]);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let responses = [0u32, 1].map(|key| {
             let id = ui.resolve(Scope::ROOT, key);
             ui.node(id).interact(interact::scroll())
@@ -853,7 +833,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     ] {
         let mut tree = new_tree();
         let mounted = Cell::new(true);
-        let build = |mut ui: Ui<'_, TestContext>| {
+        let build = |mut ui: Ui<'_, ()>| {
             let owner = ui.resolve(Scope::ROOT, 1000u32);
             let response = ui.node(owner).interact(interact::scroll());
             let mut root = ui.layout(());

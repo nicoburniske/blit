@@ -126,7 +126,7 @@ where
                 std::thread::sleep(remaining);
                 break;
             }
-            let events = self.poll(context, Some(remaining), &mut inputs[input_count..])?;
+            let events = self.poll(context.platform_mut(), Some(remaining), &mut inputs[input_count..])?;
             input_count += events.input_count;
             pending |= needs_frame(events);
         }
@@ -138,27 +138,34 @@ where
             if wake.is_some_and(|wake| wake <= now) {
                 break;
             }
-            let events = self.poll(context, wake.map(|wake| wake - now), &mut inputs[input_count..])?;
+            let events = self.poll(
+                context.platform_mut(),
+                wake.map(|wake| wake - now),
+                &mut inputs[input_count..],
+            )?;
             input_count += events.input_count;
             pending |= needs_frame(events);
         }
 
         // replay the collected inputs and draw the final resulting tree
         let now = self.started.elapsed();
-        context.platform_mut().renderer.resize(self.config);
         self.tree.set_size(PhysicalSize::new(
             i32::from(self.config.columns),
             i32::from(self.config.rows),
         ));
+        let stages = {
+            let tui = context.platform_mut();
+            tui.renderer.resize(self.config);
+            tui.profiler.begin_frame(now);
+            tui.stages
+        };
         // the prefilled Input::None runs one pass when no events were collected
-        let stages = context.platform().stages;
-        context.platform_mut().profiler.begin_frame(now);
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
             self.tree.build(context, now, input, |mut ui: blit::Ui<'_, C>| {
-                let cx = ui.context_mut().platform_mut();
-                cx.store.clear();
-                if !cx.quit {
+                let tui = ui.context_mut().platform_mut();
+                tui.store.clear();
+                if !tui.quit {
                     render(ui);
                 }
             });
@@ -172,30 +179,28 @@ where
                 .profiler
                 .mark(stages.layout, || self.started.elapsed());
         }
-        if context.platform().quit {
-            context.platform_mut().store.clear();
-            context.platform_mut().profiler.cancel_frame();
-            self.finish(context)?;
-            return Ok(false);
+        {
+            let tui = context.platform_mut();
+            if tui.quit {
+                tui.store.clear();
+                tui.profiler.cancel_frame();
+                self.finish(tui)?;
+                return Ok(false);
+            }
+            tui.renderer.begin_frame();
         }
-        context.platform_mut().renderer.begin_frame();
         self.tree.paint(
             context,
             |cx, area, _| cx.platform_mut().renderer.push_clip(area),
             |cx| cx.platform_mut().renderer.pop_clip(),
         );
-        context.platform_mut().store.clear();
-        context.platform_mut().renderer.end_frame();
-        context
-            .platform_mut()
-            .profiler
-            .mark(stages.paint, || self.started.elapsed());
-        self.present(context)?;
-        context
-            .platform_mut()
-            .profiler
-            .mark(stages.present, || self.started.elapsed());
-        context.platform_mut().profiler.finish_frame();
+        let tui = context.platform_mut();
+        tui.store.clear();
+        tui.renderer.end_frame();
+        tui.profiler.mark(stages.paint, || self.started.elapsed());
+        self.present(tui)?;
+        tui.profiler.mark(stages.present, || self.started.elapsed());
+        tui.profiler.finish_frame();
         // establish the earliest time for the following frame
         self.next_frame = now + self.frame_interval;
         Ok(true)
@@ -215,7 +220,7 @@ where
 
     pub fn poll(
         &mut self,
-        context: &mut C,
+        context: &mut TuiContext,
         mut timeout: Option<Duration>,
         inputs: &mut [Input<i32>],
     ) -> io::Result<Poll> {
@@ -237,7 +242,7 @@ where
                 terminal::Event::Resize(size) => {
                     self.config = renderer_config(size, self.config)?;
                     self.query_cell_size = true;
-                    context.platform_mut().renderer.resize(self.config);
+                    context.renderer.resize(self.config);
                     result.resized = true;
                     break;
                 }
@@ -249,13 +254,13 @@ where
                     self.query_cell_size = true;
                 }
                 protocol::Event::Color { slot, rgb } => {
-                    result.redraw |= context.platform_mut().renderer.set_palette_color(*slot, *rgb);
+                    result.redraw |= context.renderer.set_palette_color(*slot, *rgb);
                 }
                 protocol::Event::CellSize { width, height } => {
                     let cell_size = PhysicalSize::new(i32::from(*width), i32::from(*height));
                     if self.config.cell_size != cell_size {
                         self.config.cell_size = cell_size;
-                        context.platform_mut().renderer.resize(self.config);
+                        context.renderer.resize(self.config);
                         result.redraw = true;
                     }
                 }
@@ -385,9 +390,9 @@ where
         Ok(result)
     }
 
-    pub fn present(&mut self, context: &mut C) -> io::Result<()> {
-        let copy = context.platform_mut().pending_copy.take();
-        let output = context.platform_mut().renderer.output();
+    pub fn present(&mut self, context: &mut TuiContext) -> io::Result<()> {
+        let copy = context.pending_copy.take();
+        let output = context.renderer.output();
         // avoid flushing when rendering produced no terminal changes
         if output.is_empty() && copy.is_none() {
             return Ok(());
@@ -406,12 +411,12 @@ where
     }
 
     /// clears terminal images from the context and restores terminal state
-    pub fn finish(&mut self, context: &mut C) -> io::Result<()> {
+    pub fn finish(&mut self, context: &mut TuiContext) -> io::Result<()> {
         if !self.active {
             return Ok(());
         }
         self.active = false;
-        let clear = context.platform_mut().renderer.clear_kitty_graphics(&mut self.terminal);
+        let clear = context.renderer.clear_kitty_graphics(&mut self.terminal);
         let finish = self.terminal.finish();
         clear.and(finish)
     }
