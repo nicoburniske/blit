@@ -817,6 +817,9 @@ pub fn resolve<C: Context>(tree: &mut Tree<C>) {
     if tree.interaction.focused.is_some_and(|id| slots.node(id).is_none()) {
         tree.interaction.focused = None;
     }
+    if tree.interaction.focused != tree.interaction.focus_seen {
+        tree.settle = true;
+    }
     if let Some(scroll) = &mut tree.interaction.scroll {
         scroll.target = scroll.target.and_then(rebind);
         // scroll ownership lasts while its widget and interaction remain

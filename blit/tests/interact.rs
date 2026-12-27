@@ -802,3 +802,22 @@ fn capture_takes_contact_from_descendants_and_ancestors() {
         step(pointer(Some(touch), Up, [30.0, 10.0]));
     }
 }
+
+#[test]
+fn focus_change_during_settle_requests_another_frame() {
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let focus = Cell::new(false);
+    let build = |mut ui: Ui<'_>| {
+        if focus.replace(false) {
+            ui.focus();
+        }
+        ui.focused()
+    };
+    assert!(!render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), Some(Duration::ZERO));
+    focus.set(true);
+    assert!(!render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), Some(Duration::ZERO));
+    assert!(render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), None);
+}
