@@ -890,3 +890,38 @@ fn continuous_scroll_lifecycle_and_reordering() {
         assert!(restarted.activated && restarted.active);
     }
 }
+
+#[test]
+fn fling_velocity() {
+    let mut tree = new_tree();
+    let mut next = |millis, input| {
+        step(&mut tree, Duration::from_millis(millis), input, |mut ui: Ui<'_, ()>| {
+            ui.interact(interact::fling().axis(Axis::Horizontal))
+        })
+    };
+    let touch = |id, phase, x| pointer(Some(id), phase, x, 10.0);
+
+    next(0, Input::None);
+    // steady drag, same timestamp batch, and release preserve velocity
+    next(0, touch(1, Down, 10.0));
+    let moved = next(16, touch(1, Move, 26.0));
+    assert!(moved.activated && (moved.velocity.x - 1000.0).abs() < 1.0);
+    next(32, touch(1, Move, 34.0));
+    next(32, touch(1, Move, 42.0));
+    let released = next(40, touch(1, Up, 42.0));
+    assert!(released.released && released.velocity.x > 900.0 && released.velocity.y == 0.0);
+
+    // pausing zeroes velocity and a flick after holding recovers
+    next(100, touch(2, Down, 10.0));
+    next(116, touch(2, Move, 26.0));
+    assert_eq!(next(220, Input::None).velocity, Point::ZERO);
+    let resumed = next(236, touch(2, Move, 42.0));
+    assert!((resumed.velocity.x - 1000.0).abs() < 1.0);
+    assert_eq!(next(340, touch(2, Up, 42.0)).velocity, Point::ZERO);
+
+    // cancel zeroes velocity
+    next(400, touch(3, Down, 10.0));
+    next(416, touch(3, Move, 26.0));
+    let cancelled = next(420, Input::Cancel);
+    assert!(cancelled.deactivated && !cancelled.released && cancelled.velocity == Point::ZERO);
+}

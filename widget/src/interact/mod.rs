@@ -1,4 +1,5 @@
 pub mod drag;
+pub mod fling;
 pub mod focus;
 pub mod hover;
 pub mod long_press;
@@ -40,6 +41,10 @@ pub fn press() -> press::Interact {
 
 pub fn drag() -> drag::Interact {
     drag::Interact::new()
+}
+
+pub fn fling() -> fling::Interact {
+    fling::Interact::new()
 }
 
 pub fn focus() -> focus::Interact {
