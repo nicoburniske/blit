@@ -142,7 +142,6 @@ dependencies = [
  "blit-cpu",
  "blit-desktop",
  "blit-gui",
- "blit-gui-widget",
  "blit-text-parley",
  "blit-tui",
  "blit-ui",
@@ -187,15 +186,6 @@ dependencies = [
  "blit-ui",
  "hashbrown 0.17.1",
  "libm",
-]
-
-[[package]]
-name = "blit-gui-widget"
-version = "0.1.0"
-dependencies = [
- "blit-gui",
- "blit-ui",
- "blit-widget",
 ]
 
 [[package]]

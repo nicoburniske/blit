@@ -69,6 +69,8 @@ impl TextInput<'_> {
                 let request = TextRequest::new(run).offset(offset).options(options);
                 platform.renderer.caret_rect(area, &request, cursor, upstream)
             },
+            Platform::copy,
+            |_| None,
         );
         let display = if state.value().is_empty() {
             let placeholder = ui.scratch().str(placeholder);

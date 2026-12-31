@@ -106,7 +106,7 @@ cargo add blit-ui blit-tui
 desktop (pick `cpu` or `wgpu`):
 
 ```sh
-cargo add blit-ui blit-gui blit-gui-widget blit-text-parley
+cargo add blit-ui blit-widget blit-gui blit-text-parley
 cargo add blit-desktop --features cpu
 ```
 
@@ -124,7 +124,6 @@ for custom backends:
 - `blit-gui`: 2d drawing commands
 - `blit-cpu` and `blit-wgpu`: renderers for `blit-gui`
 - `blit-text-parley`: text layout with parley
-- `blit-gui-widget`: widgets that need `blit-gui`, like text input
 
 ## acknowledgments
 

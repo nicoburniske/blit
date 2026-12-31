@@ -19,7 +19,6 @@ blit.workspace = true
 blit-widget.workspace = true
 blit-desktop = { path = "../desktop", default-features = false }
 blit-gui.workspace = true
-blit-gui-widget.workspace = true
 blit-cpu = { path = "../gui/cpu", optional = true }
 blit-wgpu = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }

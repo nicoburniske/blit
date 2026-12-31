@@ -50,14 +50,6 @@ impl HasFrameStore for Platform {
     }
 }
 
-impl blit_widget::Clipboard for Platform {
-    fn copy(&mut self, text: &str) {
-        self.pending_copy = Some(text.into());
-    }
-
-    fn request_paste(&mut self) {}
-}
-
 impl Platform {
     pub fn new(renderer: Renderer) -> Self {
         let mut profiler = FrameProfiler::default();
@@ -75,5 +67,9 @@ impl Platform {
             stages,
             pending_copy: None,
         }
+    }
+
+    pub fn copy(&mut self, text: &str) {
+        self.pending_copy = Some(text.into());
     }
 }

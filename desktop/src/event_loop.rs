@@ -13,7 +13,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, Ime, MouseButton as WinitMouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy as WinitEventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WindowKey, NamedKey},
     platform::pump_events::{EventLoopExtPumpEvents, PumpStatus},
     window::{Window, WindowAttributes, WindowId},
@@ -24,7 +24,6 @@ use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunErro
 pub enum Event<T> {
     Input(T),
     TasksReady,
-    Paste(String),
 }
 
 /// runs the desktop event loop, see [`Session::new`] for initialization
@@ -87,8 +86,7 @@ impl<A: Application> Session<A> {
                 let setup = || -> Result<Runner<A>, RunError> {
                     let window = Arc::new(event_loop.create_window(window)?);
                     let size = window.inner_size();
-                    let proxy = input.inner.clone();
-                    let wake = proxy.clone();
+                    let wake = input.inner.clone();
                     let executor = LocalExecutor::new(move || {
                         let _ = wake.send_event(Event::TasksReady);
                     });
@@ -110,7 +108,6 @@ impl<A: Application> Session<A> {
                         context,
                         stages,
                         tree,
-                        proxy,
                         window,
                         ui_scale: 1.0,
                         render_deferred: false,
@@ -198,7 +195,6 @@ struct Runner<A: Application> {
     context: A::Context,
     stages: Stages,
     tree: Tree<A::Context>,
-    proxy: WinitEventLoopProxy<Event<A::Input>>,
     window: Arc<Window>,
     ui_scale: f32,
     render_deferred: bool,
@@ -327,14 +323,6 @@ impl<A: Application> Runner<A> {
                 .profiler
                 .mark(stages.layout, || self.started_at.elapsed());
         }
-        {
-            let platform = self.context.platform_mut();
-            if std::mem::take(&mut platform.paste_requested)
-                && let Some(clipboard) = &platform.clipboard
-            {
-                clipboard.request_paste(self.proxy.clone());
-            }
-        }
         if !can_render {
             self.context.platform_mut().profiler.cancel_frame();
             self.tree.request_frame();
@@ -377,10 +365,6 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 true
             }
             Event::TasksReady => self.executor.run_ready(&mut self.context, &mut self.app),
-            Event::Paste(text) => {
-                self.inputs.push(Input::Paste(text));
-                true
-            }
         };
         if request_frame {
             self.tree.request_frame();

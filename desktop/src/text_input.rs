@@ -6,6 +6,9 @@ use blit_gui::{
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},
 };
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
+
+use crate::Platform;
+
 pub type TextInputState = blit_widget::text_input::State<f32>;
 
 blit::builder! {
@@ -31,11 +34,11 @@ blit::builder! {
 }
 
 impl TextInput<'_> {
-    pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
+    pub fn build<C, G>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
     where
-        C: Context<Scalar = f32>,
-        C::Platform: HasFrameStore + HasText + blit_widget::Clipboard,
-        C::Platform: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
+        C: Context<Scalar = f32, Platform = Platform<G>>,
+        G: HasFrameStore + HasText,
+        G: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
     {
         let Self {
             state,
@@ -68,6 +71,8 @@ impl TextInput<'_> {
                 let request = TextRequest::new(run).offset(offset).options(options);
                 platform.text().caret_rect(area, &request, cursor, upstream)
             },
+            Platform::copy,
+            Platform::paste,
         );
         let (display, color) = if state.value().is_empty() {
             let placeholder = ui.scratch().str(placeholder);

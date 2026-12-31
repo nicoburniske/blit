@@ -6,6 +6,7 @@ use blit_desktop::cpu;
 use blit_desktop::wgpu;
 use blit_desktop::{
     Application,
+    text_input::{TextInput, TextInputState},
     winit::{dpi::LogicalSize, window::WindowAttributes},
 };
 use blit_gui::{
@@ -18,16 +19,15 @@ use blit_gui::{
         TextWrap, VerticalAlign,
     },
 };
-use blit_gui_widget::{
+use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
+use blit_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
     popover::{Popover, PopoverClose},
     resize::{Resize, ResizeEdge, ResizeState},
     scroll::{Scroll, ScrollBar, ScrollList, ScrollListState, ScrollState},
     split::{Split, SplitParts, SplitState},
-    text_input::{TextInput, TextInputState},
 };
-use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 
 fn main() {
     let mut text = blit_text_parley::Backend::default();
@@ -443,14 +443,14 @@ struct TextPage {
     area: TextInputState,
     text: String,
     spans: Vec<Span<'static>>,
-    resize: ResizeState,
+    resize: ResizeState<f32>,
     wrap: TextWrap,
     overflow: TextOverflow,
     horizontal: HorizontalAlign,
     vertical: VerticalAlign,
     max_lines: Option<u16>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: SplitState<f32>,
+    scroll: ScrollState<f32>,
 }
 
 impl Default for TextPage {
@@ -645,9 +645,9 @@ impl TextPage {
 
 struct LayoutPage {
     canvas: CanvasConfig,
-    resize: ResizeState,
-    scroll: ScrollState,
-    split: SplitState,
+    resize: ResizeState<f32>,
+    scroll: ScrollState<f32>,
+    split: SplitState<f32>,
 }
 
 impl Default for LayoutPage {
@@ -772,8 +772,8 @@ impl LayoutPage {
 
 struct ScrollPage {
     demo: ScrollDemo<f32>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: SplitState<f32>,
+    scroll: ScrollState<f32>,
 }
 
 impl Default for ScrollPage {
@@ -934,7 +934,7 @@ impl ScrollPage {
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, Platform> {
+fn split<'a>(ui: Ui<'a>, state: &mut SplitState<f32>) -> SplitParts<'a, Platform> {
     let mut view = Split::new(state).divider_extent(sz::LG).begin(ui);
     {
         let divider = view.divider();
@@ -957,7 +957,7 @@ fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, Platform> {
     view
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut ResizeState) -> Ui<'a> {
+fn resize_box<'a>(ui: Ui<'a>, state: &mut ResizeState<f32>) -> Ui<'a> {
     let mut view = Resize::new(state).grip_size(Size::uniform(sz::MD)).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
@@ -1190,7 +1190,7 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     }
 }
 
-fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
+fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState<f32>) -> Ui<'a> {
     let mut view = Scroll::new(state)
         .scroll_speed(2.0)
         .inertia_friction(3.0)

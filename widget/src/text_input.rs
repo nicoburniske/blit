@@ -7,7 +7,7 @@ use blit::{
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use crate::{Clipboard, interact};
+use crate::interact;
 
 const DEFAULT_MAX_UNDOS: usize = 100;
 const UNDO_GROUP_WINDOW: Duration = Duration::from_secs(1);
@@ -165,7 +165,7 @@ pub struct Response {
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
 /// the queries reuse the run `text_run` registers, which is returned for painting
-pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
+pub fn drive<C: Context, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,
     multiline: bool,
@@ -174,6 +174,8 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
     text_run: impl FnOnce(&mut C::Platform, &str) -> R,
     mut offset_at: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
     mut caret_rect: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, usize, bool) -> Rect<C::Scalar>,
+    copy: impl FnOnce(&mut C::Platform, &str),
+    paste: impl FnOnce(&C::Platform) -> Option<String>,
 ) -> (Response, R) {
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
@@ -191,18 +193,10 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
         ui.clear_focus();
         focused = false;
     }
-    if focused {
-        match editing {
-            Some(Edit::Copy | Edit::Cut) => {
-                let selected = state.selected_text();
-                if !selected.is_empty() {
-                    ui.platform_mut().copy(selected);
-                }
-            }
-            Some(Edit::Paste) if !matches!(event, Some(KeyboardEvent::Paste(_))) => {
-                ui.platform_mut().request_paste();
-            }
-            _ => {}
+    if focused && matches!(editing, Some(Edit::Copy | Edit::Cut)) {
+        let selected = state.selected_text();
+        if !selected.is_empty() {
+            copy(ui.platform_mut(), selected);
         }
     }
     let input_text = match event {
@@ -212,11 +206,15 @@ pub fn drive<C: Context<Platform: Clipboard>, R: Copy>(
     // line moves start from the caret as drawn before the edit clears upstream
     let (before, upstream) = ((state.cursor, state.anchor), state.upstream);
     let mut response = state.update(if focused { editing } else { None }, input_text, multiline, ui.time());
-    if focused
-        && editing == Some(Edit::Paste)
-        && let Some(KeyboardEvent::Paste(text)) = event
-    {
-        response.changed |= state.paste(text, multiline, ui.time());
+    if focused && editing == Some(Edit::Paste) {
+        match event {
+            Some(KeyboardEvent::Paste(text)) => response.changed |= state.paste(text, multiline, ui.time()),
+            _ => {
+                if let Some(text) = paste(ui.platform()) {
+                    response.changed |= state.paste(&text, multiline, ui.time());
+                }
+            }
+        }
     }
     response.focused = focused;
     let run = text_run(ui.platform_mut(), &state.value);

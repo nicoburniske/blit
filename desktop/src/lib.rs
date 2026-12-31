@@ -19,7 +19,7 @@
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
 
-pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
+pub use blit_executor::*;
 pub use winit;
 
 pub use self::{
@@ -32,6 +32,7 @@ mod clipboard;
 pub mod cpu;
 mod event_loop;
 mod platform;
+pub mod text_input;
 #[cfg(feature = "wgpu")]
 pub mod wgpu;
 
@@ -50,7 +51,7 @@ use winit::{
 
 pub type GraphicsError = Box<dyn Error>;
 
-pub trait GraphicsBackend: blit::HasFrameStore + blit_gui::HasText + 'static {
+pub trait GraphicsBackend: 'static {
     fn create_image(&mut self, data: ImageData) -> ImageHandle;
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError>;
@@ -92,7 +93,7 @@ impl<T> EventLoopProxy<T> {
             .send_event(event_loop::Event::Input(input))
             .map_err(|error| match error.0 {
                 event_loop::Event::Input(input) => EventLoopClosed(input),
-                event_loop::Event::TasksReady | event_loop::Event::Paste(_) => unreachable!(),
+                event_loop::Event::TasksReady => unreachable!(),
             })
     }
 }

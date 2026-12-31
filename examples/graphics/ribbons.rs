@@ -3,7 +3,7 @@ use std::ops::Range;
 use blit::LogicalRect;
 use blit_cpu::{Pixel, PixelBuffer, PremultipliedRgbaColor, Render, RenderContext, RenderStrategy, Renderer};
 use blit_gui::{Paint, color::Color, damage::DamageTracker};
-use blit_gui_widget::interact;
+use blit_widget::interact;
 
 use super::Ui;
 

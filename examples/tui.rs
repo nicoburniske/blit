@@ -712,30 +712,24 @@ impl TextPage {
             );
         }
         let mut preview = panes.second().layout(flex::column().gap(1)).pad(1);
-        {
-            let mut input_preview = preview.child().item(flex::item().width(Sizing::grow()).height(3)).ui();
-            input_preview.insert(panel(colors::TRACK, " input "));
-            TextInput::new(&mut self.input_state)
-                .placeholder("type here")
+        for (state, multiline, height, title, placeholder) in [
+            (&mut self.input_state, false, 3, " input ", "type here"),
+            (&mut self.area_state, true, 6, " text area ", "type a few lines"),
+        ] {
+            let mut field = preview
+                .child()
+                .item(flex::item().width(Sizing::grow()).height(height))
+                .ui();
+            field.insert(panel(colors::TRACK, title));
+            TextInput::new(state)
+                .multiline(multiline)
+                .placeholder(placeholder)
                 .padding(1)
                 .color(colors::TEXT)
                 .placeholder_color(colors::TEXT_DIM)
                 .selection_background(colors::SELECTED)
                 .cursor_background(colors::ACCENT_DARK)
-                .build(input_preview);
-        }
-        {
-            let mut area_preview = preview.child().item(flex::item().width(Sizing::grow()).height(6)).ui();
-            area_preview.insert(panel(colors::TRACK, " text area "));
-            TextInput::new(&mut self.area_state)
-                .multiline(true)
-                .placeholder("type a few lines")
-                .padding(1)
-                .color(colors::TEXT)
-                .placeholder_color(colors::TEXT_DIM)
-                .selection_background(colors::SELECTED)
-                .cursor_background(colors::ACCENT_DARK)
-                .build(area_preview);
+                .build(field);
         }
         {
             let mut resizable = preview.child().item(flex::item().grow()).layout(()).pad(1);

@@ -6,7 +6,6 @@ members = [
     "examples",
     "executor",
     "gui",
-    "gui/widget",
     "gui/cpu",
     "gui/gpu",
     "gui/text-parley",
@@ -31,7 +30,6 @@ chunks_exact_to_as_chunks = "allow"
 blit = { package = "blit-ui", path = "blit", version = "0.1.0" }
 blit-executor = { path = "executor", version = "0.1.0" }
 blit-gui = { path = "gui", version = "0.1.0" }
-blit-gui-widget = { path = "gui/widget", version = "0.1.0" }
 blit-wgpu = { path = "gui/gpu", version = "0.1.0" }
 blit-profile = { path = "profile", version = "0.1.0" }
 blit-widget = { path = "widget", version = "0.1.0" }

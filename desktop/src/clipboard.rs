@@ -1,58 +1,34 @@
-use std::sync::Arc;
-
-use winit::{event_loop::EventLoopProxy, window::Window};
-
-use crate::event_loop::Event;
+use winit::window::Window;
 
 #[cfg(target_os = "linux")]
-pub struct Clipboard {
-    inner: Arc<std::sync::Mutex<WaylandClipboard>>,
-}
-
-#[cfg(target_os = "linux")]
-struct WaylandClipboard {
-    // dropped before window so the wayland display outlives the clipboard
-    clipboard: smithay_clipboard::Clipboard,
-    _window: Arc<Window>,
-}
+pub struct Clipboard(Option<smithay_clipboard::Clipboard>);
 
 #[cfg(target_os = "linux")]
 impl Clipboard {
-    pub fn new(window: Arc<Window>) -> Option<Self> {
+    pub fn new(window: &Window) -> Self {
         use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
-        let display = match window.display_handle().ok()?.as_raw() {
-            RawDisplayHandle::Wayland(handle) => handle.display.as_ptr(),
-            _ => return None,
-        };
-        // safety: _window keeps the wayland display alive until after clipboard drops
-        let clipboard = unsafe { smithay_clipboard::Clipboard::new(display) };
-        Some(Self {
-            inner: Arc::new(std::sync::Mutex::new(WaylandClipboard {
-                clipboard,
-                _window: window,
-            })),
-        })
+        let clipboard = window.display_handle().ok().and_then(|handle| match handle.as_raw() {
+            // safety: winit's event loop owns the wayland display and outlives Platform
+            RawDisplayHandle::Wayland(handle) => {
+                Some(unsafe { smithay_clipboard::Clipboard::new(handle.display.as_ptr()) })
+            }
+            _ => None,
+        });
+        Self(clipboard)
     }
 
     pub fn copy(&mut self, text: &str) {
-        if let Ok(inner) = self.inner.lock() {
-            inner.clipboard.store(text);
+        if let Some(clipboard) = &self.0 {
+            clipboard.store(text);
         }
     }
 
-    pub fn request_paste<T: Send + 'static>(&self, proxy: EventLoopProxy<Event<T>>) {
-        let inner = self.inner.clone();
-        std::thread::spawn(move || {
-            let Ok(inner) = inner.lock() else {
-                return;
-            };
-            if let Ok(text) = inner.clipboard.load()
-                && !text.is_empty()
-            {
-                let _ = proxy.send_event(Event::Paste(text));
-            }
-        });
+    pub fn load(&self) -> Option<String> {
+        self.0
+            .as_ref()
+            .and_then(|clipboard| clipboard.load().ok())
+            .filter(|text| !text.is_empty())
     }
 }
 
@@ -61,8 +37,8 @@ pub struct Clipboard;
 
 #[cfg(target_os = "macos")]
 impl Clipboard {
-    pub fn new(_: Arc<Window>) -> Option<Self> {
-        Some(Self)
+    pub fn new(_: &Window) -> Self {
+        Self
     }
 
     pub fn copy(&mut self, text: &str) {
@@ -77,18 +53,14 @@ impl Clipboard {
         }
     }
 
-    pub fn request_paste<T: Send + 'static>(&self, proxy: EventLoopProxy<Event<T>>) {
+    pub fn load(&self) -> Option<String> {
         use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 
         let text = unsafe {
             let pasteboard = NSPasteboard::generalPasteboard();
             pasteboard.stringForType(NSPasteboardTypeString).map(|s| s.to_string())
         };
-        if let Some(text) = text
-            && !text.is_empty()
-        {
-            let _ = proxy.send_event(Event::Paste(text));
-        }
+        text.filter(|text| !text.is_empty())
     }
 }
 
@@ -97,19 +69,17 @@ pub struct Clipboard;
 
 #[cfg(target_os = "windows")]
 impl Clipboard {
-    pub fn new(_: Arc<Window>) -> Option<Self> {
-        Some(Self)
+    pub fn new(_: &Window) -> Self {
+        Self
     }
 
     pub fn copy(&mut self, text: &str) {
         let _ = clipboard_win::set_clipboard_string(text);
     }
 
-    pub fn request_paste<T: Send + 'static>(&self, proxy: EventLoopProxy<Event<T>>) {
-        if let Ok(text) = clipboard_win::get_clipboard_string()
-            && !text.is_empty()
-        {
-            let _ = proxy.send_event(Event::Paste(text));
-        }
+    pub fn load(&self) -> Option<String> {
+        clipboard_win::get_clipboard_string()
+            .ok()
+            .filter(|text| !text.is_empty())
     }
 }
