@@ -1,6 +1,6 @@
-use blit::{KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
+use blit::{Context, HasFrameStore, KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
 use blit_gui::{
-    Context,
+    HasText,
     color::Color,
     rectangle::{self, Rectangle},
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},
@@ -33,8 +33,9 @@ blit::builder! {
 impl TextInput<'_> {
     pub fn build<C>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
     where
-        C: Context + blit_widget::Clipboard,
-        C: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
+        C: Context<Scalar = f32>,
+        C::Platform: HasFrameStore + HasText + blit_widget::Clipboard,
+        C::Platform: Paint<rectangle::FrameRectangle> + Paint<text::FrameText>,
     {
         let Self {
             state,
@@ -58,14 +59,14 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.text().text_run(text, style),
-            |cx, run, area, offset, position| {
+            |platform, text| platform.text().text_run(text, style),
+            |platform, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.text().offset_at_position(area, &request, position)
+                platform.text().offset_at_position(area, &request, position)
             },
-            |cx, run, area, offset, cursor, upstream| {
+            |platform, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.text().caret_rect(area, &request, cursor, upstream)
+                platform.text().caret_rect(area, &request, cursor, upstream)
             },
         );
         let (display, color) = if state.value().is_empty() {
@@ -73,7 +74,10 @@ impl TextInput<'_> {
             if placeholder.is_empty() {
                 (text, style.color)
             } else {
-                (ui.context_mut().text().text_run(&placeholder, style), placeholder_color)
+                (
+                    ui.platform_mut().text().text_run(&placeholder, style),
+                    placeholder_color,
+                )
             }
         } else {
             (text, style.color)
@@ -82,7 +86,7 @@ impl TextInput<'_> {
         let pad = padding.size();
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0.0));
-            let mut fit = cx.text().measure(display, max_width, options);
+            let mut fit = cx.platform_mut().text().measure(display, max_width, options);
             fit.min.width = 0.0;
             if multiline {
                 fit.min.height = 0.0;
@@ -91,29 +95,29 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let context = cx.context_mut();
+            let platform = cx.platform_mut();
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
             if start != end {
-                let rects = context.text().range_rects(area, &request, start..end, scratch);
+                let rects = platform.text().range_rects(area, &request, start..end, scratch);
                 for rect in &*rects {
                     if let Some(selection) = rect.intersection(area) {
                         Rectangle::new()
                             .background(selection_background)
-                            .paint(selection, context);
+                            .paint(selection, platform);
                     }
                 }
             }
             if response.focused {
-                let caret = context.text().caret_rect(area, &request, cursor, upstream);
+                let caret = platform.text().caret_rect(area, &request, cursor, upstream);
                 if let Some(caret) = LogicalRect::new(caret.x, caret.y, 1.0, caret.height).intersection(area) {
-                    Rectangle::new().background(cursor_background).paint(caret, context);
+                    Rectangle::new().background(cursor_background).paint(caret, platform);
                 }
             }
-            let colors = context.store_mut().slice_from(&[color]);
+            let colors = platform.store_mut().slice_from(&[color]);
             let text = FrameText::new(display, colors).offset(offset).options(options);
-            context.paint(area, &text);
+            platform.paint(area, &text);
         });
         response
     }

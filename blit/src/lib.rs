@@ -84,7 +84,8 @@
 //!
 //! everything is generic over a [`Context`], which carries frame wide resources such as a
 //! renderer, theme, or asset cache into every widget, layout and paint closure. keep application
-//! state in your app and pass it down explicitly. a context opts into capabilities:
+//! state in your app and pass it down explicitly. a context projects to its [`Context::Platform`],
+//! which provides platform capabilities:
 //!
 //! - [`Paint<T>`](Paint) draws command `T`. paint callbacks send commands through it
 //! - [`HasFrameStore`] provides a [`FrameStore`] for data that lasts the whole frame
@@ -180,12 +181,28 @@ pub trait Context {
     /// coordinate type for all frame geometry
     type Scalar: Scalar;
 
+    /// underlying platform context providing frame capabilities
+    type Platform: Context<Scalar = Self::Scalar>;
+
+    fn platform(&self) -> &Self::Platform;
+
+    fn platform_mut(&mut self) -> &mut Self::Platform;
+
     /// the node built at `location` repeats `key` in `scope` and takes a fresh id instead
     fn duplicate_key(&mut self, _scope: Scope, _key: u64, _location: &'static Location<'static>) {}
 }
 
 impl Context for () {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 /// accepts one kind of drawing operation in frame coordinates

@@ -58,19 +58,19 @@ fn main() {
             let graphics = cpu::Backend::new(window.clone(), text, cpu::Config::default())?;
             #[cfg(feature = "wgpu")]
             let graphics = wgpu::Backend::new(window.clone(), text, wgpu::Config::default())?;
-            let mut context = DesktopContext::new(window, graphics);
-            context.profiler.set_enabled(true);
-            Ok((App::default(), context))
+            let mut platform = Platform::new(window, graphics);
+            platform.profiler.set_enabled(true);
+            Ok((App::default(), platform))
         },
     )
     .unwrap();
 }
 
 #[cfg(not(feature = "wgpu"))]
-type DesktopContext = blit_desktop::DesktopContext<cpu::Backend>;
+type Platform = blit_desktop::Platform<cpu::Backend>;
 #[cfg(feature = "wgpu")]
-type DesktopContext = blit_desktop::DesktopContext<wgpu::Backend>;
-type Ui<'a> = blit::Ui<'a, DesktopContext>;
+type Platform = blit_desktop::Platform<wgpu::Backend>;
+type Ui<'a> = blit::Ui<'a, Platform>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -116,7 +116,7 @@ impl Application for App {
     type Graphics = cpu::Backend;
     #[cfg(feature = "wgpu")]
     type Graphics = wgpu::Backend;
-    type Context = DesktopContext;
+    type Context = Platform;
 
     fn input(&mut self, _: Self::Input) {}
 
@@ -194,7 +194,7 @@ impl Application for App {
                     *self = Self::default();
                 }
                 if button(popup.child().ui(), "Quit", false) {
-                    popup.context_mut().quit = true;
+                    popup.platform_mut().quit = true;
                 }
             }
         }
@@ -205,7 +205,7 @@ impl Application for App {
             Page::Graphics => self.graphics.build(root.child().item(flex::item().grow()).ui()),
             Page::Drag => self.drag.build(root.child().item(flex::item().grow()).ui()),
         }
-        root.context_mut().profiler.set_enabled(self.show_performance);
+        root.platform_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let text_style = TextStyle::new().size(sz::SM);
             let badge_id = {
@@ -222,8 +222,8 @@ impl Application for App {
                 if press.activated {
                     self.performance = !self.performance;
                 }
-                let fps = trigger.context().profiler.fps();
-                let latest = trigger.context().profiler.total().latest;
+                let fps = trigger.platform().profiler.fps();
+                let latest = trigger.platform().profiler.total().latest;
                 let mut badge = trigger
                     .layout(flex::row().gap(sz::XS).align(Align::Center))
                     .pad(Sides::xy(sz::SM, sz::XS));
@@ -287,7 +287,7 @@ impl Application for App {
 
                 let mut bars = ui.scratch().alloc(300);
                 bars.extend(
-                    ui.context()
+                    ui.platform()
                         .profiler
                         .graph(None, 300)
                         .map(|duration| duration.as_secs_f32() * 1000.0),
@@ -308,11 +308,11 @@ impl Application for App {
                     table.child().insert(Text::new("stage").style(dim));
                     table.child().insert(Text::new("avg (ms)").style(bright).options(right));
                     table.child().insert(Text::new("p99 (ms)").style(bright).options(right));
-                    for index in 0..=table.context().profiler.stages().len() {
+                    for index in 0..=table.platform().profiler.stages().len() {
                         let (name, stats) = match index {
-                            0 => ("total", table.context().profiler.total()),
+                            0 => ("total", table.platform().profiler.total()),
                             i => {
-                                let stage = table.context().profiler.stages()[i - 1];
+                                let stage = table.platform().profiler.stages()[i - 1];
                                 (stage.name, stage.stats)
                             }
                         };
@@ -934,7 +934,7 @@ impl ScrollPage {
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, DesktopContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, Platform> {
     let mut view = Split::new(state).divider_extent(sz::LG).begin(ui);
     {
         let divider = view.divider();
@@ -1203,7 +1203,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, DesktopContext>) {
+fn scrollbar(mut bar: ScrollBar<'_, Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(10.0)));
     let color = if bar.active { colors::TEXT_DIM } else { colors::BORDER };
     let mut thumb = bar.thumb().layout(()).pad(2.0);

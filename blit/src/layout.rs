@@ -174,6 +174,22 @@ pub struct LayoutCx<'a, C: Context, I = ()> {
 }
 
 impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
+    pub fn context(&self) -> &C {
+        self.inner.context
+    }
+
+    pub fn context_mut(&mut self) -> &mut C {
+        self.inner.context
+    }
+
+    pub fn platform(&self) -> &C::Platform {
+        self.inner.context.platform()
+    }
+
+    pub fn platform_mut(&mut self) -> &mut C::Platform {
+        self.inner.context.platform_mut()
+    }
+
     pub fn node(&self) -> NodeId {
         self.inner.node
     }
@@ -236,20 +252,12 @@ impl<'a, C: Context, I: 'static> LayoutCx<'a, C, I> {
         *self.inner.frame_requested = true;
     }
 
-    pub fn context(&self) -> &C {
-        self.inner.context
-    }
-
-    pub fn context_mut(&mut self) -> &mut C {
-        self.inner.context
+    pub fn set_child_z_index(&mut self, child: NodeId, z_index: i16) {
+        self.inner.set_child_z_index(child, z_index);
     }
 
     pub fn scratch(&self) -> &'a ScratchBuffer {
         self.inner.scratch
-    }
-
-    pub fn set_child_z_index(&mut self, child: NodeId, z_index: i16) {
-        self.inner.set_child_z_index(child, z_index);
     }
 }
 
@@ -268,6 +276,22 @@ pub struct PlaceCx<'a, C: Context> {
 }
 
 impl<C: Context> PlaceCx<'_, C> {
+    pub fn context(&self) -> &C {
+        self.context
+    }
+
+    pub fn context_mut(&mut self) -> &mut C {
+        self.context
+    }
+
+    pub fn platform(&self) -> &C::Platform {
+        self.context.platform()
+    }
+
+    pub fn platform_mut(&mut self) -> &mut C::Platform {
+        self.context.platform_mut()
+    }
+
     pub fn node(&self) -> NodeId {
         self.node
     }
@@ -308,14 +332,6 @@ impl<C: Context> PlaceCx<'_, C> {
 
     pub fn request_frame(&mut self) {
         *self.frame_requested = true;
-    }
-
-    pub fn context(&self) -> &C {
-        self.context
-    }
-
-    pub fn context_mut(&mut self) -> &mut C {
-        self.context
     }
 }
 

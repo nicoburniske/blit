@@ -1,7 +1,7 @@
 use blit::{Content, Paint, PhysicalRect, StrSource};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRun},
@@ -31,14 +31,14 @@ impl<'a> Block<'a> {
 
 impl<C> Content<C> for Block<'_>
 where
-    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut blit::Ui<'_, C>) {
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
                 let text = ui.scratch().str(title.text);
-                let text = ui.context_mut().as_mut().renderer.text_run(&text);
+                let text = ui.platform_mut().renderer.text_run(&text);
                 TitleRun {
                     text,
                     color: title.color.unwrap_or(color),
@@ -52,9 +52,9 @@ where
         let border = self.border;
         let background = self.background;
         ui.paint(move |cx, area| {
-            let context = cx.context_mut();
+            let platform = cx.platform_mut();
             let (width, height) = {
-                let mut cells = context.as_mut().renderer.cells(area);
+                let mut cells = platform.renderer.cells(area);
                 let width = cells.columns();
                 let height = cells.rows();
                 if let Some(background) = background {
@@ -113,9 +113,9 @@ where
             let right = width.saturating_sub(usize::from(
                 border.is_some_and(|border| border.sides.contains(BorderSides::RIGHT)),
             ));
-            paint_title_row(context, [titles[0], titles[1], titles[2]], area.x, area.y, left, right);
+            paint_title_row(platform, [titles[0], titles[1], titles[2]], area.x, area.y, left, right);
             paint_title_row(
-                context,
+                platform,
                 [titles[3], titles[4], titles[5]],
                 area.x,
                 area.y + height.saturating_sub(1) as i32,
@@ -184,7 +184,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    context: &mut (impl Paint<FrameText, Scalar = i32> + AsMut<TuiContext>),
+    context: &mut Platform,
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,
@@ -197,7 +197,6 @@ fn paint_title_row(
     }
     let mut measure = |title: TitleRun| {
         context
-            .as_mut()
             .renderer
             .measure(title.text, None, TextOptions::new().max_lines(1))
             .natural
@@ -223,14 +222,7 @@ fn paint_title_row(
     }
 }
 
-fn paint_title(
-    context: &mut impl Paint<FrameText, Scalar = i32>,
-    title: TitleRun,
-    origin_x: i32,
-    y: i32,
-    x: usize,
-    width: usize,
-) {
+fn paint_title(context: &mut Platform, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
     if width == 0 {
         return;
     }
@@ -293,12 +285,12 @@ mod tests {
     use blit::{Constraints, Size, Tree, input::Input};
 
     use super::*;
-    use crate::{RendererConfig, TuiContext, TuiRenderer, layout::flex, widgets::shadow::Shadow};
+    use crate::{Platform, RendererConfig, TuiRenderer, layout::flex, widgets::shadow::Shadow};
 
     #[test]
     fn block_and_shadow_paint_into_cells() {
         let renderer = TuiRenderer::new(RendererConfig::new().columns(20).rows(5));
-        let mut context = TuiContext::new(renderer);
+        let mut context = Platform::new(renderer);
         let mut tree = Tree::new(Size::new(20, 5));
         context.renderer.begin_frame();
         tree.build(

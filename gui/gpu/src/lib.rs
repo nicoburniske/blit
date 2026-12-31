@@ -88,6 +88,15 @@ pub struct Renderer {
 
 impl blit::Context for Renderer {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 impl blit::HasFrameStore for Renderer {
@@ -100,7 +109,7 @@ impl blit::HasFrameStore for Renderer {
     }
 }
 
-impl blit_gui::Context for Renderer {
+impl blit_gui::HasText for Renderer {
     fn text(&mut self) -> &mut dyn TextSystem {
         &mut *self.text
     }

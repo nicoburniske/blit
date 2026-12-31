@@ -73,7 +73,7 @@ impl View {
         }
 
         let axis = self.axis;
-        stage.paint(move |cx, area| cx.context_mut().paint(area, &Ribbons { axis }));
+        stage.paint(move |cx, area| cx.platform_mut().paint(area, &Ribbons { axis }));
     }
 }
 

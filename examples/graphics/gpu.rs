@@ -23,7 +23,7 @@ impl View {
             |_, _| {},
         );
         if self.dock.selected == 0 {
-            stage.paint(move |cx, area| cx.context_mut().paint(area, &Interference { phase }));
+            stage.paint(move |cx, area| cx.platform_mut().paint(area, &Interference { phase }));
         } else {
             match self.dock.selected {
                 1 => self.knot.build(stage.child().ui(), phase),

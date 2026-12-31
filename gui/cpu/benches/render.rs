@@ -254,7 +254,7 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
                             path.path()
                                 .fill(Color::rgb(255, 255, 255))
                                 .stroke(Stroke::new(2.5).cap(Cap::Round).join(Join::Round))
-                                .paint(cx.context_mut());
+                                .paint(cx.platform_mut());
                         });
                     }
                     // button

@@ -63,7 +63,7 @@ impl Default for Demo {
 impl Demo {
     fn show(&mut self, mut ui: Ui<'_>) {
         if ui.keyboard(KeyRoute::Global, "q").is_some() {
-            ui.context_mut().quit = true;
+            ui.platform_mut().quit = true;
             return;
         }
         let mut root = ui.layout(flex::column().gap(1).align(Align::Stretch)).pad(1);
@@ -129,7 +129,7 @@ impl Demo {
                     *self = Self::default();
                 }
                 if button(popup.child().ui(), " quit ", false) {
-                    popup.context_mut().quit = true;
+                    popup.platform_mut().quit = true;
                 }
             }
         }
@@ -140,7 +140,7 @@ impl Demo {
             Page::Scroll => self.scroll.build(root.child().item(flex::item().grow()).ui()),
             Page::Drag => self.drag.build(root.child().item(flex::item().grow()).ui()),
         }
-        root.context_mut().profiler.set_enabled(self.show_performance);
+        root.platform_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let border = Border::new(colors::ACCENT).style(BorderStyle::Rounded);
             let badge_id = {
@@ -157,8 +157,8 @@ impl Demo {
                 if press.activated {
                     self.performance = !self.performance;
                 }
-                let fps = trigger.context().profiler.fps();
-                let latest = trigger.context().profiler.total().latest;
+                let fps = trigger.platform().profiler.fps();
+                let latest = trigger.platform().profiler.total().latest;
                 let mut badge = trigger.layout(flex::row().gap(1).align(Align::Center)).pad(1);
                 badge.insert(
                     Block::new()
@@ -197,7 +197,7 @@ impl Demo {
 
                 let mut bars = ui.scratch().alloc(40);
                 bars.extend(
-                    ui.context()
+                    ui.platform()
                         .profiler
                         .graph(None, 40)
                         .map(|duration| duration.as_secs_f32() * 1000.0),
@@ -216,11 +216,11 @@ impl Demo {
                     table
                         .child()
                         .insert(Text::new("p99 (ms)").color(colors::TEXT).options(right));
-                    for index in 0..=table.context().profiler.stages().len() {
+                    for index in 0..=table.platform().profiler.stages().len() {
                         let (name, stats) = match index {
-                            0 => ("total", table.context().profiler.total()),
+                            0 => ("total", table.platform().profiler.total()),
                             i => {
-                                let stage = table.context().profiler.stages()[i - 1];
+                                let stage = table.platform().profiler.stages()[i - 1];
                                 (stage.name, stage.stats)
                             }
                         };
@@ -1144,7 +1144,7 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::TuiContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::Platform> {
     let mut view = Split::new(state).begin(ui);
     {
         let divider = view.divider();
@@ -1166,7 +1166,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, blit_tui::TuiContext>) {
+fn scrollbar(mut bar: ScrollBar<'_, blit_tui::Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(1)));
     bar.track.insert(Block::new().background(colors::TRACK));
     let color = if bar.active {

@@ -71,13 +71,13 @@ impl Dock {
                 button.paint(move |cx, area| {
                     let x = area.x + area.width * 0.5;
                     let y = area.y + area.height * 0.5 + f32::from(pressed);
-                    let context = cx.context_mut();
+                    let platform = cx.platform_mut();
                     if running {
                         for offset in [-7.0, 1.0] {
                             Rectangle::new()
                                 .background(Color::WHITE)
                                 .radius(1.5)
-                                .paint(LogicalRect::new(x + offset, y - 8.0, 6.0, 16.0), context);
+                                .paint(LogicalRect::new(x + offset, y - 8.0, 6.0, 16.0), platform);
                         }
                     } else {
                         let vertices = [
@@ -89,7 +89,7 @@ impl Dock {
                             vertices: &vertices,
                             indices: &[0, 1, 2],
                         }
-                        .paint(area, context);
+                        .paint(area, platform);
                     }
                 });
             }

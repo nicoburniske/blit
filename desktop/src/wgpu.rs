@@ -89,6 +89,15 @@ impl Backend {
 
 impl blit::Context for Backend {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 impl blit::HasFrameStore for Backend {
@@ -110,7 +119,7 @@ where
     }
 }
 
-impl blit_gui::Context for Backend {
+impl blit_gui::HasText for Backend {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.renderer.text()
     }

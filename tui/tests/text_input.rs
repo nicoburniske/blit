@@ -8,22 +8,22 @@ use blit::{
     },
 };
 use blit_tui::{
-    RendererConfig, TuiContext, TuiRenderer, Ui,
+    Platform, RendererConfig, TuiRenderer, Ui,
     widgets::text_input::{TextInput, TextInputState},
 };
 
 #[test]
 fn selection_ignores_other_contacts() {
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(20).rows(1)));
+    let mut platform = Platform::new(TuiRenderer::new(RendererConfig::new().columns(20).rows(1)));
     let mut tree = Tree::new(Size::new(20, 1));
     let mut state = TextInputState::default();
     state.set_value("abcdefghij");
     let mut next = |input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(&mut state).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         (state.cursor, state.anchor)
     };
     next(Input::None);
@@ -51,16 +51,16 @@ fn selection_ignores_other_contacts() {
 fn line_moves_follow_visual_lines() {
     use blit::input::{Key, KeyInput};
 
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(6).rows(3)));
+    let mut platform = Platform::new(TuiRenderer::new(RendererConfig::new().columns(6).rows(3)));
     let mut tree = Tree::new(Size::new(6, 3));
     let mut state = TextInputState::default();
     state.set_value("abc def ghi");
     let mut next = |state: &mut TextInputState, input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).multiline(true).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         state.cursor
     };
     next(&mut state, Input::None);
@@ -86,16 +86,16 @@ fn line_moves_follow_visual_lines() {
 fn single_line_scroll_clamps_to_text() {
     use blit::input::{Key, KeyInput};
 
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(5).rows(1)));
+    let mut platform = Platform::new(TuiRenderer::new(RendererConfig::new().columns(5).rows(1)));
     let mut tree = Tree::new(Size::new(5, 1));
     let mut state = TextInputState::default();
     state.set_value("abcdefghij");
     let mut next = |state: &mut TextInputState, input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         state.offset.x
     };
     next(&mut state, Input::None);

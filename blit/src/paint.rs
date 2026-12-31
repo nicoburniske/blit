@@ -15,6 +15,14 @@ impl<'a, C: Context> PaintCx<'a, C> {
         self.context
     }
 
+    pub fn platform(&self) -> &C::Platform {
+        self.context.platform()
+    }
+
+    pub fn platform_mut(&mut self) -> &mut C::Platform {
+        self.context.platform_mut()
+    }
+
     pub fn scratch(&self) -> &'a ScratchBuffer {
         self.scratch
     }

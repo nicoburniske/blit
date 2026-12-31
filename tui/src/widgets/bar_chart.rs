@@ -1,7 +1,7 @@
 use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, HorizontalAlign, TextOptions, TextRun},
@@ -30,7 +30,7 @@ struct FrameBar {
 
 impl<'a, C, I, L> Content<C> for BarChart<I>
 where
-    C: Paint<FrameText, Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
     I: IntoIterator<Item = (L, u64)>,
     I::IntoIter: ExactSizeIterator,
     L: Into<StrSource<'a>>,
@@ -40,12 +40,12 @@ where
         let len = bars.len();
         let width = len.saturating_mul(self.bar_width + self.gap).saturating_sub(self.gap) as i32;
         let scratch = ui.scratch();
-        let context = ui.context_mut().as_mut();
-        let mut stored = context.store.as_mut().slice::<FrameBar>(len);
+        let platform = ui.platform_mut();
+        let mut stored = platform.store.as_mut().slice::<FrameBar>(len);
         let mut max_value = 0u64;
         for (label, value) in bars {
             let text = scratch.str(label.into());
-            let label = context.renderer.text_run(&text);
+            let label = platform.renderer.text_run(&text);
             max_value = max_value.max(value);
             stored.push(FrameBar { value, label });
         }
@@ -60,9 +60,9 @@ where
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
             let (width, rows) = {
-                let context = cx.context_mut().as_mut();
-                let bars = context.store.view(bars);
-                let mut cells = context.renderer.cells(area);
+                let platform = cx.platform_mut();
+                let bars = platform.store.view(bars);
+                let mut cells = platform.renderer.cells(area);
                 let width = cells.columns();
                 let rows = cells.rows();
                 if let Some(background) = background {
@@ -101,7 +101,7 @@ where
                 if start >= width {
                     break;
                 }
-                let label = cx.context_mut().as_mut().store.view(bars)[index].label;
+                let label = cx.platform().store.view(bars)[index].label;
                 let text = FrameText::new(label).color(label_color).options(
                     TextOptions::new()
                         .max_lines(1)
@@ -113,7 +113,7 @@ where
                     bar_width.min(width - start) as i32,
                     1,
                 );
-                cx.context_mut().paint(label_area, &text);
+                cx.platform_mut().paint(label_area, &text);
             }
         });
     }

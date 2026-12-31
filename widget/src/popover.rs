@@ -132,7 +132,7 @@ mod tests {
         interact,
         layout::flex,
         scroll::{Scroll, ScrollState},
-        test::{TestContext, pointer, step},
+        test::{pointer, step},
     };
 
     #[test]
@@ -140,7 +140,7 @@ mod tests {
         let mut tree = crate::test::tree();
         let mut open = true;
         let mut next = |input| {
-            step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
+            step(&mut tree, input, |mut ui: Ui<'_, ()>| {
                 let background = ui.interact(interact::scroll()).delta;
                 let mut content = InputPoint::ZERO;
                 let mut root = ui.layout(flex::column());
@@ -185,7 +185,7 @@ mod tests {
         let mut scroll = ScrollState::new();
         // whether the widget the popover was built in is pressed, and the child's offset
         let mut next = |input| {
-            let behind = step(&mut tree, input, |mut ui: Ui<'_, TestContext>| {
+            let behind = step(&mut tree, input, |mut ui: Ui<'_, ()>| {
                 let behind = ui.interact(interact::press()).active;
                 let mut root = ui.layout(flex::column());
                 let anchor = {
@@ -240,7 +240,7 @@ mod tests {
             time += Duration::from_millis(16);
             let mut clicked = false;
             let mut popover = blit::Id::ROOT;
-            tree.build(&mut TestContext, time, input, |ui: Ui<'_, TestContext>| {
+            tree.build(&mut (), time, input, |ui: Ui<'_, ()>| {
                 let anchor = ui.id();
                 let mut content = Scroll::new(&mut scroll).begin(ui).content();
                 content.constrain(Constraints::tight(Size::new(200.0, 2000.0)));
@@ -254,7 +254,7 @@ mod tests {
                 clicked |= ui.interact(interact::press()).clicked;
                 popover = ui.id();
             });
-            tree.layout(&mut TestContext);
+            tree.layout(&mut ());
             (clicked, scroll.is_moving(), tree.area(popover).unwrap())
         };
         frame(Input::None);
@@ -273,7 +273,7 @@ mod tests {
 
     // returns (trigger_id, content_id, popover_content_node)
     fn render(
-        ui: Ui<'_, TestContext>,
+        ui: Ui<'_, ()>,
         open: &mut bool,
         open_on_hover: bool,
         configure: impl FnOnce(Popover<'_, f32>) -> Popover<'_, f32>,
@@ -304,10 +304,10 @@ mod tests {
     #[test]
     fn popover_uses_root_constraints_and_close_behavior() {
         let mut tree = Tree::new(Size::uniform(10.0));
-        let mut context = TestContext;
+        let mut context = ();
         let mut open = false;
 
-        tree.build(&mut context, Duration::ZERO, Input::None, |ui: Ui<'_, TestContext>| {
+        tree.build(&mut context, Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
             render(ui, &mut open, false, |p| p);
         });
         tree.layout(&mut context);
@@ -326,7 +326,7 @@ mod tests {
                 modifiers: Modifiers::NONE,
             },
         ] {
-            tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+            tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, ()>| {
                 render(ui, &mut open, true, |p| p.y(1.0).close(PopoverClose::Exit));
                 assert_eq!(open, expected.next().unwrap());
             });
@@ -355,7 +355,7 @@ mod tests {
         ] {
             let released = matches!(input, Input::MouseUp { .. });
             let mut ids = None;
-            tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, TestContext>| {
+            tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, ()>| {
                 ids = Some(render(ui, &mut open, false, |p| p.width(5.0).height(4.0)));
             });
             let (trigger_id, content_id, part) = ids.unwrap();

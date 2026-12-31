@@ -516,7 +516,6 @@ mod tests {
     use blit::{Fit, Size, Slop, Spring, Tree, input::Input};
 
     use super::*;
-    use crate::test::TestContext;
 
     #[test]
     fn release_preserves_recent_velocity() {
@@ -530,10 +529,10 @@ mod tests {
                 ..Inertia::default()
             };
             tree.build(
-                &mut TestContext,
+                &mut (),
                 Duration::from_millis(64 + gap),
                 Input::None,
-                |mut ui: Ui<'_, TestContext>| {
+                |mut ui: Ui<'_, ()>| {
                     content_motion(
                         &mut inertia,
                         &mut ui,
@@ -563,14 +562,14 @@ mod tests {
             let mut state = ScrollState::<f32>::new();
             let mut step = |millis, phase: Option<TouchPhase>, y| {
                 tree.build(
-                    &mut TestContext,
+                    &mut (),
                     Duration::from_millis(millis),
                     phase.map_or(Input::None, |phase| Input::Touch {
                         id: 1,
                         position: Point::new(50.0, y),
                         phase,
                     }),
-                    |ui: Ui<'_, TestContext>| {
+                    |ui: Ui<'_, ()>| {
                         let mut scroll = Scroll::new(&mut state).begin(ui);
                         if let Some(bar) = scroll.scrollbar() {
                             bar.thumb();
@@ -578,7 +577,7 @@ mod tests {
                         scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
                     },
                 );
-                tree.layout(&mut TestContext);
+                tree.layout(&mut ());
                 (state.offset, state.is_moving())
             };
             step(0, None, 0.0);
@@ -605,7 +604,7 @@ mod tests {
             let mut tree = crate::test::tree();
             let mut state = ScrollState::<f32>::new();
             let mut step = || {
-                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
+                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, ()>| {
                     let mut scroll = Scroll::new(&mut state).floating(floating).begin(ui);
                     let bar = scroll.scrollbar().map(|mut bar| {
                         bar.track.fit(Fit::exact(Size::uniform(1.0)));
@@ -637,7 +636,7 @@ mod tests {
         let target = Cell::new(None);
         let mut step = |state: &mut ScrollState<f32>| {
             for _ in 0..3 {
-                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, TestContext>| {
+                crate::test::step(&mut tree, Input::None, |ui: Ui<'_, ()>| {
                     let mut scroll = Scroll::new(state).begin(ui);
                     if let Some(bar) = scroll.scrollbar() {
                         bar.thumb();
@@ -682,12 +681,12 @@ mod tests {
         let spring = Spring::new(0.500, 0.3).rest_distance(0.01).rest_speed(0.01);
         let mut step = |state: &mut ScrollState<f32>, animation: Animation, millis| {
             tree.build(
-                &mut TestContext,
+                &mut (),
                 Duration::from_millis(millis),
                 Input::None,
-                |mut ui: Ui<'_, TestContext>| animate(state, &mut ui, animation, true),
+                |mut ui: Ui<'_, ()>| animate(state, &mut ui, animation, true),
             );
-            tree.layout(&mut TestContext);
+            tree.layout(&mut ());
         };
         state.scroll_to(500.0);
         step(&mut state, spring.into(), 0);

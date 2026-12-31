@@ -4,7 +4,7 @@ use blit_profile::{FrameProfiler, StageId};
 use crate::{RendererConfig, TuiRenderer, image::Image, text::FrameText};
 
 /// rendering resources independent of terminal io and event loop ownership
-pub struct TuiContext {
+pub struct Platform {
     pub profiler: FrameProfiler,
     pub renderer: TuiRenderer,
     pub store: FrameStore,
@@ -21,17 +21,26 @@ pub struct Stages {
     pub present: StageId,
 }
 
-impl Default for TuiContext {
+impl Default for Platform {
     fn default() -> Self {
         Self::new(TuiRenderer::new(RendererConfig::new()))
     }
 }
 
-impl blit::Context for TuiContext {
+impl blit::Context for Platform {
     type Scalar = i32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
-impl HasFrameStore for TuiContext {
+impl HasFrameStore for Platform {
     fn store(&self) -> &FrameStore {
         &self.store
     }
@@ -41,7 +50,7 @@ impl HasFrameStore for TuiContext {
     }
 }
 
-impl blit_widget::Clipboard for TuiContext {
+impl blit_widget::Clipboard for Platform {
     fn copy(&mut self, text: &str) {
         self.pending_copy = Some(text.into());
     }
@@ -49,13 +58,7 @@ impl blit_widget::Clipboard for TuiContext {
     fn request_paste(&mut self) {}
 }
 
-impl AsMut<TuiContext> for TuiContext {
-    fn as_mut(&mut self) -> &mut TuiContext {
-        self
-    }
-}
-
-impl TuiContext {
+impl Platform {
     pub fn new(renderer: TuiRenderer) -> Self {
         let mut profiler = FrameProfiler::default();
         let stages = Stages {
@@ -75,13 +78,13 @@ impl TuiContext {
     }
 }
 
-impl Paint<Image> for TuiContext {
+impl Paint<Image> for Platform {
     fn paint(&mut self, area: PhysicalRect, image: &Image) {
         self.renderer.paint_image(area, image);
     }
 }
 
-impl Paint<FrameText> for TuiContext {
+impl Paint<FrameText> for Platform {
     fn paint(&mut self, area: PhysicalRect, text: &FrameText) {
         self.renderer.paint_text(area, text);
     }

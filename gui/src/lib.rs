@@ -19,6 +19,7 @@ pub mod text;
 
 use crate::text::TextSystem;
 
-pub trait Context: blit::Context<Scalar = f32> + blit::HasFrameStore {
+/// provides access to text layout and rasterization
+pub trait HasText {
     fn text(&mut self) -> &mut dyn TextSystem;
 }

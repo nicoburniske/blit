@@ -1,7 +1,7 @@
 use blit::{Content, Size, Ui};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
 };
@@ -20,20 +20,20 @@ blit::builder! {
 
 impl<C> Content<C> for Sparkline<'_>
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let len = self.data.len() as i32;
-        let data = ui.context_mut().as_mut().store.as_mut().slice_from(self.data);
+        let data = ui.platform_mut().store.as_mut().slice_from(self.data);
         let maximum = self.maximum;
         let color = self.color;
         let background = self.background;
         ui.fit(blit::Fit::new(Size::new(0, 1), Size::new(len, 1)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            let context = cx.context_mut().as_mut();
-            let data = context.store.view(data);
-            let mut cells = context.renderer.cells(area);
+            let platform = cx.platform_mut();
+            let data = platform.store.view(data);
+            let mut cells = platform.renderer.cells(area);
             let width = cells.columns();
             let rows = cells.rows();
             let style = if let Some(background) = background {

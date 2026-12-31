@@ -17,7 +17,7 @@ fn main() -> std::io::Result<()> {
         // keyboard events route declaratively
         let quit = ui.keyboard(KeyRoute::Global, "q");
         if quit.is_some() {
-            ui.context_mut().quit = true;
+            ui.platform_mut().quit = true;
         }
 
         // layouts arrange children, pad insets them
