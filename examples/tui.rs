@@ -71,10 +71,10 @@ impl Demo {
                 .layout(flex::row().align(Align::Center).gap(1));
             header.insert(Fill::new(colors::SURFACE));
             {
-                let mut logo = header.child().ui();
+                let mut logo = header.child().layout(()).pad(Sides::x(1));
                 logo.insert(Fill::new(colors::ACCENT));
-                logo.insert(
-                    Text::new(" blit ")
+                logo.child().insert(
+                    Text::new("blit")
                         .color(colors::SURFACE)
                         .attributes(TextAttributes::BOLD),
                 );
@@ -83,11 +83,11 @@ impl Demo {
                 header.child().ui(),
                 &mut self.page,
                 &[
-                    (" layout ", Page::Layout),
-                    (" text ", Page::Text),
-                    (" widgets ", Page::Widgets),
-                    (" scroll ", Page::Scroll),
-                    (" drag & drop ", Page::Drag),
+                    ("layout", Page::Layout),
+                    ("text", Page::Text),
+                    ("widgets", Page::Widgets),
+                    ("scroll", Page::Scroll),
+                    ("drag & drop", Page::Drag),
                 ],
                 flex::row().gap(1),
                 draw_button,
@@ -103,7 +103,7 @@ impl Demo {
                 if press.hovered {
                     self.settings = true;
                 }
-                draw_button(trigger, " settings ", self.settings, press);
+                draw_button(trigger, "settings", self.settings, press);
                 id
             };
             if let Some(ui) = Popover::new(&mut self.settings, settings_id)
@@ -117,13 +117,13 @@ impl Demo {
                     .border(Border::new(colors::ACCENT).style(BorderStyle::Rounded))
                     .begin(ui)
                     .layout(flex::column().gap(1));
-                if button(popup.child().ui(), " show performance ", self.show_performance) {
+                if button(popup.child().ui(), "show performance", self.show_performance) {
                     self.show_performance = !self.show_performance;
                 }
-                if button(popup.child().ui(), " reset ", false) {
+                if button(popup.child().ui(), "reset", false) {
                     *self = Self::default();
                 }
-                if button(popup.child().ui(), " quit ", false) {
+                if button(popup.child().ui(), "quit", false) {
                     popup.platform_mut().quit = true;
                 }
             }
@@ -349,7 +349,7 @@ impl Default for Modal {
 impl Modal {
     fn build(&mut self, ui: Ui<'_>) -> bool {
         let mut root = ui.layout(flex::column());
-        let opened = button(root.child().ui(), " modal ", self.open);
+        let opened = button(root.child().ui(), "modal", self.open);
         if opened {
             self.open = true;
             self.palette = false;
@@ -363,9 +363,9 @@ impl Modal {
             return opened;
         }
         let palettes = [
-            (" ocean ", Color::Rgb(100, 210, 255)),
-            (" ember ", Color::Rgb(255, 165, 100)),
-            (" orchid ", Color::Rgb(205, 155, 255)),
+            ("ocean", Color::Rgb(100, 210, 255)),
+            ("ember", Color::Rgb(255, 165, 100)),
+            ("orchid", Color::Rgb(205, 155, 255)),
         ];
         let (_, accent) = palettes[self.accent];
         let mut backdrop = root.child().key(scope, 0).place(
@@ -417,7 +417,7 @@ impl Modal {
             if press.activated {
                 self.palette = !self.palette;
             }
-            draw_button(trigger, " Accent color ▾ ", self.palette, press);
+            draw_button(trigger, "Accent color ▾", self.palette, press);
             id
         };
         if let Some(ui) = Popover::new(&mut self.palette, palette_id).begin(panel.child().ui()) {
@@ -434,10 +434,10 @@ impl Modal {
             }
         }
         let mut actions = panel.child().layout(flex::row().gap(2));
-        if button(actions.child().ui(), " Dim background ", self.dim) {
+        if button(actions.child().ui(), "Dim background", self.dim) {
             self.dim = !self.dim;
         }
-        if button(actions.child().ui(), " Done ", false) {
+        if button(actions.child().ui(), "Done", false) {
             self.open = false;
         }
 
@@ -467,19 +467,16 @@ impl LayoutPage {
     fn build(&mut self, ui: Ui<'_>) {
         let mut panes = split(ui, &mut self.split);
         {
-            let mut controls = scroll_area(
-                panel(colors::SURFACE, " config ").begin(panes.first()),
-                &mut self.scroll,
-            )
-            .layout(flex::column().gap(1));
+            let mut controls = scroll_area(panel(colors::SURFACE, "config").begin(panes.first()), &mut self.scroll)
+                .layout(flex::column().gap(1));
             choices(
                 controls.child().ui(),
                 "layout",
                 &mut self.canvas.layout,
                 &[
-                    (" Flex ", CanvasLayout::Flex),
-                    (" Wrap ", CanvasLayout::Wrap),
-                    (" Grid ", CanvasLayout::Grid),
+                    ("Flex", CanvasLayout::Flex),
+                    ("Wrap", CanvasLayout::Wrap),
+                    ("Grid", CanvasLayout::Grid),
                 ],
             );
             if matches!(self.canvas.layout, CanvasLayout::Flex | CanvasLayout::Wrap) {
@@ -487,19 +484,19 @@ impl LayoutPage {
                     controls.child().ui(),
                     "axis",
                     &mut self.canvas.axis,
-                    &[(" Horz ", Axis::Horizontal), (" Vert ", Axis::Vertical)],
+                    &[("Horz", Axis::Horizontal), ("Vert", Axis::Vertical)],
                 );
                 choices(
                     controls.child().ui(),
                     "justify",
                     &mut self.canvas.justify,
                     &[
-                        (" Start ", Justify::Start),
-                        (" Center ", Justify::Center),
-                        (" End ", Justify::End),
-                        (" Between ", Justify::SpaceBetween),
-                        (" Around ", Justify::SpaceAround),
-                        (" Even ", Justify::SpaceEvenly),
+                        ("Start", Justify::Start),
+                        ("Center", Justify::Center),
+                        ("End", Justify::End),
+                        ("Between", Justify::SpaceBetween),
+                        ("Around", Justify::SpaceAround),
+                        ("Even", Justify::SpaceEvenly),
                     ],
                 );
                 choices(
@@ -507,10 +504,10 @@ impl LayoutPage {
                     "align",
                     &mut self.canvas.align,
                     &[
-                        (" Start ", Align::Start),
-                        (" Center ", Align::Center),
-                        (" End ", Align::End),
-                        (" Stretch ", Align::Stretch),
+                        ("Start", Align::Start),
+                        ("Center", Align::Center),
+                        ("End", Align::End),
+                        ("Stretch", Align::Stretch),
                     ],
                 );
                 choices(
@@ -518,9 +515,9 @@ impl LayoutPage {
                     "sizing",
                     &mut self.canvas.sizing,
                     &[
-                        (" Fixed ", ItemSizing::Fixed),
-                        (" Fit ", ItemSizing::Fit),
-                        (" Grow ", ItemSizing::Grow),
+                        ("Fixed", ItemSizing::Fixed),
+                        ("Fit", ItemSizing::Fit),
+                        ("Grow", ItemSizing::Grow),
                     ],
                 );
             }
@@ -528,32 +525,32 @@ impl LayoutPage {
                 controls.child().ui(),
                 "zoom",
                 &mut self.canvas.zoom,
-                &[(" 75% ", 0.75), (" 100% ", 1.0), (" 125% ", 1.25)],
+                &[("75%", 0.75), ("100%", 1.0), ("125%", 1.25)],
             );
             choices(
                 controls.child().ui(),
                 "gap",
                 &mut self.canvas.gap_steps,
-                &[(" 0 ", 0), (" 1 ", 1), (" 2 ", 2), (" 3 ", 3)],
+                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
             );
             choices(
                 controls.child().ui(),
                 "padding",
                 &mut self.canvas.padding_steps,
-                &[(" 0 ", 0), (" 1 ", 1), (" 2 ", 2), (" 3 ", 3)],
+                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
             );
             choices(
                 controls.child().ui(),
                 "transition",
                 &mut self.canvas.transition,
                 &[
-                    (" Off ", Transition::Off),
-                    (" Spring ", Transition::Spring),
-                    (" Tween ", Transition::Tween),
+                    ("Off", Transition::Off),
+                    ("Spring", Transition::Spring),
+                    ("Tween", Transition::Tween),
                 ],
             );
         }
-        let mut viewport = panel(colors::SURFACE, " preview ")
+        let mut viewport = panel(colors::SURFACE, "preview")
             .begin(panes.second())
             .layout(flex::column());
         viewport.insert(Fill::new(colors::TRACK));
@@ -628,11 +625,8 @@ impl TextPage {
     fn build(&mut self, ui: Ui<'_>) {
         let mut panes = split(ui, &mut self.split);
         {
-            let mut controls = scroll_area(
-                panel(colors::SURFACE, " config ").begin(panes.first()),
-                &mut self.scroll,
-            )
-            .layout(flex::column().gap(1));
+            let mut controls = scroll_area(panel(colors::SURFACE, "config").begin(panes.first()), &mut self.scroll)
+                .layout(flex::column().gap(1));
             {
                 let mut group = controls.child().layout(flex::column());
                 group.child().insert(Text::new("attributes").color(colors::TEXT_MUTED));
@@ -640,14 +634,14 @@ impl TextPage {
                     .child()
                     .layout(wrap::horizontal().item_gap(1).run_gap(1).align(Align::Center));
                 for (label, attribute) in [
-                    (" Bold ", TextAttributes::BOLD),
-                    (" Dim ", TextAttributes::DIM),
-                    (" Italic ", TextAttributes::ITALIC),
-                    (" Underline ", TextAttributes::UNDERLINE),
-                    (" Blink ", TextAttributes::BLINK),
-                    (" Inverse ", TextAttributes::INVERSE),
-                    (" Hidden ", TextAttributes::HIDDEN),
-                    (" Strikethrough ", TextAttributes::STRIKETHROUGH),
+                    ("Bold", TextAttributes::BOLD),
+                    ("Dim", TextAttributes::DIM),
+                    ("Italic", TextAttributes::ITALIC),
+                    ("Underline", TextAttributes::UNDERLINE),
+                    ("Blink", TextAttributes::BLINK),
+                    ("Inverse", TextAttributes::INVERSE),
+                    ("Hidden", TextAttributes::HIDDEN),
+                    ("Strikethrough", TextAttributes::STRIKETHROUGH),
                 ]
                 .into_iter()
                 {
@@ -666,25 +660,25 @@ impl TextPage {
                 "wrap",
                 &mut self.wrap,
                 &[
-                    (" None ", TextWrap::None),
-                    (" Word ", TextWrap::Word),
-                    (" Character ", TextWrap::Character),
+                    ("None", TextWrap::None),
+                    ("Word", TextWrap::Word),
+                    ("Character", TextWrap::Character),
                 ],
             );
             choices(
                 controls.child().ui(),
                 "overflow",
                 &mut self.overflow,
-                &[(" Clip ", TextOverflow::Clip), (" Ellipsis ", TextOverflow::Ellipsis)],
+                &[("Clip", TextOverflow::Clip), ("Ellipsis", TextOverflow::Ellipsis)],
             );
             choices(
                 controls.child().ui(),
                 "horizontal",
                 &mut self.horizontal,
                 &[
-                    (" Left ", HorizontalAlign::Left),
-                    (" Center ", HorizontalAlign::Center),
-                    (" Right ", HorizontalAlign::Right),
+                    ("Left", HorizontalAlign::Left),
+                    ("Center", HorizontalAlign::Center),
+                    ("Right", HorizontalAlign::Right),
                 ],
             );
             choices(
@@ -692,22 +686,22 @@ impl TextPage {
                 "vertical",
                 &mut self.vertical,
                 &[
-                    (" Top ", VerticalAlign::Top),
-                    (" Center ", VerticalAlign::Center),
-                    (" Bottom ", VerticalAlign::Bottom),
+                    ("Top", VerticalAlign::Top),
+                    ("Center", VerticalAlign::Center),
+                    ("Bottom", VerticalAlign::Bottom),
                 ],
             );
             choices(
                 controls.child().ui(),
                 "max lines",
                 &mut self.max_lines,
-                &[(" All ", None), (" 3 ", Some(3)), (" 6 ", Some(6))],
+                &[("All", None), ("3", Some(3)), ("6", Some(6))],
             );
         }
         let mut preview = panes.second().layout(flex::column().gap(1)).pad(1);
         for (state, multiline, height, title, placeholder) in [
-            (&mut self.input_state, false, 3, " input ", "type here"),
-            (&mut self.area_state, true, 6, " text area ", "type a few lines"),
+            (&mut self.input_state, false, 3, "input", "type here"),
+            (&mut self.area_state, true, 6, "text area", "type a few lines"),
         ] {
             let field = panel(colors::TRACK, title).begin(
                 preview
@@ -725,7 +719,7 @@ impl TextPage {
                 .build(field);
         }
         {
-            let mut viewport = panel(colors::SURFACE, " text ")
+            let mut viewport = panel(colors::SURFACE, "text")
                 .begin(preview.child().item(flex::item().grow()).ui())
                 .layout(flex::column());
             viewport.insert(Fill::new(colors::TRACK));
@@ -781,7 +775,7 @@ impl WidgetsPage {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;
         }
 
-        let mut body = panel(colors::SURFACE, " widgets ")
+        let mut body = panel(colors::SURFACE, "widgets")
             .begin(ui)
             .layout(flex::column().gap(1));
         body.child().item(flex::item().width(Sizing::grow()).height(1)).insert(
@@ -831,26 +825,23 @@ impl ScrollPage {
             let previous = (self.demo.axis, self.demo.count);
             let (current, offset) = self.demo.list.position();
             let (far_target, far_label) = self.demo.far_target();
-            let mut controls = scroll_area(
-                panel(colors::SURFACE, " scroll ").begin(panes.first()),
-                &mut self.scroll,
-            )
-            .layout(flex::column().gap(1));
+            let mut controls = scroll_area(panel(colors::SURFACE, "scroll").begin(panes.first()), &mut self.scroll)
+                .layout(flex::column().gap(1));
             choices(
                 controls.child().ui(),
                 "axis",
                 &mut self.demo.axis,
-                &[(" Vertical ", Axis::Vertical), (" Horizontal ", Axis::Horizontal)],
+                &[("Vertical", Axis::Vertical), ("Horizontal", Axis::Horizontal)],
             );
             choices(
                 controls.child().ui(),
                 "count",
                 &mut self.demo.count,
                 &[
-                    (" 100 ", Some(100)),
-                    (" 1k ", Some(1_000)),
-                    (" 100k ", Some(100_000)),
-                    (" Infinite ", None),
+                    ("100", Some(100)),
+                    ("1k", Some(1_000)),
+                    ("100k", Some(100_000)),
+                    ("Infinite", None),
                 ],
             );
             choices(
@@ -858,9 +849,9 @@ impl ScrollPage {
                 "animation",
                 &mut self.demo.transition,
                 &[
-                    (" Off ", Transition::Off),
-                    (" Spring ", Transition::Spring),
-                    (" Tween ", Transition::Tween),
+                    ("Off", Transition::Off),
+                    ("Spring", Transition::Spring),
+                    ("Tween", Transition::Tween),
                 ],
             );
             if (self.demo.axis, self.demo.count) != previous {
@@ -870,19 +861,19 @@ impl ScrollPage {
                 let mut group = controls.child().layout(flex::column());
                 group.child().insert(Text::new("navigate").color(colors::TEXT_MUTED));
                 let mut actions = group.child().layout(wrap::horizontal().item_gap(1).run_gap(1));
-                if button(actions.child().ui(), " Top ", false) {
+                if button(actions.child().ui(), "Top", false) {
                     self.demo.list.scroll_to(0, 0);
                 }
-                if button(actions.child().ui(), " -5 ", false) {
+                if button(actions.child().ui(), "-5", false) {
                     self.demo.list.scroll_to(current.saturating_sub(5), 0);
                 }
-                if button(actions.child().ui(), " +5 ", false) {
+                if button(actions.child().ui(), "+5", false) {
                     self.demo.list.scroll_to(current + 5, 0);
                 }
                 if button(actions.child().ui(), far_label, false) {
                     self.demo.list.scroll_to(far_target, 0);
                 }
-                if button(actions.child().ui(), " Jump 0 ", false) {
+                if button(actions.child().ui(), "Jump 0", false) {
                     self.demo.list.jump_to(0, 0);
                 }
             }
@@ -899,7 +890,7 @@ impl ScrollPage {
             .count(self.demo.count)
             .animation(animation)
             .min_thumb_extent(4)
-            .begin(panel(colors::SURFACE, " list ").begin(panes.second()));
+            .begin(panel(colors::SURFACE, "list").begin(panes.second()));
         while let Some((index, mut ui)) = list.next() {
             let background = if index.is_multiple_of(2) {
                 colors::SURFACE_HIGH
@@ -978,9 +969,7 @@ fn draw_button(ui: Ui<'_>, label: impl AsRef<str>, selected: bool, press: intera
     if let Some(color) = background {
         button.insert(Fill::new(color));
     }
-    button
-        .child()
-        .insert(Text::new(label.as_ref().trim()).color(colors::TEXT));
+    button.child().insert(Text::new(label.as_ref()).color(colors::TEXT));
 }
 
 fn choices<T: Copy + PartialEq>(ui: Ui<'_>, label: &str, selected: &mut T, options: &[(&str, T)]) {
