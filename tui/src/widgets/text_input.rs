@@ -1,6 +1,5 @@
 use blit::{KeyboardEvent, Sides, StrSource, Ui};
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
-pub type TextInputState = blit_widget::text_input::State<i32>;
+pub use blit_widget::text_input::{Edit, Response, default_keymap};
 
 use crate::{
     Platform,
@@ -9,15 +8,17 @@ use crate::{
     text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
 };
 
+pub type State = blit_widget::text_input::State<i32>;
+
 blit::builder! {
     /// single or multiline text editing with configurable keyboard bindings
     ///
     /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
     /// return `None` to let an event bubble.
-    /// the edited text lives in [`TextInputState`]
+    /// the edited text lives in [`State`]
     /// only the text, selection, and caret are painted so callers draw any frame behind it
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState),
+        new(state: &'a mut State),
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         #[into]
@@ -33,7 +34,7 @@ blit::builder! {
 }
 
 impl TextInput<'_> {
-    pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
+    pub fn build<C>(self, mut ui: Ui<'_, C>) -> Response
     where
         C: blit::Context<Scalar = i32, Platform = Platform>,
     {

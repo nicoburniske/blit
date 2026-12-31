@@ -19,12 +19,13 @@
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
 
-pub use blit_executor::*;
+pub use blit_executor as executor;
 pub use winit;
 
 pub use self::{
     event_loop::{Session, run},
     platform::Platform,
+    text_input::TextInput,
 };
 
 mod clipboard;

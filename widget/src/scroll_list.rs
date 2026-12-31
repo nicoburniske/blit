@@ -6,9 +6,7 @@ use blit::{
     internal::animator::Animator,
 };
 
-use super::{
-    ScrollBar, ScrollbarInput, TRACK, ThumbPlace, ThumbProgress, content_input, content_motion, scrollbar_input,
-};
+use crate::scroll::{Bar, shared::*};
 
 blit::builder! {
     /// use for large lists with variable or unknown row extents
@@ -16,7 +14,7 @@ blit::builder! {
     /// rows must have positive finite extents along the axis
     /// an absent count scrolls indefinitely with a thumb covering the explored range
     pub struct ScrollList<'a, T: Scalar> {
-        new(state: &'a mut ScrollListState<T>),
+        new(state: &'a mut State<T>),
         axis: Axis = Axis::Vertical,
         #[into]
         count: Option<usize> = None,
@@ -31,8 +29,8 @@ blit::builder! {
 }
 
 impl<'state, T: Scalar> ScrollList<'state, T> {
-    /// starts the list in `ui`, whose rows then come from [`ScrollListRows::next`]
-    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> ScrollListRows<'state, 'ui, C>
+    /// starts the list in `ui`, whose rows then come from [`Rows::next`]
+    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> Rows<'state, 'ui, C>
     where
         C: Context<Scalar = T>,
     {
@@ -195,7 +193,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             phase: Phase::Down,
             progress: None,
         };
-        ScrollListRows {
+        Rows {
             list,
             keys: |index| index,
         }
@@ -204,14 +202,14 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
 
 /// the rows of a [`ScrollList`], measured as they are built
 ///
-/// rows are keyed by their index unless [`ScrollListRows::keys`] names them.
-/// finish with [`ScrollListRows::scrollbar`] to draw a scrollbar
-pub struct ScrollListRows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
+/// rows are keyed by their index unless [`Rows::keys`] names them.
+/// finish with [`Rows::scrollbar`] to draw a scrollbar
+pub struct Rows<'state, 'ui, C: Context, K = fn(usize) -> usize> {
     list: List<'state, 'ui, C>,
     keys: K,
 }
 
-impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
+impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
     /// the next row to build and its index, until the viewport is covered
     #[allow(clippy::should_implement_trait)]
     pub fn next<O: Key>(&mut self) -> Option<(usize, Ui<'_, C>)>
@@ -222,16 +220,16 @@ impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
     }
 
     /// names the row at each index, so a row keeps its state as rows before it come and go
-    pub fn keys<F, O>(self, keys: F) -> ScrollListRows<'state, 'ui, C, F>
+    pub fn keys<F, O>(self, keys: F) -> Rows<'state, 'ui, C, F>
     where
         F: FnMut(usize) -> O,
         O: Key,
     {
-        ScrollListRows { list: self.list, keys }
+        Rows { list: self.list, keys }
     }
 
     /// builds the scrollbar once the rows are done
-    pub fn scrollbar(&mut self) -> Option<ScrollBar<'_, C>> {
+    pub fn scrollbar(&mut self) -> Option<Bar<'_, C>> {
         self.list.finish();
         let progress = self.list.progress.filter(|progress| progress.visible_fraction < 1.0)?;
         let track = self
@@ -241,7 +239,7 @@ impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
             .key(self.list.parts, TRACK)
             .item(ListItem(Kind::Track))
             .ui();
-        Some(ScrollBar {
+        Some(Bar {
             track,
             active: self.list.thumb_active,
             parts: self.list.parts,
@@ -256,7 +254,7 @@ impl<'state, 'ui, C: Context, K> ScrollListRows<'state, 'ui, C, K> {
 
 // everything but the keys, which finishes state updates when dropped and so cannot be taken apart
 struct List<'state, 'ui, C: Context> {
-    state: &'state mut ScrollListState<C::Scalar>,
+    state: &'state mut State<C::Scalar>,
     content: Container<'ui, C, VirtualLayout<C::Scalar>>,
     parts: Scope,
     rows: Scope,
@@ -418,8 +416,8 @@ impl<C: Context> Drop for List<'_, '_, C> {
 }
 
 #[derive(Debug, Default)]
-pub struct ScrollListState<T> {
-    inertia: super::Inertia,
+pub struct State<T> {
+    inertia: Inertia,
     request: Request<T>,
 
     // retain the viewport position when the window is replaced
@@ -454,7 +452,7 @@ enum Goal<T> {
     },
 }
 
-impl<T: Scalar> ScrollListState<T> {
+impl<T: Scalar> State<T> {
     /// replaces the movement in pixels queued for the next build
     pub fn scroll_by(&mut self, amount: T) {
         self.inertia.stop();
@@ -505,7 +503,7 @@ impl<T: Scalar> ScrollListState<T> {
 }
 
 fn advance_request<T: Scalar>(
-    state: &mut ScrollListState<T>,
+    state: &mut State<T>,
     now: Duration,
     animation: Animation,
     count: Option<usize>,
@@ -775,7 +773,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
     }
 }
 
-fn metrics<T: Scalar>(state: &ScrollListState<T>, count: Option<usize>, extent: T, offset: T) -> (f64, f64) {
+fn metrics<T: Scalar>(state: &State<T>, count: Option<usize>, extent: T, offset: T) -> (f64, f64) {
     let position_at = |index, offset: T| {
         state.sample.get(index).map_or(state.first as f64, |row: &Row<T>| {
             state.first as f64 + index as f64 - state.visible.start as f64
@@ -812,7 +810,7 @@ mod tests {
     fn shrinking_anchor_keeps_the_window_bounded() {
         for count in [Some(1_000_000), None] {
             let mut tree = Tree::new(Size::new(80.0, 50.0));
-            let mut state = ScrollListState::default();
+            let mut state = State::default();
             let tall = |index| (index as u64, 10_000.0);
             settle_frame(&mut tree, &mut state, count, tall);
             state.scroll_by(5_000.0);
@@ -831,7 +829,7 @@ mod tests {
     fn queued_movement_and_position_preserve_the_row_offset() {
         for count in [Some(1_000_000), None] {
             let mut tree = Tree::new(Size::new(80.0, 50.0));
-            let mut state = ScrollListState::default();
+            let mut state = State::default();
             state.scroll_by(5_000_000.0);
             settle_frame(&mut tree, &mut state, count, |index| (index as u64, 10.0));
             assert_eq!(state.position().0, 500_000);
@@ -872,7 +870,7 @@ mod tests {
                 (None, &[10.0]),
             ] {
                 let mut tree = Tree::new(Size::new(80.0, 50.0));
-                let mut state = ScrollListState::default();
+                let mut state = State::default();
                 let row = |index: usize| (index as u64, extents[index % extents.len()]);
                 settle_frame(&mut tree, &mut state, count, row);
                 for phase in [TouchPhase::Down, TouchPhase::Up] {
@@ -895,7 +893,7 @@ mod tests {
     #[test]
     fn variable_rows_keep_the_thumb_moving_with_the_scroll() {
         let mut tree = Tree::new(Size::new(80.0, 50.0));
-        let mut state = ScrollListState::default();
+        let mut state = State::default();
         let row = |index| (index as u64, [1.0, 1024.0, 16.0, 512.0][index % 4]);
         let mut previous = settle_frame(&mut tree, &mut state, None, row).1.unwrap();
         for delta in [16.0, -16.0] {
@@ -921,7 +919,7 @@ mod tests {
         for count in [Some(1_000), None] {
             for (before, after) in [(1024.0, 16.0), (16.0, 1024.0)] {
                 let mut tree = Tree::new(Size::new(80.0, 50.0));
-                let mut state = ScrollListState::default();
+                let mut state = State::default();
                 let row = |index| (index as u64, if index < 20 { before } else { after });
                 state.scroll_to(20, 0.0);
                 settle_frame(&mut tree, &mut state, count, row);
@@ -943,7 +941,7 @@ mod tests {
     #[test]
     fn horizontal_rows_flow_along_x() {
         let mut tree = Tree::new(Size::new(50.0, 20.0));
-        let mut state = ScrollListState::default();
+        let mut state = State::default();
         for _ in 0..2 {
             tree.build(&mut (), Duration::ZERO, Input::None, |ui: Ui<'_, ()>| {
                 let mut list = ScrollList::new(&mut state).axis(Axis::Horizontal).count(10).begin(ui);
@@ -963,9 +961,9 @@ mod tests {
     #[test]
     fn animated_requests_settle_nearby_and_far() {
         let mut tree = Tree::new(Size::new(80.0, 50.0));
-        let mut state = ScrollListState::default();
+        let mut state = State::default();
         let animation = blit::Tween::new(0.250, blit::Easing::LINEAR);
-        let mut step = |state: &mut ScrollListState<f32>, millis| {
+        let mut step = |state: &mut State<f32>, millis| {
             tree.build(&mut (), Duration::from_millis(millis), Input::None, |ui: Ui<'_, ()>| {
                 let mut list = ScrollList::new(state).count(1_000).animation(animation).begin(ui);
                 while let Some((_, mut row)) = list.next() {
@@ -1015,7 +1013,7 @@ mod tests {
 
     fn settle_frame(
         tree: &mut Tree<()>,
-        state: &mut ScrollListState<f32>,
+        state: &mut State<f32>,
         count: Option<usize>,
         row: impl Fn(usize) -> (u64, f32),
     ) -> (Option<Rect<f32>>, Option<Rect<f32>>) {
@@ -1030,7 +1028,7 @@ mod tests {
 
     fn render_frame(
         tree: &mut Tree<()>,
-        state: &mut ScrollListState<f32>,
+        state: &mut State<f32>,
         count: Option<usize>,
         input: Input<f32>,
         row: impl Fn(usize) -> (u64, f32),
@@ -1064,7 +1062,7 @@ mod tests {
     fn stopping_inertia_does_not_click_row() {
         let mut tree = Tree::<()>::new(Size::new(80.0, 50.0));
         tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
-        let mut state = ScrollListState::<f32>::default();
+        let mut state = State::<f32>::default();
         let mut time = Duration::ZERO;
         // whether a row or the parent was clicked, a parent horizontal drag started, the list is moving, its position and the thumb area
         let mut frame = |input| {
@@ -1122,7 +1120,7 @@ mod tests {
     #[test]
     fn unmeasured_viewport_discards_frame() {
         let mut tree = Tree::<()>::new(Size::new(200.0, 100.0));
-        let mut state = ScrollListState::<f32>::default();
+        let mut state = State::<f32>::default();
         let mut build = |mounted: bool| {
             let mut list_id = None;
             let mut passes = 0;

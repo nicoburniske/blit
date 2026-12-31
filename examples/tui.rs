@@ -5,24 +5,20 @@ use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Trans
 use blit_tui::{
     Ui,
     color::Color,
-    interact,
-    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
     text::{
         HorizontalAlign, RichText, Span, SpanStyle, Text, TextAttributes, TextOptions, TextOverflow, TextWrap,
         VerticalAlign,
     },
     widgets::{
-        bar_chart::BarChart,
-        block::{Block, Border, BorderStyle, Title},
-        gauge::Gauge,
-        popover::{Popover, PopoverClose},
-        resize::{Resize, ResizeEdge, ResizeState},
-        scroll::{Scroll, ScrollBar, ScrollList, ScrollListState, ScrollState},
-        sparkline::Sparkline,
-        split::{Split, SplitParts, SplitState},
-        text_input::{TextInput, TextInputState},
-        tint::Tint,
+        BarChart, Block, Gauge, Sparkline, TextInput, Tint,
+        block::{Border, BorderStyle, Title},
+        text_input,
     },
+};
+use blit_widget::{
+    Popover, Resize, Scroll, ScrollList, Split, interact,
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
+    popover, resize, scroll, scroll_list, split,
 };
 
 fn main() -> io::Result<()> {
@@ -113,7 +109,7 @@ impl Demo {
             if let Some(ui) = Popover::new(&mut self.settings, settings_id)
                 .target_anchor(Anchor::BottomRight)
                 .child_anchor(Anchor::TopRight)
-                .close(PopoverClose::Exit)
+                .close(popover::Close::Exit)
                 .begin(header.child().ui())
             {
                 let mut popup = ui.layout(flex::column().gap(1)).pad(1);
@@ -190,7 +186,7 @@ impl Demo {
             if let Some(ui) = Popover::new(&mut self.performance, badge_id)
                 .target_anchor(Anchor::TopRight)
                 .child_anchor(Anchor::BottomRight)
-                .close(PopoverClose::Manual)
+                .close(popover::Close::Manual)
                 .begin(root.child().ui())
             {
                 let right = TextOptions::new().horizontal_align(HorizontalAlign::Right);
@@ -455,18 +451,18 @@ impl Modal {
 
 struct LayoutPage {
     canvas: CanvasConfig,
-    resize: ResizeState,
-    scroll: ScrollState,
-    split: SplitState,
+    resize: resize::State<i32>,
+    scroll: scroll::State<i32>,
+    split: split::State<i32>,
 }
 
 impl Default for LayoutPage {
     fn default() -> Self {
         Self {
             canvas: CanvasConfig::default(),
-            resize: ResizeState::new().size(Size::new(64, 16)),
-            scroll: ScrollState::default(),
-            split: SplitState::new().extent(40),
+            resize: resize::State::new().size(Size::new(64, 16)),
+            scroll: scroll::State::default(),
+            split: split::State::new().extent(40),
         }
     }
 }
@@ -570,19 +566,19 @@ impl LayoutPage {
 }
 
 struct TextPage {
-    input_state: TextInputState,
-    area_state: TextInputState,
+    input_state: text_input::State,
+    area_state: text_input::State,
     sample: String,
     sample_spans: Vec<Span>,
-    resize: ResizeState,
+    resize: resize::State<i32>,
     attributes: TextAttributes,
     wrap: TextWrap,
     overflow: TextOverflow,
     horizontal: HorizontalAlign,
     vertical: VerticalAlign,
     max_lines: Option<u16>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<i32>,
+    scroll: scroll::State<i32>,
 }
 
 impl Default for TextPage {
@@ -615,19 +611,19 @@ impl Default for TextPage {
             sample_spans.push(Span::new(start..sample.len()).style(style));
         }
         Self {
-            input_state: TextInputState::default(),
-            area_state: TextInputState::default(),
+            input_state: text_input::State::default(),
+            area_state: text_input::State::default(),
             sample,
             sample_spans,
-            resize: ResizeState::new().size(Size::new(64, 16)),
+            resize: resize::State::new().size(Size::new(64, 16)),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::new().extent(40),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(40),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -822,16 +818,16 @@ impl WidgetsPage {
 
 struct ScrollPage {
     demo: ScrollDemo<i32>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<i32>,
+    scroll: scroll::State<i32>,
 }
 
 impl Default for ScrollPage {
     fn default() -> Self {
         Self {
             demo: ScrollDemo::default(),
-            split: SplitState::new().extent(40),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(40),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -875,7 +871,7 @@ impl ScrollPage {
                 ],
             );
             if (self.demo.axis, self.demo.count) != previous {
-                self.demo.list = ScrollListState::default();
+                self.demo.list = scroll_list::State::default();
             }
             {
                 let mut group = controls.child().layout(flex::column());
@@ -953,18 +949,18 @@ enum Page {
     Drag,
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut ResizeState) -> Ui<'a> {
+fn resize_box<'a>(ui: Ui<'a>, state: &mut resize::State<i32>) -> Ui<'a> {
     let mut view = Resize::new(state).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
-            ResizeEdge::Right => "║",
-            ResizeEdge::Bottom => "═══",
-            ResizeEdge::Corner => "╝",
+            resize::Edge::Right => "║",
+            resize::Edge::Bottom => "═══",
+            resize::Edge::Corner => "╝",
         };
         let active = grip.hovered || grip.active;
         let color = if active {
             colors::ACCENT
-        } else if grip.edge == ResizeEdge::Corner {
+        } else if grip.edge == resize::Edge::Corner {
             colors::GRIP_CORNER
         } else {
             colors::GRIP
@@ -1138,7 +1134,7 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::Platform> {
+fn split<'a>(ui: Ui<'a>, state: &mut split::State<i32>) -> split::Parts<'a, blit_tui::Platform> {
     let mut view = Split::new(state).begin(ui);
     {
         let divider = view.divider();
@@ -1152,7 +1148,7 @@ fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::Pla
     view
 }
 
-fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
+fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<i32>) -> Ui<'a> {
     let mut view = Scroll::new(state).minimum_thumb_extent(4).begin(ui);
     if let Some(bar) = view.scrollbar() {
         scrollbar(bar);
@@ -1160,7 +1156,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, blit_tui::Platform>) {
+fn scrollbar(mut bar: scroll::Bar<'_, blit_tui::Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(1)));
     bar.track.insert(Block::new().background(colors::TRACK));
     let color = if bar.active {

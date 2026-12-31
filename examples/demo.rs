@@ -2,7 +2,7 @@ use blit::{Animation, Axis, Container, Context, Easing, Id, Layout, Motion, Scal
 use blit_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex},
-    scroll::ScrollListState,
+    scroll_list,
 };
 
 /// applies selection changes before building any option's visuals
@@ -158,7 +158,7 @@ pub struct ScrollDemo<T> {
     pub axis: Axis,
     pub count: Option<usize>,
     pub transition: Transition,
-    pub list: ScrollListState<T>,
+    pub list: scroll_list::State<T>,
 }
 
 impl<T: Default> Default for ScrollDemo<T> {
@@ -167,7 +167,7 @@ impl<T: Default> Default for ScrollDemo<T> {
             axis: Axis::Vertical,
             count: Some(1_000),
             transition: Transition::default(),
-            list: ScrollListState::default(),
+            list: scroll_list::State::default(),
         }
     }
 }

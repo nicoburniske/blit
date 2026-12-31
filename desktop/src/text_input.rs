@@ -5,21 +5,21 @@ use blit_gui::{
     rectangle::{self, Rectangle},
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},
 };
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
+pub use blit_widget::text_input::{Edit, Response, default_keymap};
 
 use crate::Platform;
 
-pub type TextInputState = blit_widget::text_input::State<f32>;
+pub type State = blit_widget::text_input::State<f32>;
 
 blit::builder! {
     /// single or multiline text editing with configurable keyboard bindings
     ///
     /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
     /// return `None` to let an event bubble.
-    /// the edited text lives in [`TextInputState`]
+    /// the edited text lives in [`State`]
     /// only the text, selection, and caret are painted so callers draw any frame behind it
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState),
+        new(state: &'a mut State),
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         style: TextStyle<'a> = TextStyle::new(),
@@ -34,7 +34,7 @@ blit::builder! {
 }
 
 impl TextInput<'_> {
-    pub fn build<C, G>(self, mut ui: blit::Ui<'_, C>) -> TextInputResponse
+    pub fn build<C, G>(self, mut ui: blit::Ui<'_, C>) -> Response
     where
         C: Context<Scalar = f32, Platform = Platform<G>>,
         G: HasFrameStore + HasText,

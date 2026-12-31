@@ -282,9 +282,10 @@ mod tests {
     use std::time::Duration;
 
     use blit::{Constraints, Size, Tree, input::Input};
+    use blit_widget::layout::flex;
 
     use super::*;
-    use crate::{Platform, Renderer, RendererConfig, layout::flex, widgets::shadow::Shadow};
+    use crate::{Platform, Renderer, RendererConfig, widgets::shadow::Shadow};
 
     #[test]
     fn block_and_shadow_paint_into_cells() {

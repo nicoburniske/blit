@@ -1,8 +1,8 @@
 use std::{num::NonZeroU32, ptr::NonNull, sync::Arc, time::Instant};
 
 use blit::LogicalRect;
+pub use blit_cpu::RendererConfig as Config;
 use blit_cpu::{PixelBuffer, Renderer, Scanline, Xrgb8888};
-pub use blit_cpu::{RendererConfig as Config, render};
 use blit_gui::{
     Paint,
     image::{ImageData, ImageHandle},

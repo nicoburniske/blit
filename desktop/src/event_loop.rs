@@ -7,7 +7,7 @@ use blit::{
     Context, LogicalPoint, LogicalSize, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
-use blit_executor::LocalExecutor;
+use blit_executor::{LocalExecutor, TaskScope};
 use blit_profile::StageId;
 use winit::{
     application::ApplicationHandler,
@@ -19,7 +19,7 @@ use winit::{
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunError, TaskScope};
+use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunError};
 
 pub enum Event<T> {
     Input(T),

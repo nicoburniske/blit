@@ -9,14 +9,14 @@ use blit::{
 };
 use blit_tui::{
     Platform, Renderer, RendererConfig, Ui,
-    widgets::text_input::{TextInput, TextInputState},
+    widgets::{TextInput, text_input},
 };
 
 #[test]
 fn selection_ignores_other_contacts() {
     let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(20).rows(1)));
     let mut tree = Tree::new(Size::new(20, 1));
-    let mut state = TextInputState::default();
+    let mut state = text_input::State::default();
     state.set_value("abcdefghij");
     let mut next = |input| {
         tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
@@ -53,9 +53,9 @@ fn line_moves_follow_visual_lines() {
 
     let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(6).rows(3)));
     let mut tree = Tree::new(Size::new(6, 3));
-    let mut state = TextInputState::default();
+    let mut state = text_input::State::default();
     state.set_value("abc def ghi");
-    let mut next = |state: &mut TextInputState, input| {
+    let mut next = |state: &mut text_input::State, input| {
         tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).multiline(true).build(ui);
@@ -88,9 +88,9 @@ fn single_line_scroll_clamps_to_text() {
 
     let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(5).rows(1)));
     let mut tree = Tree::new(Size::new(5, 1));
-    let mut state = TextInputState::default();
+    let mut state = text_input::State::default();
     state.set_value("abcdefghij");
-    let mut next = |state: &mut TextInputState, input| {
+    let mut next = |state: &mut text_input::State, input| {
         tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).build(ui);

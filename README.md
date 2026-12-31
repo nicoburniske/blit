@@ -39,10 +39,12 @@ use blit::{KeyRoute, Sides};
 use blit_tui::{
     Ui,
     color::Color,
+    text::{Text, TextAttributes},
+    widgets::{Block, block::Border},
+};
+use blit_widget::{
     interact,
     layout::{Align, center, flex},
-    text::{Text, TextAttributes},
-    widgets::block::{Block, Border},
 };
 
 fn main() -> std::io::Result<()> {
@@ -100,7 +102,7 @@ fn button(mut ui: Ui<'_>, label: &str) -> bool {
 tui:
 
 ```sh
-cargo add blit-ui blit-tui
+cargo add blit-ui blit-widget blit-tui
 ```
 
 desktop (pick `cpu` or `wgpu`):

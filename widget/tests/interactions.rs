@@ -8,9 +8,10 @@ use blit::{
     },
 };
 use blit_widget::{
-    interact::{self, drag, scroll},
+    Scroll,
+    interact::{self, drag},
     layout::rect,
-    scroll::{Scroll, ScrollState},
+    scroll,
 };
 
 fn new_tree() -> Tree<()> {
@@ -153,7 +154,7 @@ fn presses() {
 fn button_inside_scroll_clicks_or_cancels_on_pan() {
     for ending in [Up, Cancel] {
         let mut tree = new_tree();
-        let mut scroll_state = ScrollState::<f32>::new();
+        let mut scroll_state = scroll::State::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
             time += 16;
@@ -273,10 +274,10 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
 #[test]
 fn nested_scroll_touch_and_wheel() {
     let mut tree = new_tree();
-    let mut outer = ScrollState::<f32>::new();
-    let mut inner = ScrollState::<f32>::new();
+    let mut outer = scroll::State::<f32>::new();
+    let mut inner = scroll::State::<f32>::new();
     let mut time = 0u64;
-    let mut frame = |outer: &mut ScrollState<f32>, inner: &mut ScrollState<f32>, input| {
+    let mut frame = |outer: &mut scroll::State<f32>, inner: &mut scroll::State<f32>, input| {
         time += 16;
         step(&mut tree, Duration::from_millis(time), input, |ui| {
             let outer_scroll = Scroll::new(outer).axis(Axis::Vertical).begin(ui);
@@ -355,7 +356,7 @@ fn nested_scroll_touch_and_wheel() {
 #[test]
 fn nested_buttons_inside_vertical_scroll() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
         time += 16;
@@ -391,7 +392,7 @@ fn nested_buttons_inside_vertical_scroll() {
 fn swipe_to_delete_row_inside_vertical_scroll() {
     for drag_first in [false, true] {
         let mut tree = new_tree();
-        let mut scroll_state = ScrollState::<f32>::new();
+        let mut scroll_state = scroll::State::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
             time += 16;
@@ -477,7 +478,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
 
     // focus + press on the same widget inside a vertical scroll
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |clear, input| {
         time += 16;
@@ -523,7 +524,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
 #[test]
 fn long_press_and_drag_inside_vertical_scroll() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let delay = 0.5;
     let mut frame = |ms, input| {
         let (press, long, position) = step(&mut tree, Duration::from_millis(ms), input, |ui| {
@@ -623,7 +624,7 @@ fn long_press_and_drag_inside_vertical_scroll() {
 #[test]
 fn two_independent_fingers_simultaneously() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
         time += 16;
@@ -728,12 +729,12 @@ fn continuous_scroll_lifecycle_and_reordering() {
             })
         };
         next(Input::None);
-        let held = scroll::Response {
+        let held = interact::scroll::Response {
             active: true,
             continuous: true,
             ..Default::default()
         };
-        let ended = scroll::Response {
+        let ended = interact::scroll::Response {
             deactivated: true,
             released: true,
             continuous: true,
@@ -742,14 +743,14 @@ fn continuous_scroll_lifecycle_and_reordering() {
         for (phase, expected, after) in [
             (
                 ScrollPhase::Started,
-                scroll::Response {
+                interact::scroll::Response {
                     activated: true,
                     ..held
                 },
                 held,
             ),
             (ScrollPhase::Moved, held, held),
-            (ScrollPhase::Ended, ended, scroll::Response::default()),
+            (ScrollPhase::Ended, ended, interact::scroll::Response::default()),
         ] {
             let delta = if phase == ScrollPhase::Ended {
                 Point::ZERO
@@ -765,7 +766,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
             };
             assert_eq!(
                 next(wheel(pos, delta, true, phase)),
-                scroll::Response { delta, ..expected }
+                interact::scroll::Response { delta, ..expected }
             );
             assert_eq!(next(Input::None), after);
         }
@@ -803,7 +804,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     next(Input::None);
     assert_eq!(
         next(wheel(Point::new(10.0, 10.0), Point::ZERO, true, ScrollPhase::Started)),
-        [scroll::Response::default(); 2]
+        [interact::scroll::Response::default(); 2]
     );
     order.set([1, 0]);
     next(Input::None);
@@ -814,7 +815,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
         ScrollPhase::Moved,
     ));
     assert!(left.activated && left.active && left.delta == Point::new(0.0, 5.0));
-    assert_eq!(right, scroll::Response::default());
+    assert_eq!(right, interact::scroll::Response::default());
     let [left, right] = next(wheel(
         Point::new(110.0, 10.0),
         Point::new(0.0, 5.0),
@@ -862,13 +863,13 @@ fn continuous_scroll_lifecycle_and_reordering() {
                 true,
                 p
             ))),
-            scroll::Response {
+            interact::scroll::Response {
                 deactivated: true,
                 continuous: true,
                 ..Default::default()
             }
         );
-        assert_eq!(next(Input::None), scroll::Response::default());
+        assert_eq!(next(Input::None), interact::scroll::Response::default());
         assert_eq!(
             next(wheel(
                 Point::new(10.0, 10.0),
@@ -876,7 +877,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
                 true,
                 ScrollPhase::Ended
             )),
-            scroll::Response::default()
+            interact::scroll::Response::default()
         );
         mounted.set(true);
         next(Input::None);

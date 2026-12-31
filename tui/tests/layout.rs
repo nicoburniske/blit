@@ -3,9 +3,9 @@ use std::time::Duration;
 use blit::{Constraints, Scope, Size, Tree, input::Input};
 use blit_tui::{
     Platform, Renderer, RendererConfig, Ui,
-    layout::{Sizing, flex, grid},
     text::{Text, TextOptions, TextWrap},
 };
+use blit_widget::layout::{Sizing, flex, grid};
 
 #[test]
 fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {

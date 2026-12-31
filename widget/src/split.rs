@@ -4,7 +4,7 @@ use crate::interact;
 
 blit::builder! {
     pub struct Split<'a, T: Scalar> {
-        new(state: &'a mut SplitState<T>),
+        new(state: &'a mut State<T>),
         axis: Axis = Axis::Horizontal,
         divider_extent: T = T::from_f32(1.0),
         minimum_first: T = T::ZERO,
@@ -14,7 +14,7 @@ blit::builder! {
 
 /// divider node handle and interaction state
 #[must_use]
-pub struct SplitDivider<'a, C: Context> {
+pub struct Divider<'a, C: Context> {
     pub ui: Ui<'a, C>,
     pub axis: Axis,
     pub hovered: bool,
@@ -24,7 +24,7 @@ pub struct SplitDivider<'a, C: Context> {
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct SplitState<T> {
+    pub struct State<T> {
         new(),
         #[into]
         extent: Option<T> = None,
@@ -32,7 +32,7 @@ blit::builder! {
 }
 
 impl<T: Scalar> Split<'_, T> {
-    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> SplitParts<'_, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> Parts<'_, C>
     where
         C: Context<Scalar = T>,
     {
@@ -61,7 +61,7 @@ impl<T: Scalar> Split<'_, T> {
             minimum_first: self.minimum_first,
             minimum_second: self.minimum_second,
         });
-        SplitParts {
+        Parts {
             panes,
             scope,
             axis,
@@ -72,7 +72,7 @@ impl<T: Scalar> Split<'_, T> {
 }
 
 #[must_use]
-pub struct SplitParts<'a, C: Context> {
+pub struct Parts<'a, C: Context> {
     panes: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
     axis: Axis,
@@ -80,9 +80,9 @@ pub struct SplitParts<'a, C: Context> {
     active: bool,
 }
 
-impl<'a, C: Context> SplitParts<'a, C> {
-    pub fn divider(&mut self) -> SplitDivider<'_, C> {
-        SplitDivider {
+impl<'a, C: Context> Parts<'a, C> {
+    pub fn divider(&mut self) -> Divider<'_, C> {
+        Divider {
             ui: self.panes.child().key(self.scope, DIVIDER).item(Item::Divider).ui(),
             axis: self.axis,
             hovered: self.hovered,

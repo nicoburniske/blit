@@ -24,10 +24,8 @@ mod renderer;
 mod terminal;
 pub mod text;
 pub mod widgets;
-pub use blit_widget::{interact, layout};
 
 pub use self::{
-    image::Image,
     platform::Platform,
     renderer::{Renderer, RendererConfig, cell},
 };

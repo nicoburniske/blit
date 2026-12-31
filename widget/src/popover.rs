@@ -6,7 +6,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PopoverClose {
+pub enum Close {
     #[default]
     Click,
     Exit,
@@ -27,7 +27,7 @@ blit::builder! {
         height: Sizing<T> = Sizing::fit(),
         flip: bool = true,
         clamp: bool = true,
-        close: PopoverClose = PopoverClose::Click,
+        close: Close = Close::Click,
     }
 }
 
@@ -44,11 +44,11 @@ impl<T: Scalar> Popover<'_, T> {
         // content is a hit target so nothing behind it takes its input
         let content_hovered = ui.node(content_id).interact(interact::hover());
         let dismissed = match self.close {
-            PopoverClose::Click => {
+            Close::Click => {
                 let backdrop_id = ui.resolve(scope, BACKDROP);
                 ui.node(backdrop_id).interact(interact::press()).activated
             }
-            PopoverClose::Exit => {
+            Close::Exit => {
                 matches!(ui.input(), Input::MouseMove { .. } | Input::MouseLeave)
                     && !content_hovered
                     && !ui
@@ -56,7 +56,7 @@ impl<T: Scalar> Popover<'_, T> {
                         .zip(ui.node(self.anchor).area())
                         .is_some_and(|(pos, area)| area.contains(pos))
             }
-            PopoverClose::Manual => false,
+            Close::Manual => false,
         };
         if dismissed {
             *self.open = false;
@@ -72,7 +72,7 @@ impl<T: Scalar> Popover<'_, T> {
             .flip(self.flip)
             .clamp(self.clamp);
         let mut root = ui.layout(());
-        if self.close == PopoverClose::Click {
+        if self.close == Close::Click {
             root.child()
                 .key(scope, BACKDROP)
                 .place(
@@ -89,7 +89,7 @@ impl<T: Scalar> Popover<'_, T> {
             .place(self.anchor, place)
             .layout(());
         node.parent(self.parent).z_index(1);
-        if self.close == PopoverClose::Exit {
+        if self.close == Close::Exit {
             // bridge the offset gap between anchor and content so moving across it stays hovered
             let hit = if self.flip {
                 let horizontal = self.x.max(-self.x);
@@ -131,7 +131,7 @@ mod tests {
     use crate::{
         interact,
         layout::flex,
-        scroll::{Scroll, ScrollState},
+        scroll::{self, Scroll},
         test::{pointer, step},
     };
 
@@ -182,7 +182,7 @@ mod tests {
     fn popover_allows_child_touch_scroll() {
         let mut tree = crate::test::tree();
         let mut open = true;
-        let mut scroll = ScrollState::new();
+        let mut scroll = scroll::State::new();
         // whether the widget the popover was built in is pressed, and the child's offset
         let mut next = |input| {
             let behind = step(&mut tree, input, |mut ui: Ui<'_, ()>| {
@@ -233,7 +233,7 @@ mod tests {
     fn coasting_scroll_leaves_popover_presses() {
         let mut tree = crate::test::tree();
         let mut open = true;
-        let mut scroll = ScrollState::new();
+        let mut scroll = scroll::State::new();
         let mut time = Duration::ZERO;
         // whether the popover was clicked, the scroll it was built in is moving, and the popover area
         let mut frame = |input| {
@@ -247,7 +247,7 @@ mod tests {
                 let mut ui = Popover::new(&mut open, anchor)
                     .width(50.0)
                     .height(50.0)
-                    .close(PopoverClose::Manual)
+                    .close(Close::Manual)
                     .begin(content.layout(()).into_child().ui())
                     .unwrap();
                 ui.constrain(Constraints::tight(Size::uniform(50.0))).insert(());
@@ -327,7 +327,7 @@ mod tests {
             },
         ] {
             tree.build(&mut context, Duration::ZERO, input, |ui: Ui<'_, ()>| {
-                render(ui, &mut open, true, |p| p.y(1.0).close(PopoverClose::Exit));
+                render(ui, &mut open, true, |p| p.y(1.0).close(Close::Exit));
                 assert_eq!(open, expected.next().unwrap());
             });
             tree.layout(&mut context);
