@@ -2,13 +2,13 @@ use std::fmt::Write as _;
 
 use blit::PhysicalRect;
 
-use super::{KittyPlacement, TuiRenderer, write_color};
+use super::{KittyPlacement, Renderer, write_color};
 use crate::{
     image::{Image, ImageFit},
     text::TextAttributes,
 };
 
-impl TuiRenderer {
+impl Renderer {
     pub fn begin_frame(&mut self) {
         self.clip = self.screen();
         self.clips.clear();

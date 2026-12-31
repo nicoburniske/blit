@@ -1,8 +1,9 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, FrameSlice, HasFrameStore, LogicalRect, Paint, Ui};
+use blit::{Content, FrameSlice, HasFrameStore, LogicalRect, Ui};
 
 use crate::{
+    Paint,
     color::Color,
     display_list::{Compare, DisplayList},
     style::{Border, BorderRadius, ConicGradient, Fill, GradientStop, LinearGradient},
@@ -23,14 +24,15 @@ blit::builder! {
 
 impl<C> Content<C> for Rectangle<'_>
 where
-    C: HasFrameStore + Paint<FrameRectangle, Scalar = f32>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: HasFrameStore + Paint<FrameRectangle>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         if self.background == Fill::Solid(Color::TRANSPARENT) && self.border.width <= 0.0 {
             return;
         }
-        let background = FrameFill::new(self.background, ui.context_mut());
-        let border_fill = FrameFill::new(self.border.fill, ui.context_mut());
+        let background = FrameFill::new(self.background, ui.platform_mut());
+        let border_fill = FrameFill::new(self.border.fill, ui.platform_mut());
         let rectangle = FrameRectangle {
             background,
             border_fill,
@@ -38,21 +40,21 @@ where
             radius: self.radius,
             opacity: self.opacity,
         };
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &rectangle));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &rectangle));
     }
 }
 
 impl Rectangle<'_> {
-    /// stores borrowed fills in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FrameRectangle, Scalar = f32>>(self, area: LogicalRect, context: &mut C) {
+    /// stores borrowed fills in the platform and paints the result
+    pub fn paint<P: HasFrameStore + Paint<FrameRectangle>>(self, area: LogicalRect, platform: &mut P) {
         let rectangle = FrameRectangle {
-            background: FrameFill::new(self.background, context),
-            border_fill: FrameFill::new(self.border.fill, context),
+            background: FrameFill::new(self.background, platform),
+            border_fill: FrameFill::new(self.border.fill, platform),
             border_width: self.border.width,
             radius: self.radius,
             opacity: self.opacity,
         };
-        context.paint(area, &rectangle);
+        platform.paint(area, &rectangle);
     }
 }
 

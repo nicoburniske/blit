@@ -1,8 +1,8 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, LogicalPoint, LogicalRect, Paint, Ui};
+use blit::{Content, LogicalPoint, LogicalRect, Ui};
 
-use crate::{color::Color, style::BorderRadius};
+use crate::{Paint, color::Color, style::BorderRadius};
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,10 +34,11 @@ impl Shadow {
 
 impl<C> Content<C> for Shadow
 where
-    C: Paint<Self, Scalar = f32>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: Paint<Self>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }
 }
 

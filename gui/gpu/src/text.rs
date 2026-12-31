@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
-use blit_gui::text::{FrameText, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, TextSystem};
+use blit::{LogicalRect, PhysicalRect, Scale2};
+use blit_gui::{
+    Paint,
+    text::{FrameText, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, TextSystem},
+};
 
 use crate::{
     DRAW_TEXT, DrawContext, GlyphInstance, Pipeline, Renderer,

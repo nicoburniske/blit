@@ -7,7 +7,7 @@ use blit::{
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use crate::{Clipboard, interact};
+use crate::interact;
 
 const DEFAULT_MAX_UNDOS: usize = 100;
 const UNDO_GROUP_WINDOW: Duration = Duration::from_secs(1);
@@ -165,15 +165,17 @@ pub struct Response {
 
 /// drives text input interactions, scrolling, and line navigation against backend text queries
 /// the queries reuse the run `text_run` registers, which is returned for painting
-pub fn drive<C: Context + Clipboard, R: Copy>(
+pub fn drive<C: Context, R: Copy>(
     ui: &mut Ui<'_, C>,
     state: &mut State<C::Scalar>,
     multiline: bool,
     keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit>,
     padding: Sides<C::Scalar>,
-    text_run: impl FnOnce(&mut C, &str) -> R,
-    mut offset_at: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
-    mut caret_rect: impl FnMut(&mut C, R, Rect<C::Scalar>, Point<C::Scalar>, usize, bool) -> Rect<C::Scalar>,
+    text_run: impl FnOnce(&mut C::Platform, &str) -> R,
+    mut offset_at: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
+    mut caret_rect: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, usize, bool) -> Rect<C::Scalar>,
+    copy: impl FnOnce(&mut C::Platform, &str),
+    paste: impl FnOnce(&mut C::Platform),
 ) -> (Response, R) {
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
@@ -191,18 +193,10 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
         ui.clear_focus();
         focused = false;
     }
-    if focused {
-        match editing {
-            Some(Edit::Copy | Edit::Cut) => {
-                let selected = state.selected_text();
-                if !selected.is_empty() {
-                    ui.context_mut().copy(selected);
-                }
-            }
-            Some(Edit::Paste) if !matches!(event, Some(KeyboardEvent::Paste(_))) => {
-                ui.context_mut().request_paste();
-            }
-            _ => {}
+    if focused && matches!(editing, Some(Edit::Copy | Edit::Cut)) {
+        let selected = state.selected_text();
+        if !selected.is_empty() {
+            copy(ui.platform_mut(), selected);
         }
     }
     let input_text = match event {
@@ -212,14 +206,14 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
     // line moves start from the caret as drawn before the edit clears upstream
     let (before, upstream) = ((state.cursor, state.anchor), state.upstream);
     let mut response = state.update(if focused { editing } else { None }, input_text, multiline, ui.time());
-    if focused
-        && editing == Some(Edit::Paste)
-        && let Some(KeyboardEvent::Paste(text)) = event
-    {
-        response.changed |= state.paste(text, multiline, ui.time());
+    if focused && editing == Some(Edit::Paste) {
+        match event {
+            Some(KeyboardEvent::Paste(text)) => response.changed |= state.paste(text, multiline, ui.time()),
+            _ => paste(ui.platform_mut()),
+        }
     }
     response.focused = focused;
-    let run = text_run(ui.context_mut(), &state.value);
+    let run = text_run(ui.platform_mut(), &state.value);
     if let Some(area) = ui.area().map(|area| area.inset(padding)) {
         let one = C::Scalar::from_f32(1.0);
         // visual lines only exist in the layout so these moves query it instead of scanning the text
@@ -231,19 +225,18 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
                 | Edit::MoveToLineEnd { extend }),
             ) = editing
         {
-            let caret = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor, upstream);
+            let platform = ui.platform_mut();
+            let caret = caret_rect(platform, run, area, state.offset, state.cursor, upstream);
             let left = area.x - state.offset.x - one;
             let below = caret.y + caret.height.max(one);
             let offset = match edit {
-                Edit::MoveToLineStart { .. } => {
-                    offset_at(ui.context_mut(), run, area, state.offset, Point::new(left, caret.y))
-                }
+                Edit::MoveToLineStart { .. } => offset_at(platform, run, area, state.offset, Point::new(left, caret.y)),
                 // a soft wrap ends a line at the next line's start, a hard break or trimmed space a grapheme before it
                 Edit::MoveToLineEnd { .. } => {
-                    let next = offset_at(ui.context_mut(), run, area, state.offset, Point::new(left, below));
-                    if caret_rect(ui.context_mut(), run, area, state.offset, next, false).y == caret.y {
+                    let next = offset_at(platform, run, area, state.offset, Point::new(left, below));
+                    if caret_rect(platform, run, area, state.offset, next, false).y == caret.y {
                         state.value.len()
-                    } else if caret_rect(ui.context_mut(), run, area, state.offset, next, true).y == caret.y {
+                    } else if caret_rect(platform, run, area, state.offset, next, true).y == caret.y {
                         state.upstream = true;
                         next
                     } else {
@@ -254,14 +247,8 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
                     let up = matches!(edit, Edit::MoveUp { .. });
                     let target_x = *state.preferred_x.get_or_insert(caret.x + state.offset.x) - state.offset.x;
                     let target_y = if up { caret.y - one } else { below };
-                    let offset = offset_at(
-                        ui.context_mut(),
-                        run,
-                        area,
-                        state.offset,
-                        Point::new(target_x, target_y),
-                    );
-                    if caret_rect(ui.context_mut(), run, area, state.offset, offset, false).y == caret.y {
+                    let offset = offset_at(platform, run, area, state.offset, Point::new(target_x, target_y));
+                    if caret_rect(platform, run, area, state.offset, offset, false).y == caret.y {
                         if up { 0 } else { state.value.len() }
                     } else {
                         offset
@@ -290,14 +277,14 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
             None
         };
         if let Some((position, extend)) = pointer {
-            let offset = offset_at(ui.context_mut(), run, area, state.offset, position);
+            let offset = offset_at(ui.platform_mut(), run, area, state.offset, position);
             state.move_to(offset, extend);
             state.preferred_x = None;
             state.upstream = false;
         }
         let moved = (state.cursor, state.anchor) != before;
         if focused && (response.changed || moved) {
-            let caret = caret_rect(ui.context_mut(), run, area, state.offset, state.cursor, state.upstream);
+            let caret = caret_rect(ui.platform_mut(), run, area, state.offset, state.cursor, state.upstream);
             if multiline {
                 if caret.y < area.y {
                     state.offset.y = (state.offset.y - area.y + caret.y).max(C::Scalar::ZERO);
@@ -314,7 +301,7 @@ pub fn drive<C: Context + Clipboard, R: Copy>(
             }
         }
         // the end caret bounds scrolling so shrinking text or a growing area never leaves empty space
-        let end = caret_rect(ui.context_mut(), run, area, state.offset, state.value.len(), false);
+        let end = caret_rect(ui.platform_mut(), run, area, state.offset, state.value.len(), false);
         if multiline {
             let max_offset_y = (end.y + end.height + state.offset.y - area.y - area.height).max(C::Scalar::ZERO);
             if max_offset_y > C::Scalar::ZERO {

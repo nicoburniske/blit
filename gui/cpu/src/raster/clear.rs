@@ -1,5 +1,5 @@
-use blit::{LogicalRect, Paint};
-use blit_gui::{clear::Clear, damage::DamageTracker};
+use blit::LogicalRect;
+use blit_gui::{Paint, clear::Clear, damage::DamageTracker};
 
 use crate::{
     Pixel, PixelBuffer, RenderStrategy, Renderer,

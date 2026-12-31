@@ -5,24 +5,20 @@ use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Trans
 use blit_tui::{
     Ui,
     color::Color,
-    interact,
-    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
     text::{
         HorizontalAlign, RichText, Span, SpanStyle, Text, TextAttributes, TextOptions, TextOverflow, TextWrap,
         VerticalAlign,
     },
     widgets::{
-        bar_chart::BarChart,
-        block::{Block, Border, BorderStyle, Title},
-        gauge::Gauge,
-        popover::{Popover, PopoverClose},
-        resize::{Resize, ResizeEdge, ResizeState},
-        scroll::{Scroll, ScrollBar, ScrollList, ScrollListState, ScrollState},
-        sparkline::Sparkline,
-        split::{Split, SplitParts, SplitState},
-        text_input::{TextInput, TextInputState},
-        tint::Tint,
+        BarChart, Block, Fill, Gauge, Sparkline, TextInput, Tint,
+        block::{Border, BorderStyle, Title},
+        text_input,
     },
+};
+use blit_widget::{
+    Popover, Resize, Scroll, ScrollList, Split, interact,
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap},
+    popover, resize, scroll, scroll_list, split,
 };
 
 fn main() -> io::Result<()> {
@@ -63,22 +59,22 @@ impl Default for Demo {
 impl Demo {
     fn show(&mut self, mut ui: Ui<'_>) {
         if ui.keyboard(KeyRoute::Global, "q").is_some() {
-            ui.context_mut().quit = true;
+            ui.platform_mut().quit = true;
             return;
         }
         let mut root = ui.layout(flex::column().gap(1).align(Align::Stretch)).pad(1);
-        root.insert(Block::new().background(colors::BACKGROUND));
+        root.insert(Fill::new(colors::BACKGROUND));
         {
             let mut header = root
                 .child()
                 .item(flex::item().height(1))
                 .layout(flex::row().align(Align::Center).gap(1));
-            header.insert(Block::new().background(colors::SURFACE));
+            header.insert(Fill::new(colors::SURFACE));
             {
-                let mut logo = header.child().layout(flex::row().align(Align::Center));
-                logo.insert(Block::new().background(colors::ACCENT));
+                let mut logo = header.child().layout(()).pad(Sides::x(1));
+                logo.insert(Fill::new(colors::ACCENT));
                 logo.child().insert(
-                    Text::new(" blit ")
+                    Text::new("blit")
                         .color(colors::SURFACE)
                         .attributes(TextAttributes::BOLD),
                 );
@@ -87,11 +83,11 @@ impl Demo {
                 header.child().ui(),
                 &mut self.page,
                 &[
-                    (" layout ", Page::Layout),
-                    (" text ", Page::Text),
-                    (" widgets ", Page::Widgets),
-                    (" scroll ", Page::Scroll),
-                    (" drag & drop ", Page::Drag),
+                    ("layout", Page::Layout),
+                    ("text", Page::Text),
+                    ("widgets", Page::Widgets),
+                    ("scroll", Page::Scroll),
+                    ("drag & drop", Page::Drag),
                 ],
                 flex::row().gap(1),
                 draw_button,
@@ -107,29 +103,28 @@ impl Demo {
                 if press.hovered {
                     self.settings = true;
                 }
-                draw_button(trigger, " settings ", self.settings, press);
+                draw_button(trigger, "settings", self.settings, press);
                 id
             };
             if let Some(ui) = Popover::new(&mut self.settings, settings_id)
                 .target_anchor(Anchor::BottomRight)
                 .child_anchor(Anchor::TopRight)
-                .close(PopoverClose::Exit)
+                .close(popover::Close::Exit)
                 .begin(header.child().ui())
             {
-                let mut popup = ui.layout(flex::column().gap(1)).pad(1);
-                popup.insert(
-                    Block::new()
-                        .background(colors::SURFACE)
-                        .border(Border::new(colors::ACCENT).style(BorderStyle::Rounded)),
-                );
-                if button(popup.child().ui(), " show performance ", self.show_performance) {
+                let mut popup = Block::new()
+                    .background(colors::SURFACE)
+                    .border(Border::new(colors::ACCENT).style(BorderStyle::Rounded))
+                    .begin(ui)
+                    .layout(flex::column().gap(1));
+                if button(popup.child().ui(), "show performance", self.show_performance) {
                     self.show_performance = !self.show_performance;
                 }
-                if button(popup.child().ui(), " reset ", false) {
+                if button(popup.child().ui(), "reset", false) {
                     *self = Self::default();
                 }
-                if button(popup.child().ui(), " quit ", false) {
-                    popup.context_mut().quit = true;
+                if button(popup.child().ui(), "quit", false) {
+                    popup.platform_mut().quit = true;
                 }
             }
         }
@@ -140,7 +135,7 @@ impl Demo {
             Page::Scroll => self.scroll.build(root.child().item(flex::item().grow()).ui()),
             Page::Drag => self.drag.build(root.child().item(flex::item().grow()).ui()),
         }
-        root.context_mut().profiler.set_enabled(self.show_performance);
+        root.platform_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let border = Border::new(colors::ACCENT).style(BorderStyle::Rounded);
             let badge_id = {
@@ -157,22 +152,21 @@ impl Demo {
                 if press.activated {
                     self.performance = !self.performance;
                 }
-                let fps = trigger.context().profiler.fps();
-                let latest = trigger.context().profiler.total().latest;
-                let mut badge = trigger.layout(flex::row().gap(1).align(Align::Center)).pad(1);
-                badge.insert(
-                    Block::new()
-                        .background(if press.hovered || self.performance {
-                            colors::TRACK
-                        } else {
-                            colors::SURFACE_HIGH
-                        })
-                        .border(border),
-                );
+                let fps = trigger.platform().profiler.fps();
+                let latest = trigger.platform().profiler.total().latest;
+                let mut badge = Block::new()
+                    .background(if press.hovered || self.performance {
+                        colors::TRACK
+                    } else {
+                        colors::SURFACE_HIGH
+                    })
+                    .border(border)
+                    .begin(trigger)
+                    .layout(flex::row().gap(1).align(Align::Center));
                 badge
                     .child()
                     .item(flex::item().width(1).height(1))
-                    .insert(Block::new().background(colors::ACCENT));
+                    .insert(Fill::new(colors::ACCENT));
                 let scratch = badge.scratch();
                 let fps = fps.map(|fps| scratch.fmt(format_args!("{fps:03.0}")));
                 let total = latest.map(|total| scratch.fmt(format_args!("{:6.2}", total.as_secs_f64() * 1000.0)));
@@ -190,22 +184,25 @@ impl Demo {
             if let Some(ui) = Popover::new(&mut self.performance, badge_id)
                 .target_anchor(Anchor::TopRight)
                 .child_anchor(Anchor::BottomRight)
-                .close(PopoverClose::Manual)
+                .close(popover::Close::Manual)
                 .begin(root.child().ui())
             {
                 let right = TextOptions::new().horizontal_align(HorizontalAlign::Right);
 
                 let mut bars = ui.scratch().alloc(40);
                 bars.extend(
-                    ui.context()
+                    ui.platform()
                         .profiler
                         .graph(None, 40)
                         .map(|duration| duration.as_secs_f32() * 1000.0),
                 );
                 let scale = bars.iter().copied().fold(0.001_f32, f32::max);
 
-                let mut panel = ui.layout(flex::column()).pad(1);
-                panel.insert(Block::new().background(colors::SURFACE_HIGH).border(border));
+                let mut panel = Block::new()
+                    .background(colors::SURFACE_HIGH)
+                    .border(border)
+                    .begin(ui)
+                    .layout(flex::column());
 
                 {
                     let mut table = panel.child().layout(grid::new(3).column_gap(2));
@@ -216,11 +213,11 @@ impl Demo {
                     table
                         .child()
                         .insert(Text::new("p99 (ms)").color(colors::TEXT).options(right));
-                    for index in 0..=table.context().profiler.stages().len() {
+                    for index in 0..=table.platform().profiler.stages().len() {
                         let (name, stats) = match index {
-                            0 => ("total", table.context().profiler.total()),
+                            0 => ("total", table.platform().profiler.total()),
                             i => {
-                                let stage = table.context().profiler.stages()[i - 1];
+                                let stage = table.platform().profiler.stages()[i - 1];
                                 (stage.name, stage.stats)
                             }
                         };
@@ -253,7 +250,7 @@ impl Demo {
                     .child()
                     .item(flex::item().width(40).height(6))
                     .layout(flex::row().align(Align::End));
-                graph.insert(Block::new().background(colors::TRACK));
+                graph.insert(Fill::new(colors::TRACK));
                 for &millis in &*bars {
                     let eighths = (48.0 * millis / scale).round().clamp(0.0, 48.0) as usize;
                     let full = eighths / 8;
@@ -270,7 +267,7 @@ impl Demo {
                     if full != 0 {
                         bar.child()
                             .item(flex::item().width(1).height(full as i32))
-                            .insert(Block::new().background(colors::ACCENT));
+                            .insert(Fill::new(colors::ACCENT));
                     }
                 }
             }
@@ -302,19 +299,25 @@ impl DragPage {
             &mut self.columns,
             3,
             1,
-            |column, name| column.insert(panel(colors::CANVAS, name)),
-            |mut ui: Ui<'_>, card, dragging| {
+            |ui, name| {
+                panel(colors::CANVAS, name)
+                    .begin(ui)
+                    .layout(flex::column().gap(1).align(Align::Stretch))
+            },
+            |ui: Ui<'_>, card, dragging| {
                 let Some(card) = card else {
-                    ui.insert(Block::new().border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded)));
+                    Block::new()
+                        .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded))
+                        .begin(ui);
                     return;
                 };
                 let border = if dragging { colors::TEXT } else { colors::BORDER };
-                let mut ui = ui.layout(flex::row().align(Align::Center)).pad(Sides::xy(2, 0));
-                ui.insert(
-                    Block::new()
-                        .background(colors::ITEMS[card as usize % colors::ITEMS.len()])
-                        .border(Border::new(border).style(BorderStyle::Rounded)),
-                );
+                let mut ui = Block::new()
+                    .background(colors::ITEMS[card as usize % colors::ITEMS.len()])
+                    .border(Border::new(border).style(BorderStyle::Rounded))
+                    .begin(ui)
+                    .layout(())
+                    .pad(Sides::x(1));
                 ui.child().insert(
                     Text::new(format_args!("card {card}"))
                         .color(colors::TEXT)
@@ -346,7 +349,7 @@ impl Default for Modal {
 impl Modal {
     fn build(&mut self, ui: Ui<'_>) -> bool {
         let mut root = ui.layout(flex::column());
-        let opened = button(root.child().ui(), " modal ", self.open);
+        let opened = button(root.child().ui(), "modal", self.open);
         if opened {
             self.open = true;
             self.palette = false;
@@ -360,9 +363,9 @@ impl Modal {
             return opened;
         }
         let palettes = [
-            (" ocean ", Color::Rgb(100, 210, 255)),
-            (" ember ", Color::Rgb(255, 165, 100)),
-            (" orchid ", Color::Rgb(205, 155, 255)),
+            ("ocean", Color::Rgb(100, 210, 255)),
+            ("ember", Color::Rgb(255, 165, 100)),
+            ("orchid", Color::Rgb(205, 155, 255)),
         ];
         let (_, accent) = palettes[self.accent];
         let mut backdrop = root.child().key(scope, 0).place(
@@ -386,37 +389,27 @@ impl Modal {
         if !self.open {
             return opened;
         }
-        let mut panel = root
-            .child()
-            .place(
-                blit::Id::ROOT,
-                absolute::place()
-                    .target_anchor(Anchor::Center)
-                    .child_anchor(Anchor::Center),
-            )
-            .layout(flex::column().gap(1))
-            .pad(1);
+        let mut panel = root.child().place(
+            blit::Id::ROOT,
+            absolute::place()
+                .target_anchor(Anchor::Center)
+                .child_anchor(Anchor::Center),
+        );
         panel.parent(blit::Id::ROOT).z_index(1);
         panel.interact(interact::press());
-        panel.insert(
-            Block::new()
-                .background(colors::SURFACE)
-                .border(Border::new(accent).style(BorderStyle::Rounded)),
-        );
+        let mut panel = Block::new()
+            .background(colors::SURFACE)
+            .border(Border::new(accent).style(BorderStyle::Rounded))
+            .begin(panel)
+            .layout(flex::column().gap(1));
         panel
             .child()
             .insert(Text::new("Appearance").color(accent).attributes(TextAttributes::BOLD));
-        {
-            let mut preview = panel.child().layout(flex::column()).pad(1);
-            preview.insert(
-                Block::new()
-                    .background(Color::Rgb(24, 28, 38))
-                    .border(Border::new(accent).style(BorderStyle::Rounded)),
-            );
-            preview
-                .child()
-                .insert(Text::new("██  Preview").color(accent).attributes(TextAttributes::BOLD));
-        }
+        Block::new()
+            .background(Color::Rgb(24, 28, 38))
+            .border(Border::new(accent).style(BorderStyle::Rounded))
+            .begin(panel.child().ui())
+            .insert(Text::new("██  Preview").color(accent).attributes(TextAttributes::BOLD));
         let palette_id = {
             let mut trigger = panel.child().ui();
             let id = trigger.id();
@@ -424,16 +417,15 @@ impl Modal {
             if press.activated {
                 self.palette = !self.palette;
             }
-            draw_button(trigger, " Accent color ▾ ", self.palette, press);
+            draw_button(trigger, "Accent color ▾", self.palette, press);
             id
         };
         if let Some(ui) = Popover::new(&mut self.palette, palette_id).begin(panel.child().ui()) {
-            let mut menu = ui.layout(flex::column()).pad(1);
-            menu.insert(
-                Block::new()
-                    .background(colors::SURFACE)
-                    .border(Border::new(accent).style(BorderStyle::Rounded)),
-            );
+            let mut menu = Block::new()
+                .background(colors::SURFACE)
+                .border(Border::new(accent).style(BorderStyle::Rounded))
+                .begin(ui)
+                .layout(flex::column());
             for (index, (name, _)) in palettes.into_iter().enumerate() {
                 if button(menu.child().ui(), name, self.accent == index) {
                     self.accent = index;
@@ -442,10 +434,10 @@ impl Modal {
             }
         }
         let mut actions = panel.child().layout(flex::row().gap(2));
-        if button(actions.child().ui(), " Dim background ", self.dim) {
+        if button(actions.child().ui(), "Dim background", self.dim) {
             self.dim = !self.dim;
         }
-        if button(actions.child().ui(), " Done ", false) {
+        if button(actions.child().ui(), "Done", false) {
             self.open = false;
         }
 
@@ -455,18 +447,18 @@ impl Modal {
 
 struct LayoutPage {
     canvas: CanvasConfig,
-    resize: ResizeState,
-    scroll: ScrollState,
-    split: SplitState,
+    resize: resize::State<i32>,
+    scroll: scroll::State<i32>,
+    split: split::State<i32>,
 }
 
 impl Default for LayoutPage {
     fn default() -> Self {
         Self {
             canvas: CanvasConfig::default(),
-            resize: ResizeState::new().size(Size::new(64, 16)),
-            scroll: ScrollState::default(),
-            split: SplitState::new().extent(40),
+            resize: resize::State::new().width(64).height(16),
+            scroll: scroll::State::default(),
+            split: split::State::new().extent(40),
         }
     }
 }
@@ -475,18 +467,16 @@ impl LayoutPage {
     fn build(&mut self, ui: Ui<'_>) {
         let mut panes = split(ui, &mut self.split);
         {
-            let mut sidebar = panes.first().layout(flex::column()).pad(1);
-            sidebar.insert(panel(colors::SURFACE, " config "));
-            let mut controls = scroll_area(sidebar.child().item(flex::item().grow()).ui(), &mut self.scroll)
+            let mut controls = scroll_area(panel(colors::SURFACE, "config").begin(panes.first()), &mut self.scroll)
                 .layout(flex::column().gap(1));
             choices(
                 controls.child().ui(),
                 "layout",
                 &mut self.canvas.layout,
                 &[
-                    (" Flex ", CanvasLayout::Flex),
-                    (" Wrap ", CanvasLayout::Wrap),
-                    (" Grid ", CanvasLayout::Grid),
+                    ("Flex", CanvasLayout::Flex),
+                    ("Wrap", CanvasLayout::Wrap),
+                    ("Grid", CanvasLayout::Grid),
                 ],
             );
             if matches!(self.canvas.layout, CanvasLayout::Flex | CanvasLayout::Wrap) {
@@ -494,19 +484,19 @@ impl LayoutPage {
                     controls.child().ui(),
                     "axis",
                     &mut self.canvas.axis,
-                    &[(" Horz ", Axis::Horizontal), (" Vert ", Axis::Vertical)],
+                    &[("Horz", Axis::Horizontal), ("Vert", Axis::Vertical)],
                 );
                 choices(
                     controls.child().ui(),
                     "justify",
                     &mut self.canvas.justify,
                     &[
-                        (" Start ", Justify::Start),
-                        (" Center ", Justify::Center),
-                        (" End ", Justify::End),
-                        (" Between ", Justify::SpaceBetween),
-                        (" Around ", Justify::SpaceAround),
-                        (" Even ", Justify::SpaceEvenly),
+                        ("Start", Justify::Start),
+                        ("Center", Justify::Center),
+                        ("End", Justify::End),
+                        ("Between", Justify::SpaceBetween),
+                        ("Around", Justify::SpaceAround),
+                        ("Even", Justify::SpaceEvenly),
                     ],
                 );
                 choices(
@@ -514,10 +504,10 @@ impl LayoutPage {
                     "align",
                     &mut self.canvas.align,
                     &[
-                        (" Start ", Align::Start),
-                        (" Center ", Align::Center),
-                        (" End ", Align::End),
-                        (" Stretch ", Align::Stretch),
+                        ("Start", Align::Start),
+                        ("Center", Align::Center),
+                        ("End", Align::End),
+                        ("Stretch", Align::Stretch),
                     ],
                 );
                 choices(
@@ -525,9 +515,9 @@ impl LayoutPage {
                     "sizing",
                     &mut self.canvas.sizing,
                     &[
-                        (" Fixed ", ItemSizing::Fixed),
-                        (" Fit ", ItemSizing::Fit),
-                        (" Grow ", ItemSizing::Grow),
+                        ("Fixed", ItemSizing::Fixed),
+                        ("Fit", ItemSizing::Fit),
+                        ("Grow", ItemSizing::Grow),
                     ],
                 );
             }
@@ -535,54 +525,53 @@ impl LayoutPage {
                 controls.child().ui(),
                 "zoom",
                 &mut self.canvas.zoom,
-                &[(" 75% ", 0.75), (" 100% ", 1.0), (" 125% ", 1.25)],
+                &[("75%", 0.75), ("100%", 1.0), ("125%", 1.25)],
             );
             choices(
                 controls.child().ui(),
                 "gap",
                 &mut self.canvas.gap_steps,
-                &[(" 0 ", 0), (" 1 ", 1), (" 2 ", 2), (" 3 ", 3)],
+                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
             );
             choices(
                 controls.child().ui(),
                 "padding",
                 &mut self.canvas.padding_steps,
-                &[(" 0 ", 0), (" 1 ", 1), (" 2 ", 2), (" 3 ", 3)],
+                &[("0", 0), ("1", 1), ("2", 2), ("3", 3)],
             );
             choices(
                 controls.child().ui(),
                 "transition",
                 &mut self.canvas.transition,
                 &[
-                    (" Off ", Transition::Off),
-                    (" Spring ", Transition::Spring),
-                    (" Tween ", Transition::Tween),
+                    ("Off", Transition::Off),
+                    ("Spring", Transition::Spring),
+                    ("Tween", Transition::Tween),
                 ],
             );
         }
-        let mut preview = panes.second().layout(flex::column()).pad(1);
-        preview.insert(panel(colors::SURFACE, " preview "));
-        let mut viewport = preview.child().item(flex::item().grow()).layout(flex::column()).pad(1);
-        viewport.clip();
-        viewport.insert(Block::new().background(colors::TRACK));
+        let mut viewport = panel(colors::SURFACE, "preview")
+            .begin(panes.second())
+            .layout(flex::column());
+        viewport.insert(Fill::new(colors::TRACK));
         canvas_view(resize_box(viewport.child().ui(), &mut self.resize), self.canvas);
     }
 }
 
 struct TextPage {
-    input_state: TextInputState,
-    area_state: TextInputState,
+    input_state: text_input::State,
+    area_state: text_input::State,
     sample: String,
     sample_spans: Vec<Span>,
-    resize: ResizeState,
+    resize: resize::State<i32>,
     attributes: TextAttributes,
     wrap: TextWrap,
     overflow: TextOverflow,
     horizontal: HorizontalAlign,
     vertical: VerticalAlign,
     max_lines: Option<u16>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<i32>,
+    scroll: scroll::State<i32>,
 }
 
 impl Default for TextPage {
@@ -615,19 +604,19 @@ impl Default for TextPage {
             sample_spans.push(Span::new(start..sample.len()).style(style));
         }
         Self {
-            input_state: TextInputState::default(),
-            area_state: TextInputState::default(),
+            input_state: text_input::State::default(),
+            area_state: text_input::State::default(),
             sample,
             sample_spans,
-            resize: ResizeState::new().size(Size::new(64, 16)),
+            resize: resize::State::new().width(64).height(16),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::new().extent(40),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(40),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -636,9 +625,7 @@ impl TextPage {
     fn build(&mut self, ui: Ui<'_>) {
         let mut panes = split(ui, &mut self.split);
         {
-            let mut sidebar = panes.first().layout(flex::column()).pad(1);
-            sidebar.insert(panel(colors::SURFACE, " config "));
-            let mut controls = scroll_area(sidebar.child().item(flex::item().grow()).ui(), &mut self.scroll)
+            let mut controls = scroll_area(panel(colors::SURFACE, "config").begin(panes.first()), &mut self.scroll)
                 .layout(flex::column().gap(1));
             {
                 let mut group = controls.child().layout(flex::column());
@@ -647,14 +634,14 @@ impl TextPage {
                     .child()
                     .layout(wrap::horizontal().item_gap(1).run_gap(1).align(Align::Center));
                 for (label, attribute) in [
-                    (" Bold ", TextAttributes::BOLD),
-                    (" Dim ", TextAttributes::DIM),
-                    (" Italic ", TextAttributes::ITALIC),
-                    (" Underline ", TextAttributes::UNDERLINE),
-                    (" Blink ", TextAttributes::BLINK),
-                    (" Inverse ", TextAttributes::INVERSE),
-                    (" Hidden ", TextAttributes::HIDDEN),
-                    (" Strikethrough ", TextAttributes::STRIKETHROUGH),
+                    ("Bold", TextAttributes::BOLD),
+                    ("Dim", TextAttributes::DIM),
+                    ("Italic", TextAttributes::ITALIC),
+                    ("Underline", TextAttributes::UNDERLINE),
+                    ("Blink", TextAttributes::BLINK),
+                    ("Inverse", TextAttributes::INVERSE),
+                    ("Hidden", TextAttributes::HIDDEN),
+                    ("Strikethrough", TextAttributes::STRIKETHROUGH),
                 ]
                 .into_iter()
                 {
@@ -673,25 +660,25 @@ impl TextPage {
                 "wrap",
                 &mut self.wrap,
                 &[
-                    (" None ", TextWrap::None),
-                    (" Word ", TextWrap::Word),
-                    (" Character ", TextWrap::Character),
+                    ("None", TextWrap::None),
+                    ("Word", TextWrap::Word),
+                    ("Character", TextWrap::Character),
                 ],
             );
             choices(
                 controls.child().ui(),
                 "overflow",
                 &mut self.overflow,
-                &[(" Clip ", TextOverflow::Clip), (" Ellipsis ", TextOverflow::Ellipsis)],
+                &[("Clip", TextOverflow::Clip), ("Ellipsis", TextOverflow::Ellipsis)],
             );
             choices(
                 controls.child().ui(),
                 "horizontal",
                 &mut self.horizontal,
                 &[
-                    (" Left ", HorizontalAlign::Left),
-                    (" Center ", HorizontalAlign::Center),
-                    (" Right ", HorizontalAlign::Right),
+                    ("Left", HorizontalAlign::Left),
+                    ("Center", HorizontalAlign::Center),
+                    ("Right", HorizontalAlign::Right),
                 ],
             );
             choices(
@@ -699,50 +686,43 @@ impl TextPage {
                 "vertical",
                 &mut self.vertical,
                 &[
-                    (" Top ", VerticalAlign::Top),
-                    (" Center ", VerticalAlign::Center),
-                    (" Bottom ", VerticalAlign::Bottom),
+                    ("Top", VerticalAlign::Top),
+                    ("Center", VerticalAlign::Center),
+                    ("Bottom", VerticalAlign::Bottom),
                 ],
             );
             choices(
                 controls.child().ui(),
                 "max lines",
                 &mut self.max_lines,
-                &[(" All ", None), (" 3 ", Some(3)), (" 6 ", Some(6))],
+                &[("All", None), ("3", Some(3)), ("6", Some(6))],
             );
         }
         let mut preview = panes.second().layout(flex::column().gap(1)).pad(1);
-        {
-            let mut input_preview = preview.child().item(flex::item().width(Sizing::grow()).height(3)).ui();
-            input_preview.insert(panel(colors::TRACK, " input "));
-            TextInput::new(&mut self.input_state)
-                .placeholder("type here")
-                .padding(1)
+        for (state, multiline, height, title, placeholder) in [
+            (&mut self.input_state, false, 3, "input", "type here"),
+            (&mut self.area_state, true, 6, "text area", "type a few lines"),
+        ] {
+            let field = panel(colors::TRACK, title).begin(
+                preview
+                    .child()
+                    .item(flex::item().width(Sizing::grow()).height(height))
+                    .ui(),
+            );
+            TextInput::new(state)
+                .multiline(multiline)
+                .placeholder(placeholder)
                 .color(colors::TEXT)
                 .placeholder_color(colors::TEXT_DIM)
                 .selection_background(colors::SELECTED)
                 .cursor_background(colors::ACCENT_DARK)
-                .build(input_preview);
+                .build(field);
         }
         {
-            let mut area_preview = preview.child().item(flex::item().width(Sizing::grow()).height(6)).ui();
-            area_preview.insert(panel(colors::TRACK, " text area "));
-            TextInput::new(&mut self.area_state)
-                .multiline(true)
-                .placeholder("type a few lines")
-                .padding(1)
-                .color(colors::TEXT)
-                .placeholder_color(colors::TEXT_DIM)
-                .selection_background(colors::SELECTED)
-                .cursor_background(colors::ACCENT_DARK)
-                .build(area_preview);
-        }
-        {
-            let mut resizable = preview.child().item(flex::item().grow()).layout(()).pad(1);
-            resizable.insert(panel(colors::SURFACE, " text "));
-            let mut viewport = resizable.child().layout(flex::column());
-            viewport.clip();
-            viewport.insert(Block::new().background(colors::TRACK));
+            let mut viewport = panel(colors::SURFACE, "text")
+                .begin(preview.child().item(flex::item().grow()).ui())
+                .layout(flex::column());
+            viewport.insert(Fill::new(colors::TRACK));
             let mut options = TextOptions::new()
                 .wrap(self.wrap)
                 .overflow(self.overflow)
@@ -751,21 +731,16 @@ impl TextPage {
             if let Some(max_lines) = self.max_lines {
                 options = options.max_lines(max_lines);
             }
-            let mut paragraph = resize_box(viewport.child().ui(), &mut self.resize)
-                .layout(flex::column())
-                .pad(1);
-            paragraph.clip();
-            paragraph.insert(
-                Block::new()
-                    .background(colors::CANVAS)
-                    .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded)),
-            );
-            paragraph.child().item(flex::item().grow()).insert(
-                RichText::new(&self.sample, &self.sample_spans)
-                    .color(colors::TEXT)
-                    .attributes(self.attributes)
-                    .options(options),
-            );
+            Block::new()
+                .background(colors::CANVAS)
+                .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded))
+                .begin(resize_box(viewport.child().ui(), &mut self.resize))
+                .insert(
+                    RichText::new(&self.sample, &self.sample_spans)
+                        .color(colors::TEXT)
+                        .attributes(self.attributes)
+                        .options(options),
+                );
         }
     }
 }
@@ -800,8 +775,9 @@ impl WidgetsPage {
             *value = (((x as f32 * 0.24 + phase * std::f32::consts::TAU).sin() + 1.0) * 50.0) as u64;
         }
 
-        let mut body = ui.layout(flex::column().gap(1)).pad(1);
-        body.insert(panel(colors::SURFACE, " widgets "));
+        let mut body = panel(colors::SURFACE, "widgets")
+            .begin(ui)
+            .layout(flex::column().gap(1));
         body.child().item(flex::item().width(Sizing::grow()).height(1)).insert(
             Gauge::new(ratio as f64)
                 .filled(colors::ACCENT)
@@ -810,13 +786,13 @@ impl WidgetsPage {
         );
         body.child().item(flex::item().height(5)).insert(
             Sparkline::new(&self.sparkline)
-                .maximum(100)
+                .max(100)
                 .color(colors::ACCENT)
                 .background(colors::CANVAS),
         );
         body.child().item(flex::item().grow()).insert(
             BarChart::new(self.bars.iter().copied())
-                .maximum(100)
+                .max(100)
                 .bar_width(5)
                 .gap(2)
                 .color(colors::SECTION)
@@ -828,16 +804,16 @@ impl WidgetsPage {
 
 struct ScrollPage {
     demo: ScrollDemo<i32>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<i32>,
+    scroll: scroll::State<i32>,
 }
 
 impl Default for ScrollPage {
     fn default() -> Self {
         Self {
             demo: ScrollDemo::default(),
-            split: SplitState::new().extent(40),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(40),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -849,25 +825,23 @@ impl ScrollPage {
             let previous = (self.demo.axis, self.demo.count);
             let (current, offset) = self.demo.list.position();
             let (far_target, far_label) = self.demo.far_target();
-            let mut sidebar = panes.first().layout(flex::column()).pad(1);
-            sidebar.insert(panel(colors::SURFACE, " scroll "));
-            let mut controls = scroll_area(sidebar.child().item(flex::item().grow()).ui(), &mut self.scroll)
+            let mut controls = scroll_area(panel(colors::SURFACE, "scroll").begin(panes.first()), &mut self.scroll)
                 .layout(flex::column().gap(1));
             choices(
                 controls.child().ui(),
                 "axis",
                 &mut self.demo.axis,
-                &[(" Vertical ", Axis::Vertical), (" Horizontal ", Axis::Horizontal)],
+                &[("Vertical", Axis::Vertical), ("Horizontal", Axis::Horizontal)],
             );
             choices(
                 controls.child().ui(),
                 "count",
                 &mut self.demo.count,
                 &[
-                    (" 100 ", Some(100)),
-                    (" 1k ", Some(1_000)),
-                    (" 100k ", Some(100_000)),
-                    (" Infinite ", None),
+                    ("100", Some(100)),
+                    ("1k", Some(1_000)),
+                    ("100k", Some(100_000)),
+                    ("Infinite", None),
                 ],
             );
             choices(
@@ -875,31 +849,31 @@ impl ScrollPage {
                 "animation",
                 &mut self.demo.transition,
                 &[
-                    (" Off ", Transition::Off),
-                    (" Spring ", Transition::Spring),
-                    (" Tween ", Transition::Tween),
+                    ("Off", Transition::Off),
+                    ("Spring", Transition::Spring),
+                    ("Tween", Transition::Tween),
                 ],
             );
             if (self.demo.axis, self.demo.count) != previous {
-                self.demo.list = ScrollListState::default();
+                self.demo.list = scroll_list::State::default();
             }
             {
                 let mut group = controls.child().layout(flex::column());
                 group.child().insert(Text::new("navigate").color(colors::TEXT_MUTED));
                 let mut actions = group.child().layout(wrap::horizontal().item_gap(1).run_gap(1));
-                if button(actions.child().ui(), " Top ", false) {
+                if button(actions.child().ui(), "Top", false) {
                     self.demo.list.scroll_to(0, 0);
                 }
-                if button(actions.child().ui(), " -5 ", false) {
+                if button(actions.child().ui(), "-5", false) {
                     self.demo.list.scroll_to(current.saturating_sub(5), 0);
                 }
-                if button(actions.child().ui(), " +5 ", false) {
+                if button(actions.child().ui(), "+5", false) {
                     self.demo.list.scroll_to(current + 5, 0);
                 }
                 if button(actions.child().ui(), far_label, false) {
                     self.demo.list.scroll_to(far_target, 0);
                 }
-                if button(actions.child().ui(), " Jump 0 ", false) {
+                if button(actions.child().ui(), "Jump 0", false) {
                     self.demo.list.jump_to(0, 0);
                 }
             }
@@ -907,41 +881,34 @@ impl ScrollPage {
                 .child()
                 .insert(Text::new(format_args!("row {current} · {offset}")).color(colors::TEXT_DIM));
         }
-        let mut frame = panes.second().layout(flex::column()).pad(1);
-        frame.insert(panel(colors::SURFACE, " list "));
         let horizontal = self.demo.axis == Axis::Horizontal;
         let axis = self.demo.axis;
         let limits = Constraints::new().axis(axis, if horizontal { 12 } else { 3 });
-        let (layout, padding) = if horizontal {
-            (flex::column().align(Align::Center).justify(Justify::Center), 0)
-        } else {
-            (flex::row().align(Align::Center), 1)
-        };
         let animation = self.demo.animation();
         let mut list = ScrollList::new(&mut self.demo.list)
             .axis(axis)
             .count(self.demo.count)
             .animation(animation)
-            .minimum_thumb_extent(4)
-            .begin(frame.child().item(flex::item().grow()).ui());
-        while let Some((index, ui)) = list.next() {
+            .min_thumb_extent(4)
+            .begin(panel(colors::SURFACE, "list").begin(panes.second()));
+        while let Some((index, mut ui)) = list.next() {
             let background = if index.is_multiple_of(2) {
                 colors::SURFACE_HIGH
             } else {
                 colors::TRACK
             };
-            let mut tile = ui.layout(layout).pad(padding);
-            tile.constrain(limits);
-            tile.insert(
-                Block::new()
-                    .background(background)
-                    .border(Border::new(colors::CANVAS_BORDER)),
-            );
-            tile.child().insert(
-                Text::new(format_args!("{index}"))
-                    .color(colors::TEXT)
-                    .attributes(TextAttributes::BOLD),
-            );
+            ui.constrain(limits);
+            let mut inner = Block::new()
+                .background(background)
+                .border(Border::new(colors::CANVAS_BORDER))
+                .begin(ui);
+            let text = format_args!("{index}");
+            let label = Text::new(text).color(colors::TEXT).attributes(TextAttributes::BOLD);
+            if horizontal {
+                inner.layout(center::new()).child().insert(label);
+            } else {
+                inner.insert(label);
+            }
         }
         if let Some(bar) = list.scrollbar() {
             scrollbar(bar);
@@ -959,25 +926,24 @@ enum Page {
     Drag,
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut ResizeState) -> Ui<'a> {
+fn resize_box<'a>(mut ui: Ui<'a>, state: &mut resize::State<i32>) -> Ui<'a> {
+    ui.constrain(Constraints::new().min(Size::new(5, 3)));
     let mut view = Resize::new(state).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
-            ResizeEdge::Right => "║",
-            ResizeEdge::Bottom => "═══",
-            ResizeEdge::Corner => "╝",
+            resize::Edge::Right => "║",
+            resize::Edge::Bottom => "═══",
+            resize::Edge::Corner => "╝",
         };
         let active = grip.hovered || grip.active;
         let color = if active {
             colors::ACCENT
-        } else if grip.edge == ResizeEdge::Corner {
+        } else if grip.edge == resize::Edge::Corner {
             colors::GRIP_CORNER
         } else {
             colors::GRIP
         };
-        let mut row = grip
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        let mut row = grip.ui.layout(center::new());
         row.child().insert(Text::new(marker).color(color));
     }
     view.content()
@@ -990,22 +956,20 @@ fn button(mut ui: Ui<'_>, label: &str, selected: bool) -> bool {
 }
 
 fn draw_button(ui: Ui<'_>, label: impl AsRef<str>, selected: bool, press: interact::press::Response) {
-    let block = if press.active {
-        Block::new().background(colors::ACCENT_DARK)
+    let background = if press.active {
+        Some(colors::ACCENT_DARK)
     } else if selected {
-        Block::new().background(colors::SELECTED)
+        Some(colors::SELECTED)
     } else if press.hovered {
-        Block::new().background(colors::SURFACE_HIGH)
+        Some(colors::SURFACE_HIGH)
     } else {
-        Block::new()
+        None
     };
-    let mut button = ui
-        .layout(flex::row().align(Align::Center).justify(Justify::Center))
-        .pad(Sides::x(1));
-    button.insert(block);
-    button
-        .child()
-        .insert(Text::new(label.as_ref().trim()).color(colors::TEXT));
+    let mut button = ui.layout(center::new()).pad(Sides::x(1));
+    if let Some(color) = background {
+        button.insert(Fill::new(color));
+    }
+    button.child().insert(Text::new(label.as_ref()).color(colors::TEXT));
 }
 
 fn choices<T: Copy + PartialEq>(ui: Ui<'_>, label: &str, selected: &mut T, options: &[(&str, T)]) {
@@ -1020,18 +984,17 @@ fn choices<T: Copy + PartialEq>(ui: Ui<'_>, label: &str, selected: &mut T, optio
     );
 }
 
-fn canvas_view(mut ui: Ui<'_>, config: CanvasConfig) {
+fn canvas_view(ui: Ui<'_>, config: CanvasConfig) {
     let unit = Size::uniform(1);
-    let background = Block::new()
-        .background(colors::CANVAS)
-        .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded));
     let padding = config.padding(unit);
     let gap = |axis| config.gap(axis, unit);
     let item_sizing = |index| config.item_sizing(index, unit);
+    let mut ui = Block::new()
+        .background(colors::CANVAS)
+        .border(Border::new(colors::CANVAS_BORDER).style(BorderStyle::Rounded))
+        .begin(ui);
     // items keep one key across layouts so they animate between them
     let items = ui.scope();
-    ui.clip();
-    ui.insert(background);
     match config.layout {
         CanvasLayout::Flex => {
             let mut canvas = ui
@@ -1117,8 +1080,8 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
     if let Some(motion) = config.transition.motion() {
         ui.motion(motion);
     }
-    let mut item = ui.layout(flex::column().align(Align::Center).justify(Justify::Center));
-    item.insert(Block::new().background(colors::ITEMS[index]));
+    let mut item = ui.layout(center::new());
+    item.insert(Fill::new(colors::ITEMS[index]));
     item.child().insert(
         Text::new(spec.label)
             .color(colors::TEXT)
@@ -1137,44 +1100,42 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
                     .width(unit.width * 2)
                     .height(unit.height),
             )
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+            .layout(center::new());
         badge.parent(canvas).z_index(1);
-        badge.insert(Block::new().background(colors::ACCENT_DARK));
+        badge.insert(Fill::new(colors::ACCENT_DARK));
         badge.child().insert(Text::new("A").color(colors::TEXT));
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, blit_tui::TuiContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut split::State<i32>) -> split::Parts<'a, blit_tui::Platform> {
     let mut view = Split::new(state).begin(ui);
     {
         let divider = view.divider();
         let active = divider.hovered || divider.active;
-        let mut row = divider
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
+        let mut row = divider.ui.layout(center::new());
         row.child()
             .insert(Text::new("⠿").color(if active { colors::ACCENT } else { colors::TEXT_DIM }));
     }
     view
 }
 
-fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
-    let mut view = Scroll::new(state).minimum_thumb_extent(4).begin(ui);
+fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<i32>) -> Ui<'a> {
+    let mut view = Scroll::new(state).min_thumb_extent(4).begin(ui);
     if let Some(bar) = view.scrollbar() {
         scrollbar(bar);
     }
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, blit_tui::TuiContext>) {
+fn scrollbar(mut bar: scroll::Bar<'_, blit_tui::Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(1)));
-    bar.track.insert(Block::new().background(colors::TRACK));
+    bar.track.insert(Fill::new(colors::TRACK));
     let color = if bar.active {
         colors::ACCENT
     } else {
         colors::ACCENT_DARK
     };
-    bar.thumb().insert(Block::new().background(color));
+    bar.thumb().insert(Fill::new(color));
 }
 
 fn panel(background: Color, title: &str) -> Block<'_> {

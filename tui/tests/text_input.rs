@@ -1,29 +1,28 @@
 use std::time::Duration;
 
 use blit::{
-    Point, Size, Tree,
+    Point,
     input::{
         Input,
         TouchPhase::{Down, Move, Up},
     },
 };
 use blit_tui::{
-    RendererConfig, TuiContext, TuiRenderer, Ui,
-    widgets::text_input::{TextInput, TextInputState},
+    Ui,
+    widgets::{TextInput, text_input},
 };
 
 #[test]
 fn selection_ignores_other_contacts() {
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(20).rows(1)));
-    let mut tree = Tree::new(Size::new(20, 1));
-    let mut state = TextInputState::default();
+    let (mut platform, mut tree) = super::setup(20, 1);
+    let mut state = text_input::State::default();
     state.set_value("abcdefghij");
     let mut next = |input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(&mut state).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         (state.cursor, state.anchor)
     };
     next(Input::None);
@@ -51,16 +50,15 @@ fn selection_ignores_other_contacts() {
 fn line_moves_follow_visual_lines() {
     use blit::input::{Key, KeyInput};
 
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(6).rows(3)));
-    let mut tree = Tree::new(Size::new(6, 3));
-    let mut state = TextInputState::default();
+    let (mut platform, mut tree) = super::setup(6, 3);
+    let mut state = text_input::State::default();
     state.set_value("abc def ghi");
-    let mut next = |state: &mut TextInputState, input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+    let mut next = |state: &mut text_input::State, input| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).multiline(true).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         state.cursor
     };
     next(&mut state, Input::None);
@@ -86,16 +84,15 @@ fn line_moves_follow_visual_lines() {
 fn single_line_scroll_clamps_to_text() {
     use blit::input::{Key, KeyInput};
 
-    let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(5).rows(1)));
-    let mut tree = Tree::new(Size::new(5, 1));
-    let mut state = TextInputState::default();
+    let (mut platform, mut tree) = super::setup(5, 1);
+    let mut state = text_input::State::default();
     state.set_value("abcdefghij");
-    let mut next = |state: &mut TextInputState, input| {
-        tree.build(&mut context, Duration::ZERO, input, |mut ui: Ui<'_>| {
+    let mut next = |state: &mut text_input::State, input| {
+        tree.build(&mut platform, Duration::ZERO, input, |mut ui: Ui<'_>| {
             ui.focus();
             TextInput::new(state).build(ui);
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         state.offset.x
     };
     next(&mut state, Input::None);

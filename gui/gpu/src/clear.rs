@@ -1,5 +1,5 @@
-use blit::{LogicalRect, Paint};
-use blit_gui::clear::Clear;
+use blit::LogicalRect;
+use blit_gui::{Paint, clear::Clear};
 use bytemuck::Zeroable;
 
 use crate::{DrawContext, Instance, Pipeline, Renderer, physical_rect};

@@ -39,7 +39,7 @@ blit::builder! {
     }
 }
 
-pub struct TuiRenderer {
+pub struct Renderer {
     columns: usize,
     rows: usize,
     clip: PhysicalRect,
@@ -63,7 +63,7 @@ pub struct TuiRenderer {
     invalidated: bool,
 }
 
-impl TuiRenderer {
+impl Renderer {
     pub fn new(config: RendererConfig) -> Self {
         let RendererConfig {
             columns,
@@ -212,7 +212,7 @@ impl TuiRenderer {
 // text
 //
 
-impl TuiRenderer {
+impl Renderer {
     pub fn text_run(&mut self, text: &str) -> TextRun {
         self.rich_text(text, &[])
     }
@@ -590,7 +590,7 @@ fn column_at(layout: &TextLayout, line_index: usize, byte_offset: usize) -> i32 
         .sum()
 }
 
-impl TuiRenderer {
+impl Renderer {
     fn cell_bounds(&self, area: PhysicalRect) -> (usize, usize, usize, usize) {
         (
             area.x.clamp(0, self.columns as i32) as usize,
@@ -876,8 +876,8 @@ mod tests {
         text::{FrameText, HorizontalAlign, SpanStyle, TextOptions, TextOverflow, VerticalAlign},
     };
 
-    fn renderer(columns: u16, rows: u16) -> TuiRenderer {
-        TuiRenderer::new(RendererConfig::new().columns(columns).rows(rows))
+    fn renderer(columns: u16, rows: u16) -> Renderer {
+        Renderer::new(RendererConfig::new().columns(columns).rows(rows))
     }
 
     #[test]

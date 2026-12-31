@@ -1,11 +1,7 @@
 use alloc::vec::Vec;
 
-use blit::{LogicalRect, Paint, PhysicalRect};
-use blit_gui::{
-    damage::DamageTracker,
-    display_list::DisplayList,
-    mesh::{self},
-};
+use blit::{LogicalRect, PhysicalRect};
+use blit_gui::{Paint, damage::DamageTracker, display_list::DisplayList, mesh};
 
 use super::triangle;
 use crate::{Pixel, PixelBuffer, PixelSpan, RenderStrategy, Renderer, render::DrawContext, strategy::command::Kind};

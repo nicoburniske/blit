@@ -1,10 +1,8 @@
 //! runs blit in a native window
 //!
-//! supports wayland on linux, macos, and windows
+//! supports wayland and x11 on linux, macos, and windows
 //!
 //! implement [`Application`] and pass it to [`run`]
-//!
-//! use [`Session::pump`] when the application owns its loop
 //!
 //! pick a renderer with a feature
 //!
@@ -13,25 +11,23 @@
 //!
 //! # custom context
 //!
-//! wrap [`DesktopContext`] in your own struct, implement [`AsMut<DesktopContext<G>>`](AsMut) and
-//! [`blit::Context`], and forward the [`blit`](blit#context) capability traits your widgets use
+//! wrap [`Platform`] in your own struct and implement [`blit::Context`] with
+//! `type Platform = Platform<G>`
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!("blit-desktop currently supports Linux, macOS, and Windows only");
 
-pub use blit_executor::{Borrow, Project, TaskCx, TaskId, TaskScope};
+pub use blit_executor as executor;
 pub use winit;
 
-pub use self::{
-    context::DesktopContext,
-    event_loop::{Session, run},
-};
+pub use self::{event_loop::run, platform::Platform, text_input::TextInput};
 
 mod clipboard;
-mod context;
 #[cfg(feature = "cpu")]
 pub mod cpu;
 mod event_loop;
+mod platform;
+pub mod text_input;
 #[cfg(feature = "wgpu")]
 pub mod wgpu;
 
@@ -50,7 +46,7 @@ use winit::{
 
 pub type GraphicsError = Box<dyn Error>;
 
-pub trait GraphicsBackend: blit_gui::Context + 'static {
+pub trait GraphicsBackend: 'static {
     fn create_image(&mut self, data: ImageData) -> ImageHandle;
 
     fn resize(&mut self, size: PhysicalSize<u32>) -> Result<(), GraphicsError>;
@@ -92,7 +88,7 @@ impl<T> EventLoopProxy<T> {
             .send_event(event_loop::Event::Input(input))
             .map_err(|error| match error.0 {
                 event_loop::Event::Input(input) => EventLoopClosed(input),
-                event_loop::Event::TasksReady | event_loop::Event::Paste(_) => unreachable!(),
+                event_loop::Event::TasksReady => unreachable!(),
             })
     }
 }
@@ -100,7 +96,7 @@ impl<T> EventLoopProxy<T> {
 pub trait Application: Sized + 'static {
     type Input: Send + 'static;
     type Graphics: GraphicsBackend;
-    type Context: blit::Context<Scalar = f32> + AsMut<DesktopContext<Self::Graphics>>;
+    type Context: blit::Context<Scalar = f32, Platform = Platform<Self::Graphics>>;
 
     /// receives a value sent through the [`EventLoopProxy`]
     fn input(&mut self, input: Self::Input);

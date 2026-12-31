@@ -106,11 +106,11 @@ fn keyboard_respects_moved_floor_and_pointer_hits() {
 #[derive(Clone, Copy)]
 struct Hover;
 
-impl<C: Context> Interact<C> for Hover {
+impl Interact<f32> for Hover {
     type State = ();
     type Response = bool;
 
-    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> bool {
         cx.hovered()
     }
 }
@@ -119,15 +119,15 @@ impl<C: Context> Interact<C> for Hover {
 #[derive(Clone, Copy)]
 struct CaptureEnded;
 
-impl<C: Context> Interact<C> for CaptureEnded {
+impl Interact<f32> for CaptureEnded {
     type State = ();
     type Response = bool;
 
-    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> bool {
         cx.contacts().any(|contact| contact.phase == Ended && contact.owned)
     }
 
-    fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
+    fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, f32>) {
         for contact in cx.contacts() {
             if contact.phase == Ended {
                 cx.capture(contact.id);
@@ -140,11 +140,11 @@ impl<C: Context> Interact<C> for CaptureEnded {
 #[derive(Clone, Copy)]
 struct Wheel;
 
-impl<C: Context> Interact<C> for Wheel {
+impl Interact<f32> for Wheel {
     type State = ();
     type Response = Option<Point<f32>>;
 
-    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> Option<Point<f32>> {
+    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> Option<Point<f32>> {
         let event = cx.scroll()?;
         cx.capture_scroll();
         Some(event.delta)
@@ -155,7 +155,7 @@ impl<C: Context> Interact<C> for Wheel {
 #[derive(Clone, Copy)]
 struct Pinch;
 
-impl<C: Context<Scalar = f32>> Interact<C> for Pinch {
+impl Interact<f32> for Pinch {
     type State = ();
     type Response = Option<f32>;
 
@@ -290,7 +290,7 @@ fn gesture_state_lives_while_requested() {
     #[derive(Clone, Copy)]
     struct Count;
 
-    impl<C: Context<Scalar = f32>> Interact<C> for Count {
+    impl Interact<f32> for Count {
         type State = [u64; 32];
         type Response = u64;
 
@@ -405,7 +405,7 @@ fn kind_requested_twice_keeps_one_slot() {
     #[derive(Clone, Copy)]
     struct Count;
 
-    impl<C: Context<Scalar = f32>> Interact<C> for Count {
+    impl Interact<f32> for Count {
         type State = ();
         type Response = ();
 
@@ -709,7 +709,7 @@ fn compacting_state_preserves_surviving_interactions() {
     #[derive(Clone, Copy)]
     struct Large(u64);
 
-    impl<C: Context<Scalar = f32>> Interact<C> for Large {
+    impl Interact<f32> for Large {
         type State = [u64; 8];
         type Response = (u64, u64);
 
@@ -754,15 +754,15 @@ fn capture_takes_contact_from_descendants_and_ancestors() {
     #[derive(Clone, Copy)]
     struct Take(bool);
 
-    impl<C: Context> Interact<C> for Take {
+    impl Interact<f32> for Take {
         type State = ();
         type Response = bool;
 
-        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+        fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> bool {
             cx.contacts().next().is_some()
         }
 
-        fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
+        fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, f32>) {
             if !self.0 {
                 return;
             }
@@ -801,4 +801,23 @@ fn capture_takes_contact_from_descendants_and_ancestors() {
         assert_eq!(step(pointer(Some(touch), Move, [30.0, 10.0])), moved);
         step(pointer(Some(touch), Up, [30.0, 10.0]));
     }
+}
+
+#[test]
+fn focus_change_during_settle_requests_another_frame() {
+    let (mut tree, mut context) = tree(Size::uniform(200.0));
+    let focus = Cell::new(false);
+    let build = |mut ui: Ui<'_>| {
+        if focus.replace(false) {
+            ui.focus();
+        }
+        ui.focused()
+    };
+    assert!(!render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), Some(Duration::ZERO));
+    focus.set(true);
+    assert!(!render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), Some(Duration::ZERO));
+    assert!(render(&mut tree, &mut context, &build));
+    assert_eq!(tree.next_wake(), None);
 }

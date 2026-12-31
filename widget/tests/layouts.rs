@@ -1,21 +1,28 @@
 use std::time::Duration;
 
 use blit::{
-    Constraints, Content, Context, Easing, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui, input::Input,
+    Constraints, Content, Context, Easing, Fit, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
+    input::{Input, TouchPhase},
 };
-use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap};
-
-#[derive(Default)]
-struct TestContext;
-
-impl Context for TestContext {
-    type Scalar = f32;
-}
+use blit_widget::{
+    Resize, Split,
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap},
+    resize, split,
+};
 
 struct Cells;
 
 impl Context for Cells {
     type Scalar = i32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 }
 
 fn area<C: Context>(tree: &Tree<C>, key: impl Key) -> Option<Rect<C::Scalar>> {
@@ -62,7 +69,7 @@ impl<C: Context> Content<C> for ResponsiveContent {
 fn absolute_percentages_use_the_target() {
     let mut tree = Tree::new(Size::new(10.0, 4.0));
     let id = 1000;
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut root = ui.layout(()).pad(Sides {
             left: 2.0,
             right: 2.0,
@@ -118,9 +125,9 @@ fn absolute_flips_then_clamps_into_the_screen() {
 #[test]
 fn flex_remeasures_constraint_dependent_content() {
     let mut tree = Tree::new(Size::new(5.0, 10.0));
-    let mut context = TestContext;
+    let mut context = ();
     let child = 1002;
-    layout_frame(&mut tree, &mut context, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut context, |ui: Ui<'_, ()>| {
         let mut row = ui.layout(flex::row().align(Align::Start));
         row.child()
             .key(Scope::ROOT, child)
@@ -138,7 +145,7 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
         let fixed = 1004;
         let fit = 1005;
         let height = Constraints::new().height(6.0);
-        layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+        layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
             if wrapping {
                 let mut row = ui.layout(wrap::horizontal());
                 row.child()
@@ -189,20 +196,20 @@ fn parent_items_allocate_and_component_bounds_constrain_each_axis() {
 fn explicit_items_and_grid_accept_custom_layouts() {
     struct Plain;
 
-    impl blit::Layout<TestContext> for Plain {
+    impl blit::Layout<()> for Plain {
         type Item = ();
 
-        fn fit(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis) -> blit::Fit<f32> {
+        fn fit(&self, _: &mut blit::LayoutCx<'_, ()>, _: blit::Axis) -> blit::Fit<f32> {
             blit::Fit::exact(10.0)
         }
 
-        fn distribute(&self, _: &mut blit::LayoutCx<'_, TestContext>, _: blit::Axis, _: f32) {}
+        fn distribute(&self, _: &mut blit::LayoutCx<'_, ()>, _: blit::Axis, _: f32) {}
     }
 
     for use_grid in [false, true] {
         let child = 1006;
         let mut tree = Tree::new(Size::uniform(100.0));
-        layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+        layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
             if use_grid {
                 ui.layout(grid::new(1)).child().key(Scope::ROOT, child).layout(Plain);
             } else {
@@ -225,7 +232,7 @@ fn flex_cross_grow_uses_fit_siblings_under_loose_constraints() {
     let mut tree = Tree::new(Size::new(100.0, 100.0));
     let header = 1007;
     let body = 1008;
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut column = ui.layout(flex::column().align(Align::Stretch));
         {
             let mut row = column.child().key(Scope::ROOT, header).layout(flex::row());
@@ -253,6 +260,15 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
 
     impl Context for CountContext {
         type Scalar = f32;
+        type Platform = Self;
+
+        fn platform(&self) -> &Self {
+            self
+        }
+
+        fn platform_mut(&mut self) -> &mut Self {
+            self
+        }
     }
 
     struct CountedFlex(flex::Layout<f32>, usize);
@@ -353,10 +369,10 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
 
     struct UnboundedCross(Axis, f32);
 
-    impl Layout<TestContext> for UnboundedCross {
+    impl Layout<()> for UnboundedCross {
         type Item = ();
 
-        fn fit(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis) -> blit::Fit<f32> {
+        fn fit(&self, cx: &mut LayoutCx<'_, ()>, axis: Axis) -> blit::Fit<f32> {
             let child = cx.children().next().unwrap();
             let fit = cx.fit(child, axis);
             if axis == self.0.other() {
@@ -366,7 +382,7 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
             }
         }
 
-        fn distribute(&self, cx: &mut LayoutCx<'_, TestContext>, axis: Axis, extent: f32) {
+        fn distribute(&self, cx: &mut LayoutCx<'_, ()>, axis: Axis, extent: f32) {
             let child = cx.children().next().unwrap();
             if axis == self.0.other() {
                 cx.set_extent(child, cx.fit(child, axis).natural.max(self.1));
@@ -389,7 +405,7 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
                     Sizing::grow(),
                 ] {
                     let mut tree = Tree::new(Size::new(100.0, 80.0));
-                    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+                    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
                         let mut outer = ui.layout(UnboundedCross(axis, minimum));
                         let mut flex = outer.child().layout(flex::new(axis)).pad(2.0);
                         for (id, main, sizing) in [
@@ -422,10 +438,10 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
 #[test]
 fn flex_distributes_growing_space() {
     let mut tree = Tree::new(Size::new(100.0, 20.0));
-    let mut context = TestContext;
+    let mut context = ();
     let fixed = 1014;
     let grow = 1015;
-    layout_frame(&mut tree, &mut context, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut context, |ui: Ui<'_, ()>| {
         let mut row = ui.layout(flex::row().gap(4.0));
         row.child()
             .key(Scope::ROOT, fixed)
@@ -444,7 +460,7 @@ fn flex_distributes_growing_space() {
 fn flex_respects_growth_caps() {
     let mut tree = Tree::new(Size::new(15.0, 1.0));
     let ids = [1016, 1017, 1018];
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut row = ui.layout(flex::row().align(Align::Start));
         let sizing = [
             Sizing::Grow { min: 0.0, max: 2.0 },
@@ -467,7 +483,7 @@ fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
     let animated = 1019;
     let sibling = 1020;
     let mut render = |extent, time| {
-        tree.build(&mut TestContext, time, Input::None, |ui: Ui<'_, TestContext>| {
+        tree.build(&mut (), time, Input::None, |ui: Ui<'_, ()>| {
             let mut row = ui.layout(flex::row());
             row.child()
                 .key(Scope::ROOT, animated)
@@ -480,7 +496,7 @@ fn flex_size_motion_preserves_exact_overflow_and_reflows_siblings() {
                 .item(flex::item().width(1.0).height(1.0))
                 .insert(BoxContent(Size::ZERO));
         });
-        tree.layout(&mut TestContext);
+        tree.layout(&mut ());
         (area(&tree, animated).unwrap().size(), area(&tree, sibling).unwrap().x)
     };
 
@@ -526,7 +542,7 @@ fn wrap_grows_each_run_and_stretches_cross_grow() {
     let mut tree = Tree::new(Size::new(11.0, 10.0));
     let wrap_id = 1025;
     let ids = [1026, 1027, 1028];
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut root = ui.layout(flex::row().align(Align::Start));
         let mut wrap = root
             .child()
@@ -588,7 +604,7 @@ fn wrap_shrinkwraps_animated_target_runs() {
     let wrap_id = 1029;
     let child_ids = [1030, 1031];
     let mut render = |extent, time| {
-        tree.build(&mut TestContext, time, Input::None, |ui: Ui<'_, TestContext>| {
+        tree.build(&mut (), time, Input::None, |ui: Ui<'_, ()>| {
             let mut root = ui.layout(flex::column().align(Align::Start));
             let mut wrap = root.child().key(Scope::ROOT, wrap_id).layout(wrap::horizontal());
             for id in child_ids {
@@ -600,7 +616,7 @@ fn wrap_shrinkwraps_animated_target_runs() {
                     .insert(BoxContent(Size::ZERO));
             }
         });
-        tree.layout(&mut TestContext);
+        tree.layout(&mut ());
         let wrap = area(&tree, wrap_id).unwrap();
         let child = area(&tree, child_ids[1]).unwrap();
         [wrap.width, child.x, child.y]
@@ -649,7 +665,7 @@ fn parent_percentages_apply_once_before_padding() {
     let mut tree = Tree::new(Size::new(20.0, 10.0));
     let percent = 1032;
     let container = 1033;
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut outer = ui.layout(flex::row());
         let mut fit = outer
             .child()
@@ -670,7 +686,7 @@ fn spanning_grid_sizes_spanning_items() {
     let mut tree = Tree::new(Size::new(100.0, 40.0));
     let wide = 1034;
     let layout = grid::new(3).gap(2.0);
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut grid = ui.layout(layout);
         grid.child()
             .key(Scope::ROOT, wide)
@@ -749,7 +765,7 @@ fn vertical_wrap_relayouts_in_one_frame() {
     let mut tree = Tree::new(Size::new(200.0, 100.0));
     let vwrap = 1041;
     for _ in 0..2 {
-        layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+        layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
             let mut col = ui.layout(flex::column());
             col.child().insert(BoxContent(Size::new(10.0, 30.0)));
             let mut wrap = col
@@ -770,7 +786,7 @@ fn vertical_wrap_relayouts_in_one_frame() {
 
 #[test]
 fn deep_nesting_and_nested_grids_stay_linear() {
-    fn build_nested_grid(mut ui: Ui<'_, TestContext>, depth: usize) {
+    fn build_nested_grid(mut ui: Ui<'_, ()>, depth: usize) {
         if depth == 0 {
             ui.insert(BoxContent(Size::new(10.0, 10.0)));
             return;
@@ -781,9 +797,7 @@ fn deep_nesting_and_nested_grids_stay_linear() {
     }
 
     let mut tree = Tree::new(Size::new(200.0, 200.0));
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
-        build_nested_grid(ui, 16)
-    });
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| build_nested_grid(ui, 16));
     assert_eq!(tree.area(blit::Id::ROOT), Some(Rect::new(0.0, 0.0, 200.0, 200.0)));
 }
 
@@ -800,7 +814,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Content<C> for ShrinkContent<T> {
 fn flex_shrink_grow_and_clip_minimums() {
     // fit overflow shrinks widest first down to min and reserves space for trailing fixed items
     let mut tree = Tree::new(Size::new(300.0, 40.0));
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut row = ui.layout(flex::row());
         row.child()
             .key(Scope::ROOT, 1)
@@ -837,7 +851,7 @@ fn flex_shrink_grow_and_clip_minimums() {
     // grow splits by weight when spacious and floors at content min when tight
     for (width, expected) in [(300.0, (150.0, 150.0)), (80.0, (30.0, 50.0))] {
         tree.set_size(Size::new(width, 40.0));
-        layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+        layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
             let mut row = ui.layout(flex::row());
             row.child()
                 .key(Scope::ROOT, 1)
@@ -853,7 +867,7 @@ fn flex_shrink_grow_and_clip_minimums() {
 
     // clipped container drops content min to its padding so siblings stay onscreen
     tree.set_size(Size::new(200.0, 40.0));
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut row = ui.layout(flex::row());
         {
             let mut inner = row
@@ -875,7 +889,7 @@ fn flex_shrink_grow_and_clip_minimums() {
 #[test]
 fn center_layout() {
     let mut tree = Tree::new(Size::new(200.0, 100.0));
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut root = ui.layout(center::new());
         root.child()
             .key(Scope::ROOT, 1)
@@ -887,9 +901,78 @@ fn center_layout() {
     assert_eq!(area(&tree, 2), Some(Rect::new(70.0, 35.0, 60.0, 30.0)));
 
     tree.set_size(Size::new(30.0, 20.0));
-    layout_frame(&mut tree, &mut TestContext, |ui: Ui<'_, TestContext>| {
+    layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
         let mut root = ui.layout(center::new());
         root.child().key(Scope::ROOT, 1).insert(ResponsiveContent);
     });
     assert_eq!(area(&tree, 1), Some(Rect::new(10.0, 9.5, 10.0, 1.0)));
+}
+
+#[test]
+fn split_respects_pane_min_and_max_without_overlap() {
+    let mut tree = Tree::new(Size::new(160.0, 100.0));
+    let mut state = split::State::new();
+    let mut run = |width, extent, a, b| {
+        tree.set_size(Size::new(width, 100.0));
+        state.extent = extent;
+        let ids = layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
+            let mut parts = Split::new(&mut state).divider_extent(10.0).begin(ui);
+            let first = parts.first().constrain(a).id();
+            let div = parts.divider().ui.id();
+            let second = parts.second().constrain(b).id();
+            [first, div, second]
+        });
+        ids.map(|id| {
+            let r = tree.area(id).unwrap();
+            (r.x, r.width)
+        })
+    };
+
+    let min100 = Constraints::new().min(Size::new(100.0, 0.0));
+    let max = |w| Constraints::new().max(Size::new(w, f32::INFINITY));
+    assert_eq!(
+        run(160.0, None, min100, min100),
+        [(0.0, 100.0), (100.0, 10.0), (110.0, 100.0)]
+    );
+    assert_eq!(
+        run(310.0, Some(250.0), max(120.0), Constraints::new()),
+        [(0.0, 120.0), (120.0, 10.0), (130.0, 180.0)]
+    );
+    assert_eq!(
+        run(310.0, Some(100.0), Constraints::new(), max(80.0)),
+        [(0.0, 220.0), (220.0, 10.0), (230.0, 80.0)]
+    );
+}
+
+#[test]
+fn resize_horizontal_drag_preserves_unwrapped_height() {
+    let mut tree = crate::new_tree();
+    let mut state = resize::State::new().width(120.0).height(40.0);
+    let mut send = |input| {
+        let id = crate::step(&mut tree, Duration::ZERO, input, |ui| {
+            let mut root = ui.layout(flex::column());
+            let ui = root.child().ui();
+            let id = ui.id();
+            let mut view = Resize::new(&mut state).grip_size(Size::uniform(10.0)).begin(ui);
+            while view.next_grip().is_some() {}
+            view.content().measure(|_, max| {
+                let height = if max.width.unwrap_or(120.0) < 80.0 { 80.0 } else { 40.0 };
+                Fit::new(Size::new(20.0, height), Size::new(120.0, height))
+            });
+            id
+        });
+        tree.area(id).unwrap().size()
+    };
+
+    assert_eq!(send(Input::None), Size::new(120.0, 40.0));
+    send(crate::pointer(None, TouchPhase::Down, 115.0, 20.0));
+    send(crate::pointer(None, TouchPhase::Move, 55.0, 20.0));
+    assert_eq!(
+        send(crate::pointer(None, TouchPhase::Move, 50.0, 20.0)),
+        Size::new(55.0, 80.0)
+    );
+    assert_eq!(
+        send(crate::pointer(None, TouchPhase::Move, 115.0, 20.0)),
+        Size::new(120.0, 40.0)
+    );
 }

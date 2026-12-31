@@ -1,8 +1,9 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem::size_of, ops::Range, ptr::NonNull};
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2, ScratchBuffer};
+use blit::{LogicalRect, PhysicalRect, Scale2, ScratchBuffer};
 use blit_gui::{
+    Paint,
     color::Color,
     damage::DamageTracker,
     display_list::DisplayList,

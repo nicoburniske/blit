@@ -13,12 +13,13 @@ use blit_gui::{
 };
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 use blit_widget::{
+    Scroll,
     layout::{
         Sizing,
         absolute::{self, Anchor},
         flex, grid,
     },
-    scroll::{Scroll, ScrollState},
+    scroll,
 };
 
 #[global_allocator]
@@ -181,12 +182,12 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
     let mut renderer = make_renderer(1024, 1024 * 1024).damage_tracker(damage);
     *renderer.buffer_mut() = VecBuffer::new(SIZE.0 as usize, SIZE.1 as usize);
     let mut tree = Tree::new(LogicalSize::new(SIZE.0, SIZE.1));
-    let mut state = ScrollState::new();
+    let mut state = scroll::State::new();
     let labels: Vec<String> = (0..40).map(|i| format!("setting {i:02}")).collect();
     let label = TextStyle::new().size(16.0).color(Color::rgb(230, 232, 238));
     let draw = |tree: &mut Tree<_>,
                 renderer: &mut Renderer<VecBuffer<Xrgb8888>, Scanline, D>,
-                state: &mut ScrollState<f32>,
+                state: &mut scroll::State<f32>,
                 age: u8| {
         tree.build(renderer, Duration::ZERO, Input::None, |ui: Ui<'_, _>| {
             let mut root = ui.layout(flex::column().gap(8.0)).pad(12.0);
@@ -254,7 +255,7 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
                             path.path()
                                 .fill(Color::rgb(255, 255, 255))
                                 .stroke(Stroke::new(2.5).cap(Cap::Round).join(Join::Round))
-                                .paint(cx.context_mut());
+                                .paint(cx.platform_mut());
                         });
                     }
                     // button

@@ -3,9 +3,9 @@
 use alloc::{boxed::Box, rc::Rc};
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, LogicalRect, Paint, PhysicalRect, Rect, Scale2, Sides, Size, Ui};
+use blit::{Content, LogicalRect, PhysicalRect, Rect, Scale2, Sides, Size, Ui};
 
-use crate::color::Color;
+use crate::{Paint, color::Color};
 
 blit::builder! {
     /// image drawn into a layout area
@@ -28,7 +28,8 @@ blit::builder! {
 
 impl<C> Content<C> for Image
 where
-    C: Paint<Self, Scalar = f32>,
+    C: blit::Context<Scalar = f32>,
+    C::Platform: Paint<Self>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         let pixels = self.image.size();
@@ -49,7 +50,7 @@ where
         } else {
             ui.fit(blit::Fit::loose(size));
         }
-        ui.paint(move |cx, area| cx.context_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }
 }
 

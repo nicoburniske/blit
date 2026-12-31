@@ -1,6 +1,6 @@
 use blit::{Content, Ui};
 
-use crate::TuiContext;
+use crate::Platform;
 
 blit::builder! {
     /// tints previously painted cells without replacing their text
@@ -14,15 +14,11 @@ blit::builder! {
 
 impl<C> Content<C> for Tint
 where
-    C: blit::Context<Scalar = i32> + AsMut<TuiContext>,
+    C: blit::Context<Scalar = i32, Platform = Platform>,
 {
     fn insert(self, ui: &mut Ui<'_, C>) {
         ui.paint(move |cx, area| {
-            cx.context_mut()
-                .as_mut()
-                .renderer
-                .cells(area)
-                .tint(self.color, self.opacity);
+            cx.platform_mut().renderer.cells(area).tint(self.color, self.opacity);
         });
     }
 }

@@ -1,6 +1,6 @@
 use std::{cell::Cell, hint::black_box, time::Duration};
 
-use blit::{Context, Interact, InteractCx, Layout, LayoutCx, Scope, Size, Tree, Ui, input::Input};
+use blit::{Interact, InteractCx, Layout, LayoutCx, Scope, Size, Tree, Ui, input::Input};
 
 fn main() {
     divan::main()
@@ -217,11 +217,11 @@ impl Layout<()> for Stack {
 #[derive(Clone, Copy)]
 struct Hover;
 
-impl<C: Context> Interact<C> for Hover {
+impl Interact<f32> for Hover {
     type State = ();
     type Response = bool;
 
-    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> bool {
         cx.hovered()
     }
 }

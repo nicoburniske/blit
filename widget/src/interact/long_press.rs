@@ -1,6 +1,6 @@
 use core::time::Duration;
 
-use blit::{CaptureCx, ContactId, Context, InteractCx, Phase, builder};
+use blit::{CaptureCx, ContactId, InteractCx, Phase, Scalar, builder};
 
 use super::Trigger;
 
@@ -25,11 +25,11 @@ pub struct Response {
     pub contact: Option<ContactId>,
 }
 
-impl<C: Context> blit::Interact<C> for Interact {
+impl<T: Scalar> blit::Interact<T> for Interact {
     type State = (Option<ContactId>, bool);
     type Response = Response;
 
-    fn capture(&self, (pending, active): &mut Self::State, cx: &mut CaptureCx<'_, C::Scalar>) {
+    fn capture(&self, (pending, active): &mut Self::State, cx: &mut CaptureCx<'_, T>) {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }
@@ -54,7 +54,7 @@ impl<C: Context> blit::Interact<C> for Interact {
         }
     }
 
-    fn update(&self, (pending, active): &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Response {
+    fn update(&self, (pending, active): &mut Self::State, cx: &mut InteractCx<'_, T>) -> Response {
         let was_active = *active;
         let Some(contact) = cx.contacts().find(|contact| contact.owned) else {
             *active = false;

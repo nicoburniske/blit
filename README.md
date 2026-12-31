@@ -39,10 +39,12 @@ use blit::{KeyRoute, Sides};
 use blit_tui::{
     Ui,
     color::Color,
+    text::{Text, TextAttributes},
+    widgets::{Block, Fill, block::Border},
+};
+use blit_widget::{
     interact,
     layout::{Align, center, flex},
-    text::{Text, TextAttributes},
-    widgets::block::{Block, Border},
 };
 
 fn main() -> std::io::Result<()> {
@@ -54,15 +56,17 @@ fn main() -> std::io::Result<()> {
         // keyboard events route declaratively
         let quit = ui.keyboard(KeyRoute::Global, "q");
         if quit.is_some() {
-            ui.context_mut().quit = true;
+            ui.platform_mut().quit = true;
         }
 
-        // layouts arrange children, pad insets them
+        // layouts arrange children, block insets and clips inside its border
         let mut root = ui.layout(center::new());
-        let mut card = root.child().layout(flex::column().gap(1).align(Align::Center)).pad(1);
+        let mut card = Block::new()
+            .border(Border::new(Color::BLUE))
+            .begin(root.child().ui())
+            .layout(flex::column().gap(1).align(Align::Center));
 
         // insert draws content on the node itself
-        card.insert(Block::new().border(Border::new(Color::BLUE)));
         card.child()
             .insert(Text::new("hello from blit!").attributes(TextAttributes::BOLD));
 
@@ -89,7 +93,7 @@ fn button(mut ui: Ui<'_>, label: &str) -> bool {
     let color = if press.hovered { Color::LIGHT_BLUE } else { Color::BLUE };
 
     let mut button = ui.layout(flex::row()).pad(Sides::x(1));
-    button.insert(Block::new().background(color));
+    button.insert(Fill::new(color));
     button.child().insert(Text::new(label).color(Color::BLACK));
     press.clicked
 }
@@ -100,13 +104,13 @@ fn button(mut ui: Ui<'_>, label: &str) -> bool {
 tui:
 
 ```sh
-cargo add blit-ui blit-tui
+cargo add blit-ui blit-widget blit-tui
 ```
 
 desktop (pick `cpu` or `wgpu`):
 
 ```sh
-cargo add blit-ui blit-gui blit-gui-widget blit-text-parley
+cargo add blit-ui blit-widget blit-gui blit-text-parley
 cargo add blit-desktop --features cpu
 ```
 
@@ -117,14 +121,13 @@ cargo add blit-desktop --features cpu
 - `blit-ui`: the core
 - `blit-widget`: layouts, widgets and interactions
 - `blit-tui`: runs blit in a terminal
-- `blit-desktop`: runs blit in a native window (macos + wayland)
+- `blit-desktop`: runs blit in a native window (linux, macos, windows)
 
 for custom backends:
 
 - `blit-gui`: 2d drawing commands
 - `blit-cpu` and `blit-wgpu`: renderers for `blit-gui`
 - `blit-text-parley`: text layout with parley
-- `blit-gui-widget`: widgets that need `blit-gui`, like text input
 
 ## acknowledgments
 

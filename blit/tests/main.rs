@@ -40,6 +40,15 @@ use Command::{Paint, PopClip, PushClip};
 
 impl Context for TestContext {
     type Scalar = f32;
+    type Platform = Self;
+
+    fn platform(&self) -> &Self {
+        self
+    }
+
+    fn platform_mut(&mut self) -> &mut Self {
+        self
+    }
 
     fn duplicate_key(&mut self, _: Scope, _: u64, location: &'static std::panic::Location<'static>) {
         self.duplicates.push(location.line());
@@ -61,7 +70,7 @@ struct SeenContact {
     delta: Point<f32>,
 }
 
-impl<C: Context<Scalar = f32>> Interact<C> for Watch {
+impl Interact<f32> for Watch {
     type State = ();
     /// each contact with whether this interaction captured it
     type Response = [Option<(SeenContact, bool)>; 2];

@@ -1,23 +1,24 @@
-use blit::{KeyboardEvent, Paint, Sides, StrSource, Ui};
-pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
-pub type TextInputState = blit_widget::text_input::State<i32>;
+use blit::{KeyboardEvent, Sides, StrSource, Ui};
+pub use blit_widget::text_input::{Edit, Response, default_keymap};
 
 use crate::{
-    TuiContext,
+    Platform,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRequest, TextWrap},
 };
+
+pub type State = blit_widget::text_input::State<i32>;
 
 blit::builder! {
     /// single or multiline text editing with configurable keyboard bindings
     ///
     /// [`Self::keymap`] overrides [`default_keymap`] and receives [`Self::multiline`].
     /// return `None` to let an event bubble.
-    /// the edited text lives in [`TextInputState`]
+    /// the edited text lives in [`State`]
     /// only the text, selection, and caret are painted so callers draw any frame behind it
     pub struct TextInput<'a> {
-        new(state: &'a mut TextInputState),
+        new(state: &'a mut State),
         multiline: bool = false,
         keymap: fn(KeyboardEvent<'_>, bool) -> Option<Edit> = default_keymap,
         #[into]
@@ -33,9 +34,9 @@ blit::builder! {
 }
 
 impl TextInput<'_> {
-    pub fn build<C>(self, mut ui: Ui<'_, C>) -> TextInputResponse
+    pub fn build<C>(self, mut ui: Ui<'_, C>) -> Response
     where
-        C: blit::Context<Scalar = i32> + blit_widget::Clipboard + Paint<FrameText> + AsMut<TuiContext>,
+        C: blit::Context<Scalar = i32, Platform = Platform>,
     {
         let Self {
             state,
@@ -60,22 +61,24 @@ impl TextInput<'_> {
             multiline,
             keymap,
             padding,
-            |cx, text| cx.as_mut().renderer.text_run(text),
-            |cx, run, area, offset, position| {
+            |platform, text| platform.renderer.text_run(text),
+            |platform, run, area, offset, position| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.offset_at_position(area, &request, position)
+                platform.renderer.offset_at_position(area, &request, position)
             },
-            |cx, run, area, offset, cursor, upstream| {
+            |platform, run, area, offset, cursor, upstream| {
                 let request = TextRequest::new(run).offset(offset).options(options);
-                cx.as_mut().renderer.caret_rect(area, &request, cursor, upstream)
+                platform.renderer.caret_rect(area, &request, cursor, upstream)
             },
+            |platform, text| platform.copy = Some(text.into()),
+            |_| {},
         );
         let display = if state.value().is_empty() {
             let placeholder = ui.scratch().str(placeholder);
             if placeholder.is_empty() {
                 text
             } else {
-                ui.context_mut().as_mut().renderer.text_run(&placeholder)
+                ui.platform_mut().renderer.text_run(&placeholder)
             }
         } else {
             text
@@ -84,7 +87,7 @@ impl TextInput<'_> {
         let pad = padding.size();
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0));
-            let mut fit = cx.as_mut().renderer.measure(display, max_width, options);
+            let mut fit = cx.platform_mut().renderer.measure(display, max_width, options);
             fit.min.width = 0;
             if multiline {
                 fit.min.height = 0;
@@ -93,7 +96,7 @@ impl TextInput<'_> {
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();
-            let renderer = &mut cx.context_mut().as_mut().renderer;
+            let renderer = &mut cx.platform_mut().renderer;
             let area = area.inset(padding);
             let request = TextRequest::new(text).offset(offset).options(options);
             let (start, end) = (cursor.min(anchor), cursor.max(anchor));
@@ -120,7 +123,7 @@ impl TextInput<'_> {
                 .attributes(attributes)
                 .offset(offset)
                 .options(options);
-            cx.context_mut().paint(area, &text);
+            renderer.paint_text(area, &text);
         });
         response
     }

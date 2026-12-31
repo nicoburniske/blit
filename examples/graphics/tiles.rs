@@ -1,7 +1,7 @@
 use std::f32::consts::TAU;
 
-use blit::{HasFrameStore, Paint};
-use blit_gui::mesh;
+use blit::HasFrameStore;
+use blit_gui::{Paint, mesh};
 
 use super::*;
 
@@ -18,8 +18,8 @@ impl View {
             let mut order = cx.scratch().alloc(81);
             order.extend(0..81);
             order.sort_unstable_by_key(|index| index / 9 + index % 9);
-            let context = cx.context_mut();
-            let mut vertices = context.store_mut().slice(81 * 12);
+            let platform = cx.platform_mut();
+            let mut vertices = platform.store_mut().slice(81 * 12);
             vertices.extend((0..81 * 12).map(|index| {
                 let block = index / 12;
                 let (row, column) = ((block / 9) as f32, (block % 9) as f32);
@@ -59,14 +59,14 @@ impl View {
                 MeshVertex::new(x, y, Color::rgb(rgb[0], rgb[1], rgb[2]))
             }));
             let vertices = vertices.finish();
-            let mut indices = context.store_mut().slice(81 * 18);
+            let mut indices = platform.store_mut().slice(81 * 18);
             indices.extend((0..81 * 18).map(|index| {
                 let block = order[index as usize / 18];
                 let face = index % 18 / 6;
                 block * 12 + face * 4 + [0, 1, 2, 0, 2, 3][index as usize % 6]
             }));
             let indices = indices.finish();
-            context.paint(area, &mesh::FrameMesh { vertices, indices });
+            platform.paint(area, &mesh::FrameMesh { vertices, indices });
         });
     }
 }

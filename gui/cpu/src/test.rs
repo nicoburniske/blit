@@ -4,8 +4,9 @@ use core::{
     ops::Range,
 };
 
-use blit::{HasFrameStore, LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{HasFrameStore, LogicalRect, PhysicalRect, Scale2};
 use blit_gui::{
+    Paint,
     clear::Clear,
     color::Color,
     display_list::Compare,
@@ -664,7 +665,7 @@ fn shadow_masks_are_lazy_and_shared_until_frame_end() {
 }
 
 #[test]
-fn widgets_record_into_the_renderer_context() {
+fn widgets_record_into_the_renderer() {
     use core::time::Duration;
 
     use blit::{LogicalSize, Tree, input::Input};

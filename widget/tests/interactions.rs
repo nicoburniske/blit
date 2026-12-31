@@ -1,64 +1,20 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Slop, Tree, Ui,
+    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Ui,
     input::{
-        Input, Modifiers, MouseButton, ScrollPhase,
-        TouchPhase::{self, Cancel, Down, Move, Up},
+        Input, Modifiers, ScrollPhase,
+        TouchPhase::{Cancel, Down, Move, Up},
     },
 };
 use blit_widget::{
-    interact::{self, drag, scroll},
+    Scroll,
+    interact::{self, drag},
     layout::rect,
-    scroll::{Scroll, ScrollState},
+    scroll,
 };
 
-struct TestContext;
-
-impl blit::Context for TestContext {
-    type Scalar = f32;
-}
-
-fn new_tree() -> Tree<TestContext> {
-    let mut tree = Tree::new(Size::uniform(200.0));
-    tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
-    tree
-}
-
-fn step<O>(
-    tree: &mut Tree<TestContext>,
-    time: Duration,
-    input: Input<f32>,
-    mut build: impl FnMut(Ui<'_, TestContext>) -> O,
-) -> O {
-    let mut output = None;
-    tree.build(&mut TestContext, time, input, |ui| output = Some(build(ui)));
-    tree.layout(&mut TestContext);
-    output.unwrap()
-}
-
-fn pointer(id: Option<u64>, phase: TouchPhase, x: f32, y: f32) -> Input<f32> {
-    let position = Point::new(x, y);
-    match (id, phase) {
-        (Some(id), phase) => Input::Touch { id, position, phase },
-        (None, Down) => Input::MouseDown {
-            position,
-            button: MouseButton::Primary,
-            modifiers: Modifiers::NONE,
-        },
-        (None, Move) => Input::MouseMove {
-            position,
-            modifiers: Modifiers::NONE,
-        },
-        (None, Up) => Input::MouseUp {
-            position,
-            button: MouseButton::Primary,
-            modifiers: Modifiers::NONE,
-            leave: false,
-        },
-        (None, Cancel) => Input::Cancel,
-    }
-}
+use super::{new_tree, pointer, step};
 
 fn wheel(position: Point<f32>, delta: Point<f32>, continuous: bool, phase: ScrollPhase) -> Input<f32> {
     Input::Scroll {
@@ -73,7 +29,7 @@ fn wheel(position: Point<f32>, delta: Point<f32>, continuous: bool, phase: Scrol
 #[derive(Clone, Copy)]
 struct Pinch;
 
-impl<C: blit::Context<Scalar = f32>> Interact<C> for Pinch {
+impl Interact<f32> for Pinch {
     type State = bool;
     type Response = Option<f32>;
 
@@ -164,7 +120,7 @@ fn presses() {
 fn button_inside_scroll_clicks_or_cancels_on_pan() {
     for ending in [Up, Cancel] {
         let mut tree = new_tree();
-        let mut scroll_state = ScrollState::<f32>::new();
+        let mut scroll_state = scroll::State::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
             time += 16;
@@ -213,7 +169,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
         ..dragging(contact, x, y, dx, dy)
     };
     let mut tree = new_tree();
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let pan = ui.interact(interact::drag().axis(Axis::Vertical));
         let slider = ui
             .layout(())
@@ -263,7 +219,7 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
     // removing the dragged widget cancels without release
     let mut tree = new_tree();
     let mounted = Cell::new(true);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let handle = ui.resolve(Scope::ROOT, 1000u32);
         let drag = ui.node(handle).interact(interact::drag());
         if mounted.get() {
@@ -284,10 +240,10 @@ fn drags_pick_contacts_by_axis_and_cancel_on_unmount() {
 #[test]
 fn nested_scroll_touch_and_wheel() {
     let mut tree = new_tree();
-    let mut outer = ScrollState::<f32>::new();
-    let mut inner = ScrollState::<f32>::new();
+    let mut outer = scroll::State::<f32>::new();
+    let mut inner = scroll::State::<f32>::new();
     let mut time = 0u64;
-    let mut frame = |outer: &mut ScrollState<f32>, inner: &mut ScrollState<f32>, input| {
+    let mut frame = |outer: &mut scroll::State<f32>, inner: &mut scroll::State<f32>, input| {
         time += 16;
         step(&mut tree, Duration::from_millis(time), input, |ui| {
             let outer_scroll = Scroll::new(outer).axis(Axis::Vertical).begin(ui);
@@ -366,7 +322,7 @@ fn nested_scroll_touch_and_wheel() {
 #[test]
 fn nested_buttons_inside_vertical_scroll() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
         time += 16;
@@ -402,7 +358,7 @@ fn nested_buttons_inside_vertical_scroll() {
 fn swipe_to_delete_row_inside_vertical_scroll() {
     for drag_first in [false, true] {
         let mut tree = new_tree();
-        let mut scroll_state = ScrollState::<f32>::new();
+        let mut scroll_state = scroll::State::<f32>::new();
         let mut time = 0u64;
         let mut frame = |input| {
             time += 16;
@@ -449,7 +405,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
     let mut tree = new_tree();
     let change_focus = Cell::new(false);
     let clear_focus = Cell::new(false);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         if clear_focus.replace(false) {
             ui.clear_focus();
         }
@@ -488,7 +444,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
 
     // focus + press on the same widget inside a vertical scroll
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |clear, input| {
         time += 16;
@@ -534,7 +490,7 @@ fn focus_follows_presses_taps_and_scroll_captures() {
 #[test]
 fn long_press_and_drag_inside_vertical_scroll() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let delay = 0.5;
     let mut frame = |ms, input| {
         let (press, long, position) = step(&mut tree, Duration::from_millis(ms), input, |ui| {
@@ -634,7 +590,7 @@ fn long_press_and_drag_inside_vertical_scroll() {
 #[test]
 fn two_independent_fingers_simultaneously() {
     let mut tree = new_tree();
-    let mut scroll_state = ScrollState::<f32>::new();
+    let mut scroll_state = scroll::State::<f32>::new();
     let mut time = 0u64;
     let mut frame = |input| {
         time += 16;
@@ -739,12 +695,12 @@ fn continuous_scroll_lifecycle_and_reordering() {
             })
         };
         next(Input::None);
-        let held = scroll::Response {
+        let held = interact::scroll::Response {
             active: true,
             continuous: true,
             ..Default::default()
         };
-        let ended = scroll::Response {
+        let ended = interact::scroll::Response {
             deactivated: true,
             released: true,
             continuous: true,
@@ -753,14 +709,14 @@ fn continuous_scroll_lifecycle_and_reordering() {
         for (phase, expected, after) in [
             (
                 ScrollPhase::Started,
-                scroll::Response {
+                interact::scroll::Response {
                     activated: true,
                     ..held
                 },
                 held,
             ),
             (ScrollPhase::Moved, held, held),
-            (ScrollPhase::Ended, ended, scroll::Response::default()),
+            (ScrollPhase::Ended, ended, interact::scroll::Response::default()),
         ] {
             let delta = if phase == ScrollPhase::Ended {
                 Point::ZERO
@@ -776,7 +732,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
             };
             assert_eq!(
                 next(wheel(pos, delta, true, phase)),
-                scroll::Response { delta, ..expected }
+                interact::scroll::Response { delta, ..expected }
             );
             assert_eq!(next(Input::None), after);
         }
@@ -796,7 +752,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     // uncaptured scroll follows reordered nodes, and a new sequence ends the held one
     let mut tree = new_tree();
     let order = Cell::new([0u32, 1]);
-    let build = |mut ui: Ui<'_, TestContext>| {
+    let build = |mut ui: Ui<'_, ()>| {
         let responses = [0u32, 1].map(|key| {
             let id = ui.resolve(Scope::ROOT, key);
             ui.node(id).interact(interact::scroll())
@@ -814,7 +770,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     next(Input::None);
     assert_eq!(
         next(wheel(Point::new(10.0, 10.0), Point::ZERO, true, ScrollPhase::Started)),
-        [scroll::Response::default(); 2]
+        [interact::scroll::Response::default(); 2]
     );
     order.set([1, 0]);
     next(Input::None);
@@ -825,7 +781,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
         ScrollPhase::Moved,
     ));
     assert!(left.activated && left.active && left.delta == Point::new(0.0, 5.0));
-    assert_eq!(right, scroll::Response::default());
+    assert_eq!(right, interact::scroll::Response::default());
     let [left, right] = next(wheel(
         Point::new(110.0, 10.0),
         Point::new(0.0, 5.0),
@@ -844,7 +800,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
     ] {
         let mut tree = new_tree();
         let mounted = Cell::new(true);
-        let build = |mut ui: Ui<'_, TestContext>| {
+        let build = |mut ui: Ui<'_, ()>| {
             let owner = ui.resolve(Scope::ROOT, 1000u32);
             let response = ui.node(owner).interact(interact::scroll());
             let mut root = ui.layout(());
@@ -873,13 +829,13 @@ fn continuous_scroll_lifecycle_and_reordering() {
                 true,
                 p
             ))),
-            scroll::Response {
+            interact::scroll::Response {
                 deactivated: true,
                 continuous: true,
                 ..Default::default()
             }
         );
-        assert_eq!(next(Input::None), scroll::Response::default());
+        assert_eq!(next(Input::None), interact::scroll::Response::default());
         assert_eq!(
             next(wheel(
                 Point::new(10.0, 10.0),
@@ -887,7 +843,7 @@ fn continuous_scroll_lifecycle_and_reordering() {
                 true,
                 ScrollPhase::Ended
             )),
-            scroll::Response::default()
+            interact::scroll::Response::default()
         );
         mounted.set(true);
         next(Input::None);
@@ -899,4 +855,39 @@ fn continuous_scroll_lifecycle_and_reordering() {
         ));
         assert!(restarted.activated && restarted.active);
     }
+}
+
+#[test]
+fn fling_velocity() {
+    let mut tree = new_tree();
+    let mut next = |millis, input| {
+        step(&mut tree, Duration::from_millis(millis), input, |mut ui: Ui<'_, ()>| {
+            ui.interact(interact::fling().axis(Axis::Horizontal))
+        })
+    };
+    let touch = |id, phase, x| pointer(Some(id), phase, x, 10.0);
+
+    next(0, Input::None);
+    // steady drag, same timestamp batch, and release preserve velocity
+    next(0, touch(1, Down, 10.0));
+    let moved = next(16, touch(1, Move, 26.0));
+    assert!(moved.activated && (moved.velocity.x - 1000.0).abs() < 1.0);
+    next(32, touch(1, Move, 34.0));
+    next(32, touch(1, Move, 42.0));
+    let released = next(40, touch(1, Up, 42.0));
+    assert!(released.released && released.velocity.x > 900.0 && released.velocity.y == 0.0);
+
+    // pausing zeroes velocity and a flick after holding recovers
+    next(100, touch(2, Down, 10.0));
+    next(116, touch(2, Move, 26.0));
+    assert_eq!(next(220, Input::None).velocity, Point::ZERO);
+    let resumed = next(236, touch(2, Move, 42.0));
+    assert!((resumed.velocity.x - 1000.0).abs() < 1.0);
+    assert_eq!(next(340, touch(2, Up, 42.0)).velocity, Point::ZERO);
+
+    // cancel zeroes velocity
+    next(400, touch(3, Down, 10.0));
+    next(416, touch(3, Move, 26.0));
+    let cancelled = next(420, Input::Cancel);
+    assert!(cancelled.deactivated && !cancelled.released && cancelled.velocity == Point::ZERO);
 }

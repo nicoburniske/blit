@@ -2,7 +2,7 @@ use std::hint::black_box;
 
 use blit::PhysicalRect;
 use blit_tui::{
-    RendererConfig, TuiRenderer,
+    Renderer, RendererConfig,
     cell::{Cell, CellStyle},
     color::Color,
     text::FrameText,
@@ -25,12 +25,12 @@ fn main() {
 
 #[divan::bench(args = [(96, 32), (240, 80), (400, 200)])]
 fn renderer_creation(bencher: divan::Bencher, (columns, rows): (u16, u16)) {
-    bencher.bench(|| TuiRenderer::new(RendererConfig::new().columns(black_box(columns)).rows(black_box(rows))));
+    bencher.bench(|| Renderer::new(RendererConfig::new().columns(black_box(columns)).rows(black_box(rows))));
 }
 
 #[divan::bench(args = [(96, 32), (240, 80), (400, 200)])]
 fn render_screen(bencher: divan::Bencher, (columns, rows): (u16, u16)) {
-    let mut renderer = TuiRenderer::new(RendererConfig::new().columns(columns).rows(rows));
+    let mut renderer = Renderer::new(RendererConfig::new().columns(columns).rows(rows));
     let screen = renderer.screen();
     bencher
         .counter(ItemsCount::new(usize::from(columns) * usize::from(rows)))
@@ -46,7 +46,7 @@ fn render_screen(bencher: divan::Bencher, (columns, rows): (u16, u16)) {
 
 #[divan::bench(args = [(96, 32), (240, 80), (400, 200)])]
 fn tint_screen(bencher: divan::Bencher, (columns, rows): (u16, u16)) {
-    let mut renderer = TuiRenderer::new(RendererConfig::new().columns(columns).rows(rows));
+    let mut renderer = Renderer::new(RendererConfig::new().columns(columns).rows(rows));
     let screen = renderer.screen();
     renderer.begin_frame();
     renderer.cells(screen).clear(
@@ -87,7 +87,7 @@ fn update_one_cell(bencher: divan::Bencher) {
 
 #[divan::bench]
 fn update_one_cell_in_large_text(bencher: divan::Bencher) {
-    let mut renderer = TuiRenderer::new(RendererConfig::new().columns(200).rows(50));
+    let mut renderer = Renderer::new(RendererConfig::new().columns(200).rows(50));
     let screen = renderer.screen();
     let frame = vec!["A".repeat(screen.width as usize); screen.height as usize].join("\n");
     let mut changed_frame = frame.clone();
@@ -108,7 +108,7 @@ fn update_one_cell_in_large_text(bencher: divan::Bencher) {
     });
 }
 
-fn scene(renderer: &mut TuiRenderer, changed: bool) {
+fn scene(renderer: &mut Renderer, changed: bool) {
     renderer.begin_frame();
     for row in 0..8 {
         for column in 0..12 {
@@ -135,6 +135,6 @@ fn scene(renderer: &mut TuiRenderer, changed: bool) {
     renderer.end_frame();
 }
 
-fn renderer() -> TuiRenderer {
-    TuiRenderer::new(RendererConfig::new().columns(96).rows(32))
+fn renderer() -> Renderer {
+    Renderer::new(RendererConfig::new().columns(96).rows(32))
 }

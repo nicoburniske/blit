@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "built-in widgets for blit"
+autotests = false
 
 [dependencies]
 blit.workspace = true
@@ -13,6 +14,10 @@ unicode-segmentation = { version = "1.12", default-features = false }
 
 [dev-dependencies]
 divan = "0.1.21"
+
+[[test]]
+name = "widget"
+path = "tests/main.rs"
 
 [[bench]]
 name = "layout"

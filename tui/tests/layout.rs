@@ -1,18 +1,17 @@
 use std::time::Duration;
 
-use blit::{Constraints, Scope, Size, Tree, input::Input};
+use blit::{Constraints, Scope, Size, input::Input};
 use blit_tui::{
-    RendererConfig, TuiContext, TuiRenderer, Ui,
-    layout::{Sizing, flex, grid},
+    Ui,
     text::{Text, TextOptions, TextWrap},
 };
+use blit_widget::layout::{Sizing, flex, grid};
 
 #[test]
 fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
     for use_grid in [false, true] {
-        let mut context = TuiContext::new(TuiRenderer::new(RendererConfig::new().columns(10).rows(2)));
-        let mut tree = Tree::new(Size::new(10, 2));
-        tree.build(&mut context, Duration::ZERO, Input::None, |mut ui: Ui<'_>| {
+        let (mut platform, mut tree) = super::setup(10, 2);
+        tree.build(&mut platform, Duration::ZERO, Input::None, |mut ui: Ui<'_>| {
             ui.constrain(Constraints::tight(Size::new(10, 2)));
             let mut root = ui.layout(());
             if use_grid {
@@ -32,7 +31,7 @@ fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
                 }
             }
         });
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         assert_eq!(
             [0, 1, 2].map(|column| tree
                 .find(Scope::ROOT, column)
@@ -41,13 +40,13 @@ fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
                 .width),
             [3, 4, 3]
         );
-        context.renderer.begin_frame();
+        platform.renderer.begin_frame();
         tree.paint(
-            &mut context,
-            |cx, area, _| cx.renderer.push_clip(area),
-            |cx| cx.renderer.pop_clip(),
+            &mut platform,
+            |platform, area, _| platform.renderer.push_clip(area),
+            |platform| platform.renderer.pop_clip(),
         );
-        context.renderer.end_frame();
-        assert_eq!(context.renderer.plain_text(), "abcabcdabc\nd      d\n");
+        platform.renderer.end_frame();
+        assert_eq!(platform.renderer.plain_text(), "abcabcdabc\nd      d\n");
     }
 }

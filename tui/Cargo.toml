@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "terminal backend for blit"
+autotests = false
 
 [dependencies]
 blit.workspace = true
@@ -18,6 +19,10 @@ unicode-width = "0.2"
 
 [dev-dependencies]
 divan = "0.1.21"
+
+[[test]]
+name = "tui"
+path = "tests/main.rs"
 
 [[bench]]
 name = "tui"

@@ -1,9 +1,10 @@
 use std::{num::NonZeroU32, ptr::NonNull, sync::Arc, time::Instant};
 
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
+pub use blit_cpu::RendererConfig as Config;
 use blit_cpu::{PixelBuffer, Renderer, Scanline, Xrgb8888};
-pub use blit_cpu::{RendererConfig as Config, render};
 use blit_gui::{
+    Paint,
     image::{ImageData, ImageHandle},
     style::BorderRadius,
     text::TextSystem,
@@ -42,10 +43,6 @@ impl Backend {
     }
 }
 
-impl blit::Context for Backend {
-    type Scalar = f32;
-}
-
 impl blit::HasFrameStore for Backend {
     fn store(&self) -> &blit::FrameStore {
         self.renderer.store()
@@ -65,7 +62,7 @@ where
     }
 }
 
-impl blit_gui::Context for Backend {
+impl blit_gui::HasText for Backend {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.renderer.text()
     }

@@ -2,7 +2,7 @@ use blit::{Animation, Axis, Container, Context, Easing, Id, Layout, Motion, Scal
 use blit_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex},
-    scroll::ScrollListState,
+    scroll_list,
 };
 
 /// applies selection changes before building any option's visuals
@@ -38,7 +38,7 @@ pub fn board<C: Context>(
     columns: &mut [(&'static str, Vec<u32>)],
     height: C::Scalar,
     gap: C::Scalar,
-    mut decorate: impl FnMut(&mut Container<'_, C, flex::Layout<C::Scalar>>, &str),
+    mut lane: impl for<'a> FnMut(Ui<'a, C>, &str) -> Container<'a, C, flex::Layout<C::Scalar>>,
     mut card: impl FnMut(Ui<'_, C>, Option<u32>, bool),
 ) {
     let spring = Spring::new(0.350, 0.15);
@@ -48,13 +48,8 @@ pub fn board<C: Context>(
     let mut board = ui.layout(flex::row().gap(gap).align(Align::Stretch));
     let mut dragged = None;
     for (index, (name, cards)) in columns.iter().enumerate() {
-        let mut column = board
-            .child()
-            .key(lanes, index)
-            .item(flex::item().grow())
-            .layout(flex::column().gap(gap).align(Align::Stretch))
-            .pad(gap);
-        decorate(&mut column, name);
+        let ui = board.child().key(lanes, index).item(flex::item().grow()).ui();
+        let mut column = lane(ui, name);
         for &id in cards {
             let node_id = column.resolve(tiles, id);
             let response = column.node(node_id).interact(interact::drag());
@@ -158,7 +153,7 @@ pub struct ScrollDemo<T> {
     pub axis: Axis,
     pub count: Option<usize>,
     pub transition: Transition,
-    pub list: ScrollListState<T>,
+    pub list: scroll_list::State<T>,
 }
 
 impl<T: Default> Default for ScrollDemo<T> {
@@ -167,7 +162,7 @@ impl<T: Default> Default for ScrollDemo<T> {
             axis: Axis::Vertical,
             count: Some(1_000),
             transition: Transition::default(),
-            list: ScrollListState::default(),
+            list: scroll_list::State::default(),
         }
     }
 }

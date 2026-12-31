@@ -1,8 +1,8 @@
 use std::{hint::black_box, time::Duration};
 
 use blit::{
-    Animation, Context, Easing, Interact, InteractCx, Layout, LayoutCx, Motion, Point, Scope, Size, Spring, Tree,
-    Tween, Ui, input::Input,
+    Animation, Easing, Interact, InteractCx, Layout, LayoutCx, Motion, Point, Scope, Size, Spring, Tree, Tween, Ui,
+    input::Input,
 };
 
 #[global_allocator]
@@ -260,11 +260,11 @@ impl Layout<()> for Stack {
 #[derive(Clone, Copy)]
 struct Hover;
 
-impl<C: Context> Interact<C> for Hover {
+impl Interact<f32> for Hover {
     type State = ();
     type Response = bool;
 
-    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+    fn update(&self, _: &mut (), cx: &mut InteractCx<'_, f32>) -> bool {
         cx.hovered()
     }
 }

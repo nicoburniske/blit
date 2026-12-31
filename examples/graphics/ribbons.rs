@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
 use blit_cpu::{Pixel, PixelBuffer, PremultipliedRgbaColor, Render, RenderContext, RenderStrategy, Renderer};
-use blit_gui::{color::Color, damage::DamageTracker};
-use blit_gui_widget::interact;
+use blit_gui::{Paint, color::Color, damage::DamageTracker};
+use blit_widget::interact;
 
 use super::Ui;
 
@@ -73,7 +73,7 @@ impl View {
         }
 
         let axis = self.axis;
-        stage.paint(move |cx, area| cx.context_mut().paint(area, &Ribbons { axis }));
+        stage.paint(move |cx, area| cx.platform_mut().paint(area, &Ribbons { axis }));
     }
 }
 

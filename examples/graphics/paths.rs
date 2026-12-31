@@ -21,7 +21,7 @@ impl View {
                 verbs: cx.scratch().alloc(242),
                 points: cx.scratch().alloc(241),
             };
-            let context = cx.context_mut();
+            let platform = cx.platform_mut();
             let turn = phase * TAU;
             let radius = area.width.min(area.height) * 0.22;
 
@@ -31,7 +31,7 @@ impl View {
                 .path()
                 .fill(colors::BORDER)
                 .stroke(Stroke::new(14.0))
-                .paint(context);
+                .paint(platform);
 
             // rose with an even odd hole
             let (x, y) = (area.x + area.width * 0.28, area.y + area.height * 0.4);
@@ -65,12 +65,12 @@ impl View {
                 .path()
                 .fill(LinearGradient::new(&ROSE).angle(turn.to_degrees()))
                 .rule(FillRule::EvenOdd)
-                .paint(context);
+                .paint(platform);
             builder
                 .path()
                 .fill(colors::TEXT)
                 .stroke(Stroke::new(1.0))
-                .paint(context);
+                .paint(platform);
 
             // lissajous knot with mitered corners
             let (x, y) = (area.x + area.width * 0.72, area.y + area.height * 0.4);
@@ -89,7 +89,7 @@ impl View {
                 .path()
                 .fill(colors::ACCENT)
                 .stroke(Stroke::new(2.5).join(Join::Miter))
-                .paint(context);
+                .paint(platform);
 
             // open waveforms with round caps
             for (index, (width, color)) in [(1.0, colors::TEXT_DIM), (2.0, colors::ITEMS[1]), (4.0, colors::ACCENT)]
@@ -116,7 +116,7 @@ impl View {
                     .path()
                     .fill(color)
                     .stroke(Stroke::new(width).cap(Cap::Round).join(Join::Round))
-                    .paint(context);
+                    .paint(platform);
             }
         });
     }

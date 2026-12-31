@@ -1,4 +1,4 @@
-use blit::{ContactId, Context, InteractCx, Phase, builder};
+use blit::{ContactId, InteractCx, Phase, Scalar, builder};
 
 use super::Trigger;
 
@@ -23,12 +23,12 @@ pub struct Response {
     pub contact: Option<ContactId>,
 }
 
-impl<C: Context> blit::Interact<C> for Interact {
+impl<T: Scalar> blit::Interact<T> for Interact {
     /// the press in progress
     type State = Option<ContactId>;
     type Response = Response;
 
-    fn update(&self, press: &mut Option<ContactId>, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response {
+    fn update(&self, press: &mut Option<ContactId>, cx: &mut InteractCx<'_, T>) -> Self::Response {
         let was_active = press.is_some();
         let mut active = false;
         let mut clicked = false;

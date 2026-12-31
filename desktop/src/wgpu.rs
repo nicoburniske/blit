@@ -1,7 +1,8 @@
 use std::{io::Error as IoError, sync::Arc, time::Instant};
 
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
 use blit_gui::{
+    Paint,
     image::{ImageData, ImageHandle},
     style::BorderRadius,
     text::TextSystem,
@@ -87,10 +88,6 @@ impl Backend {
     }
 }
 
-impl blit::Context for Backend {
-    type Scalar = f32;
-}
-
 impl blit::HasFrameStore for Backend {
     fn store(&self) -> &blit::FrameStore {
         self.renderer.store()
@@ -110,7 +107,7 @@ where
     }
 }
 
-impl blit_gui::Context for Backend {
+impl blit_gui::HasText for Backend {
     fn text(&mut self) -> &mut dyn TextSystem {
         self.renderer.text()
     }

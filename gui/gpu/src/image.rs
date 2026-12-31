@@ -1,5 +1,8 @@
-use blit::{LogicalRect, Paint};
-use blit_gui::image::{Image, ImageSampling};
+use blit::LogicalRect;
+use blit_gui::{
+    Paint,
+    image::{Image, ImageSampling},
+};
 
 use crate::{DrawContext, Instance, Pipeline, Renderer, image_axis, image_flag, physical_rect, premultiplied};
 

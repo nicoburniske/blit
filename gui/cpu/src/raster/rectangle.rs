@@ -1,7 +1,8 @@
 use core::ops::Range;
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{LogicalRect, PhysicalRect, Scale2};
 use blit_gui::{
+    Paint,
     damage::DamageTracker,
     rectangle::{FrameRectangle, Rectangle},
     style::{ConicGradient, Fill, LinearGradient},

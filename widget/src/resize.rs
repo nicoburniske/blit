@@ -4,15 +4,17 @@ use crate::interact;
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct ResizeState<T> {
+    pub struct State<T> {
         new(),
         #[into]
-        size: Option<Size<T>> = None,
+        width: Option<T> = None,
+        #[into]
+        height: Option<T> = None,
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResizeEdge {
+pub enum Edge {
     Right,
     Bottom,
     Corner,
@@ -20,9 +22,9 @@ pub enum ResizeEdge {
 
 /// grip node handle and interaction state
 #[must_use]
-pub struct ResizeGrip<'a, C: Context> {
+pub struct Grip<'a, C: Context> {
     pub ui: Ui<'a, C>,
-    pub edge: ResizeEdge,
+    pub edge: Edge,
     pub hovered: bool,
     /// pressed or being dragged
     pub active: bool,
@@ -30,25 +32,24 @@ pub struct ResizeGrip<'a, C: Context> {
 
 #[derive(Clone, Copy)]
 struct GripState {
-    edge: ResizeEdge,
+    edge: Edge,
     hovered: bool,
     active: bool,
 }
 
 blit::builder! {
     pub struct Resize<'a, T: Scalar> {
-        new(state: &'a mut ResizeState<T>),
+        new(state: &'a mut State<T>),
         grip_size: Size<T> = Size::uniform(T::from_f32(1.0)),
     }
 }
 
 impl<T: Scalar> Resize<'_, T> {
-    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> ResizeParts<'_, C>
+    pub fn begin<C>(self, mut ui: Ui<'_, C>) -> Parts<'_, C>
     where
         C: Context<Scalar = T>,
     {
         let state = self.state;
-        let previous = ui.area();
         let scope = ui.scope();
         let mut grip_input = |key: u8, edge| {
             let id = ui.resolve(scope, key);
@@ -61,20 +62,24 @@ impl<T: Scalar> Resize<'_, T> {
             };
             (grip, drag.delta)
         };
-        let (right, right_delta) = grip_input(1, ResizeEdge::Right);
-        let (bottom, bottom_delta) = grip_input(2, ResizeEdge::Bottom);
-        let (corner, corner_delta) = grip_input(3, ResizeEdge::Corner);
-        let delta = Size::new(right_delta.x + corner_delta.x, bottom_delta.y + corner_delta.y);
-        if delta != Size::ZERO {
-            let base = previous.map(|area| area.size()).or(state.size).unwrap_or(Size::ZERO);
-            let next = base + delta;
-            state.size = Some(Size::new(next.width.max(T::ZERO), next.height.max(T::ZERO)));
+        let (right, right_delta) = grip_input(1, Edge::Right);
+        let (bottom, bottom_delta) = grip_input(2, Edge::Bottom);
+        let (corner, corner_delta) = grip_input(3, Edge::Corner);
+        if let Some(area) = ui.area() {
+            let dx = right_delta.x + corner_delta.x;
+            if dx != T::ZERO {
+                state.width = Some(area.width + dx);
+            }
+            let dy = bottom_delta.y + corner_delta.y;
+            if dy != T::ZERO {
+                state.height = Some(area.height + dy);
+            }
         }
         let shell = ui.layout(Layout {
-            size: state.size,
-            grip_size: self.grip_size,
+            size: Size::new(state.width, state.height),
+            grip_size: self.grip_size.max(Size::ZERO),
         });
-        ResizeParts {
+        Parts {
             shell,
             scope,
             grips: [right, bottom, corner],
@@ -84,21 +89,23 @@ impl<T: Scalar> Resize<'_, T> {
 }
 
 #[must_use]
-pub struct ResizeParts<'a, C: Context> {
+pub struct Parts<'a, C: Context> {
     shell: Container<'a, C, Layout<C::Scalar>>,
     scope: Scope,
     grips: [GripState; 3],
     next: u8,
 }
 
-impl<'a, C: Context> ResizeParts<'a, C> {
-    pub fn next_grip(&mut self) -> Option<ResizeGrip<'_, C>> {
+impl<'a, C: Context> Parts<'a, C> {
+    pub fn next_grip(&mut self) -> Option<Grip<'_, C>> {
         let index = self.next as usize;
         let &(item, key) = [(Item::Right, 1u8), (Item::Bottom, 2), (Item::Corner, 3)].get(index)?;
         self.next += 1;
         let grip = self.grips[index];
-        Some(ResizeGrip {
-            ui: self.shell.child().key(self.scope, key).item(item).ui(),
+        let mut ui = self.shell.child().key(self.scope, key).item(item).ui();
+        ui.clip();
+        Some(Grip {
+            ui,
             edge: grip.edge,
             hovered: grip.hovered,
             active: grip.active,
@@ -121,7 +128,7 @@ enum Item {
 
 #[derive(Clone, Copy)]
 struct Layout<T> {
-    size: Option<Size<T>>,
+    size: Size<Option<T>>,
     grip_size: Size<T>,
 }
 
@@ -129,21 +136,24 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
     fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
-        if let Some(size) = self.size {
-            return blit::Fit::exact(axis.extent(size).max(T::ZERO));
-        }
-        cx.children()
+        let content = cx
+            .children()
             .find(|&child| matches!(*cx.item(child), Item::Content))
-            .map_or(blit::Fit::ZERO, |child| cx.fit(child, axis))
+            .map_or(blit::Fit::ZERO, |child| cx.fit(child, axis));
+        let min = content.min.max(axis.extent(self.grip_size));
+        let natural = axis.extent(self.size).unwrap_or(content.natural).max(min);
+        blit::Fit::new(min, natural)
     }
 
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
-        let grip = axis.extent(self.grip_size).max(T::ZERO).min(extent);
+        let grip = axis.extent(self.grip_size).min(extent);
         for child in cx.children() {
             let (assigned, offset, z_index) = match (*cx.item(child), axis) {
                 (Item::Content, _) => (extent, T::ZERO, 0),
                 (Item::Right, Axis::Horizontal) | (Item::Bottom, Axis::Vertical) => (grip, extent - grip, 1),
-                (Item::Right, Axis::Vertical) | (Item::Bottom, Axis::Horizontal) => (extent, T::ZERO, 1),
+                (Item::Right, Axis::Vertical) | (Item::Bottom, Axis::Horizontal) => {
+                    ((extent - grip - grip).max(T::ZERO), grip, 1)
+                }
                 (Item::Corner, _) => (grip, extent - grip, 2),
             };
             cx.set_extent(child, assigned);

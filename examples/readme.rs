@@ -2,10 +2,12 @@ use blit::{KeyRoute, Sides};
 use blit_tui::{
     Ui,
     color::Color,
+    text::{Text, TextAttributes},
+    widgets::{Block, Fill, block::Border},
+};
+use blit_widget::{
     interact,
     layout::{Align, center, flex},
-    text::{Text, TextAttributes},
-    widgets::block::{Block, Border},
 };
 
 fn main() -> std::io::Result<()> {
@@ -17,15 +19,17 @@ fn main() -> std::io::Result<()> {
         // keyboard events route declaratively
         let quit = ui.keyboard(KeyRoute::Global, "q");
         if quit.is_some() {
-            ui.context_mut().quit = true;
+            ui.platform_mut().quit = true;
         }
 
-        // layouts arrange children, pad insets them
+        // layouts arrange children, block insets and clips inside its border
         let mut root = ui.layout(center::new());
-        let mut card = root.child().layout(flex::column().gap(1).align(Align::Center)).pad(1);
+        let mut card = Block::new()
+            .border(Border::new(Color::BLUE))
+            .begin(root.child().ui())
+            .layout(flex::column().gap(1).align(Align::Center));
 
         // insert draws content on the node itself
-        card.insert(Block::new().border(Border::new(Color::BLUE)));
         card.child()
             .insert(Text::new("hello from blit!").attributes(TextAttributes::BOLD));
 
@@ -52,7 +56,7 @@ fn button(mut ui: Ui<'_>, label: &str) -> bool {
     let color = if press.hovered { Color::LIGHT_BLUE } else { Color::BLUE };
 
     let mut button = ui.layout(flex::row()).pad(Sides::x(1));
-    button.insert(Block::new().background(color));
+    button.insert(Fill::new(color));
     button.child().insert(Text::new(label).color(Color::BLACK));
     press.clicked
 }

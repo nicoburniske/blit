@@ -3,7 +3,7 @@
 use blit::PhysicalRect;
 use unicode_width::UnicodeWidthChar;
 
-use super::{Cells, Glyph, TuiRenderer};
+use super::{Cells, Glyph, Renderer};
 use crate::{
     color::Color,
     text::{FrameText, HorizontalAlign, Span, TextAttributes, TextOverflow, VerticalAlign},
@@ -29,7 +29,7 @@ blit::builder! {
 }
 
 pub struct CellBuffer<'a> {
-    renderer: &'a mut TuiRenderer,
+    renderer: &'a mut Renderer,
     origin_x: isize,
     origin_y: isize,
     columns: usize,
@@ -37,7 +37,7 @@ pub struct CellBuffer<'a> {
     bounds: [isize; 4],
 }
 
-impl TuiRenderer {
+impl Renderer {
     #[inline]
     pub fn cells(&mut self, area: PhysicalRect) -> CellBuffer<'_> {
         CellBuffer::new(self, area, self.clip)
@@ -127,10 +127,10 @@ impl CellBuffer<'_> {
                 let start = y as usize * self.renderer.columns + left as usize;
                 let end = y as usize * self.renderer.columns + right as usize;
                 if self.renderer.frame_cells.glyph[start] != Glyph::SPACE.0 {
-                    TuiRenderer::clear_glyph(&mut self.renderer.frame_cells, self.renderer.columns, start);
+                    Renderer::clear_glyph(&mut self.renderer.frame_cells, self.renderer.columns, start);
                 }
                 if self.renderer.frame_cells.glyph[end - 1] != Glyph::SPACE.0 {
-                    TuiRenderer::clear_glyph(&mut self.renderer.frame_cells, self.renderer.columns, end - 1);
+                    Renderer::clear_glyph(&mut self.renderer.frame_cells, self.renderer.columns, end - 1);
                 }
                 self.renderer
                     .frame_cells
@@ -207,7 +207,7 @@ impl CellBuffer<'_> {
     }
 }
 
-impl TuiRenderer {
+impl Renderer {
     fn paint_text_at(
         &mut self,
         area: PhysicalRect,
@@ -396,7 +396,7 @@ impl TuiRenderer {
 
 impl CellBuffer<'_> {
     #[inline]
-    fn new(renderer: &mut TuiRenderer, area: PhysicalRect, clip: PhysicalRect) -> CellBuffer<'_> {
+    fn new(renderer: &mut Renderer, area: PhysicalRect, clip: PhysicalRect) -> CellBuffer<'_> {
         let origin_x = area.x as isize;
         let origin_y = area.y as isize;
         let area_right = area.x.saturating_add(area.width) as isize;

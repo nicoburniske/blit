@@ -5,7 +5,7 @@ use blit_desktop::cpu;
 #[cfg(feature = "wgpu")]
 use blit_desktop::wgpu;
 use blit_desktop::{
-    Application,
+    Application, TextInput, text_input,
     winit::{dpi::LogicalSize, window::WindowAttributes},
 };
 use blit_gui::{
@@ -18,16 +18,12 @@ use blit_gui::{
         TextWrap, VerticalAlign,
     },
 };
-use blit_gui_widget::{
-    interact,
-    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
-    popover::{Popover, PopoverClose},
-    resize::{Resize, ResizeEdge, ResizeState},
-    scroll::{Scroll, ScrollBar, ScrollList, ScrollListState, ScrollState},
-    split::{Split, SplitParts, SplitState},
-    text_input::{TextInput, TextInputState},
-};
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
+use blit_widget::{
+    Popover, Resize, Scroll, ScrollList, Split, interact,
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap},
+    popover, resize, scroll, scroll_list, split,
+};
 
 fn main() {
     let mut text = blit_text_parley::Backend::default();
@@ -55,22 +51,22 @@ fn main() {
             .with_inner_size(LogicalSize::new(1120, 800)),
         |_, _, window| {
             #[cfg(not(feature = "wgpu"))]
-            let graphics = cpu::Backend::new(window.clone(), text, cpu::Config::default())?;
+            let graphics = cpu::Backend::new(window, text, cpu::Config::default())?;
             #[cfg(feature = "wgpu")]
-            let graphics = wgpu::Backend::new(window.clone(), text, wgpu::Config::default())?;
-            let mut context = DesktopContext::new(window, graphics);
-            context.profiler.set_enabled(true);
-            Ok((App::default(), context))
+            let graphics = wgpu::Backend::new(window, text, wgpu::Config::default())?;
+            let mut platform = Platform::new(graphics);
+            platform.profiler.set_enabled(true);
+            Ok((App::default(), platform))
         },
     )
     .unwrap();
 }
 
 #[cfg(not(feature = "wgpu"))]
-type DesktopContext = blit_desktop::DesktopContext<cpu::Backend>;
+type Platform = blit_desktop::Platform<cpu::Backend>;
 #[cfg(feature = "wgpu")]
-type DesktopContext = blit_desktop::DesktopContext<wgpu::Backend>;
-type Ui<'a> = blit::Ui<'a, DesktopContext>;
+type Platform = blit_desktop::Platform<wgpu::Backend>;
+type Ui<'a> = blit::Ui<'a, Platform>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -116,7 +112,7 @@ impl Application for App {
     type Graphics = cpu::Backend;
     #[cfg(feature = "wgpu")]
     type Graphics = wgpu::Backend;
-    type Context = DesktopContext;
+    type Context = Platform;
 
     fn input(&mut self, _: Self::Input) {}
 
@@ -171,7 +167,7 @@ impl Application for App {
                 .target_anchor(Anchor::BottomRight)
                 .child_anchor(Anchor::TopRight)
                 .y(sz::XXS)
-                .close(PopoverClose::Exit)
+                .close(popover::Close::Exit)
                 .begin(header.child().ui())
             {
                 let mut popup = ui.layout(flex::column().gap(sz::SM)).pad(sz::MD);
@@ -194,7 +190,7 @@ impl Application for App {
                     *self = Self::default();
                 }
                 if button(popup.child().ui(), "Quit", false) {
-                    popup.context_mut().quit = true;
+                    popup.platform_mut().quit = true;
                 }
             }
         }
@@ -205,7 +201,7 @@ impl Application for App {
             Page::Graphics => self.graphics.build(root.child().item(flex::item().grow()).ui()),
             Page::Drag => self.drag.build(root.child().item(flex::item().grow()).ui()),
         }
-        root.context_mut().profiler.set_enabled(self.show_performance);
+        root.platform_mut().profiler.set_enabled(self.show_performance);
         if self.show_performance {
             let text_style = TextStyle::new().size(sz::SM);
             let badge_id = {
@@ -222,8 +218,8 @@ impl Application for App {
                 if press.activated {
                     self.performance = !self.performance;
                 }
-                let fps = trigger.context().profiler.fps();
-                let latest = trigger.context().profiler.total().latest;
+                let fps = trigger.platform().profiler.fps();
+                let latest = trigger.platform().profiler.total().latest;
                 let mut badge = trigger
                     .layout(flex::row().gap(sz::XS).align(Align::Center))
                     .pad(Sides::xy(sz::SM, sz::XS));
@@ -278,7 +274,7 @@ impl Application for App {
                 .target_anchor(Anchor::TopRight)
                 .child_anchor(Anchor::BottomRight)
                 .y(-sz::XS)
-                .close(PopoverClose::Manual)
+                .close(popover::Close::Manual)
                 .begin(root.child().ui())
             {
                 let dim = text_style.color(colors::TEXT_DIM);
@@ -287,7 +283,7 @@ impl Application for App {
 
                 let mut bars = ui.scratch().alloc(300);
                 bars.extend(
-                    ui.context()
+                    ui.platform()
                         .profiler
                         .graph(None, 300)
                         .map(|duration| duration.as_secs_f32() * 1000.0),
@@ -308,11 +304,11 @@ impl Application for App {
                     table.child().insert(Text::new("stage").style(dim));
                     table.child().insert(Text::new("avg (ms)").style(bright).options(right));
                     table.child().insert(Text::new("p99 (ms)").style(bright).options(right));
-                    for index in 0..=table.context().profiler.stages().len() {
+                    for index in 0..=table.platform().profiler.stages().len() {
                         let (name, stats) = match index {
-                            0 => ("total", table.context().profiler.total()),
+                            0 => ("total", table.platform().profiler.total()),
                             i => {
-                                let stage = table.context().profiler.stages()[i - 1];
+                                let stage = table.platform().profiler.stages()[i - 1];
                                 (stage.name, stage.stats)
                             }
                         };
@@ -386,11 +382,13 @@ impl DragPage {
             &mut self.columns,
             56.0,
             sz::SM,
-            |column, name| {
+            |ui, name| {
+                let mut column = ui.layout(flex::column().gap(sz::SM).align(Align::Stretch)).pad(sz::SM);
                 column.insert(well());
                 column
                     .child()
                     .insert(Text::new(name).style(TextStyle::new().size(sz::SM).color(colors::TEXT_MUTED)));
+                column
             },
             |mut ui: Ui<'_>, card, dragging| {
                 let Some(card) = card else {
@@ -439,18 +437,18 @@ impl DragPage {
 }
 
 struct TextPage {
-    input: TextInputState,
-    area: TextInputState,
+    input: text_input::State,
+    area: text_input::State,
     text: String,
     spans: Vec<Span<'static>>,
-    resize: ResizeState,
+    resize: resize::State<f32>,
     wrap: TextWrap,
     overflow: TextOverflow,
     horizontal: HorizontalAlign,
     vertical: VerticalAlign,
     max_lines: Option<u16>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<f32>,
+    scroll: scroll::State<f32>,
 }
 
 impl Default for TextPage {
@@ -492,18 +490,18 @@ impl Default for TextPage {
         }
 
         Self {
-            input: TextInputState::default(),
-            area: TextInputState::default(),
+            input: text_input::State::default(),
+            area: text_input::State::default(),
             text,
             spans,
-            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
+            resize: resize::State::new().width(560.0).height(360.0),
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
             vertical: VerticalAlign::Top,
             max_lines: None,
-            split: SplitState::new().extent(sz::SIDEBAR),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(sz::SIDEBAR),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -645,18 +643,18 @@ impl TextPage {
 
 struct LayoutPage {
     canvas: CanvasConfig,
-    resize: ResizeState,
-    scroll: ScrollState,
-    split: SplitState,
+    resize: resize::State<f32>,
+    scroll: scroll::State<f32>,
+    split: split::State<f32>,
 }
 
 impl Default for LayoutPage {
     fn default() -> Self {
         Self {
             canvas: CanvasConfig::default(),
-            resize: ResizeState::new().size(Size::new(560.0, 360.0)),
-            scroll: ScrollState::default(),
-            split: SplitState::new().extent(sz::SIDEBAR),
+            resize: resize::State::new().width(560.0).height(360.0),
+            scroll: scroll::State::default(),
+            split: split::State::new().extent(sz::SIDEBAR),
         }
     }
 }
@@ -772,16 +770,16 @@ impl LayoutPage {
 
 struct ScrollPage {
     demo: ScrollDemo<f32>,
-    split: SplitState,
-    scroll: ScrollState,
+    split: split::State<f32>,
+    scroll: scroll::State<f32>,
 }
 
 impl Default for ScrollPage {
     fn default() -> Self {
         Self {
             demo: ScrollDemo::default(),
-            split: SplitState::new().extent(sz::SIDEBAR),
-            scroll: ScrollState::new(),
+            split: split::State::new().extent(sz::SIDEBAR),
+            scroll: scroll::State::new(),
         }
     }
 }
@@ -828,7 +826,7 @@ impl ScrollPage {
                 ],
             );
             if (self.demo.axis, self.demo.count) != previous {
-                self.demo.list = ScrollListState::default();
+                self.demo.list = scroll_list::State::default();
             }
             {
                 let mut group = controls.child().layout(flex::column().gap(sz::XXS));
@@ -881,7 +879,7 @@ impl ScrollPage {
             .animation(animation)
             .scroll_speed(2.0)
             .inertia_friction(3.0)
-            .minimum_thumb_extent(sz::XXL)
+            .min_thumb_extent(sz::XXL)
             .floating(true)
             .begin(inner.child().ui());
         while let Some((index, ui)) = rows.next() {
@@ -934,7 +932,7 @@ impl ScrollPage {
     }
 }
 
-fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, DesktopContext> {
+fn split<'a>(ui: Ui<'a>, state: &mut split::State<f32>) -> split::Parts<'a, Platform> {
     let mut view = Split::new(state).divider_extent(sz::LG).begin(ui);
     {
         let divider = view.divider();
@@ -943,46 +941,40 @@ fn split<'a>(ui: Ui<'a>, state: &mut SplitState) -> SplitParts<'a, DesktopContex
             Axis::Horizontal => Size::new(sz::BORDER_STRONG, sz::XXXL),
             Axis::Vertical => Size::new(sz::XXXL, sz::BORDER_STRONG),
         };
-        let mut row = divider
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
-        row.child()
-            .item(flex::item().width(marker.width).height(marker.height))
-            .insert(
-                Rectangle::new()
-                    .background(if active { colors::ACCENT } else { colors::BORDER })
-                    .radius(sz::BORDER),
-            );
+        let mut child = divider.ui.layout(center::new()).into_child().ui();
+        child.fit(Fit::new(Size::ZERO, marker));
+        child.insert(
+            Rectangle::new()
+                .background(if active { colors::ACCENT } else { colors::BORDER })
+                .radius(sz::BORDER),
+        );
     }
     view
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut ResizeState) -> Ui<'a> {
+fn resize_box<'a>(mut ui: Ui<'a>, state: &mut resize::State<f32>) -> Ui<'a> {
+    ui.constrain(Constraints::new().min(Size::uniform(sz::XXXXL)));
     let mut view = Resize::new(state).grip_size(Size::uniform(sz::MD)).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
-            ResizeEdge::Right => Size::new(sz::XXS, sz::XXXXL),
-            ResizeEdge::Bottom => Size::new(sz::XXXXL, sz::XXS),
-            ResizeEdge::Corner => Size::uniform(sz::XS),
+            resize::Edge::Right => Size::new(sz::XXS, sz::XXXXL),
+            resize::Edge::Bottom => Size::new(sz::XXXXL, sz::XXS),
+            resize::Edge::Corner => Size::uniform(sz::XS),
         };
-        let active = grip.hovered || grip.active;
-        let color = if active {
+        let color = if grip.hovered || grip.active {
             colors::ACCENT
-        } else if grip.edge == ResizeEdge::Corner {
+        } else if grip.edge == resize::Edge::Corner {
             colors::GRIP_CORNER
         } else {
             colors::GRIP
         };
-        let mut row = grip
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
-        row.child()
-            .item(flex::item().width(marker.width).height(marker.height))
-            .insert(
-                Rectangle::new()
-                    .background(color)
-                    .radius(marker.width.min(marker.height) / 2.0),
-            );
+        let mut child = grip.ui.layout(center::new()).into_child().ui();
+        child.fit(Fit::new(Size::ZERO, marker));
+        child.insert(
+            Rectangle::new()
+                .background(color)
+                .radius(marker.width.min(marker.height) / 2.0),
+        );
     }
     view.content()
 }
@@ -1190,11 +1182,11 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
     }
 }
 
-fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
+fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<f32>) -> Ui<'a> {
     let mut view = Scroll::new(state)
         .scroll_speed(2.0)
         .inertia_friction(3.0)
-        .minimum_thumb_extent(sz::XXL)
+        .min_thumb_extent(sz::XXL)
         .floating(true)
         .begin(ui);
     if let Some(bar) = view.scrollbar() {
@@ -1203,7 +1195,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut ScrollState) -> Ui<'a> {
     view.content()
 }
 
-fn scrollbar(mut bar: ScrollBar<'_, DesktopContext>) {
+fn scrollbar(mut bar: scroll::Bar<'_, Platform>) {
     bar.track.fit(Fit::exact(Size::uniform(10.0)));
     let color = if bar.active { colors::TEXT_DIM } else { colors::BORDER };
     let mut thumb = bar.thumb().layout(()).pad(2.0);

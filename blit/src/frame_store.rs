@@ -5,13 +5,13 @@ use core::{
 
 use crate::internal::bump::{Bump, Offset, Slice};
 
-/// provides access to drawing inputs owned by a context
+/// provides access to drawing inputs stored for a frame
 pub trait HasFrameStore {
     fn store(&self) -> &FrameStore;
     fn store_mut(&mut self) -> FrameStoreMut<'_>;
 }
 
-/// drawing inputs owned by a rendering context until it clears them
+/// drawing inputs stored for a frame until cleared
 #[derive(Default)]
 pub struct FrameStore {
     data: Bump,
