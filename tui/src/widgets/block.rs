@@ -1,4 +1,4 @@
-use blit::{Content, PhysicalRect, StrSource};
+use blit::{PhysicalRect, Sides, StrSource};
 
 use crate::{
     Platform, Renderer,
@@ -27,13 +27,18 @@ impl<'a> Block<'a> {
         self.titles[title.position as usize] = Some(title);
         self
     }
-}
 
-impl<C> Content<C> for Block<'_>
-where
-    C: blit::Context<Scalar = i32, Platform = Platform>,
-{
-    fn insert(self, ui: &mut blit::Ui<'_, C>) {
+    /// paints the block and returns a clipped inner area inset by any borders
+    pub fn begin<'ui, C>(self, mut ui: blit::Ui<'ui, C>) -> blit::Ui<'ui, C>
+    where
+        C: blit::Context<Scalar = i32, Platform = Platform>,
+    {
+        let padding = self.border.map_or(Sides::all(0), |border| Sides {
+            top: i32::from(border.sides.contains(BorderSides::TOP)),
+            right: i32::from(border.sides.contains(BorderSides::RIGHT)),
+            bottom: i32::from(border.sides.contains(BorderSides::BOTTOM)),
+            left: i32::from(border.sides.contains(BorderSides::LEFT)),
+        });
         let color = self.border.map(|border| border.color).unwrap_or(Color::Reset);
         let titles = self.titles.map(|title| {
             title.map(|title| {
@@ -114,15 +119,20 @@ where
                 border.is_some_and(|border| border.sides.contains(BorderSides::RIGHT)),
             ));
             paint_title_row(renderer, [titles[0], titles[1], titles[2]], area.x, area.y, left, right);
-            paint_title_row(
-                renderer,
-                [titles[3], titles[4], titles[5]],
-                area.x,
-                area.y + height.saturating_sub(1) as i32,
-                left,
-                right,
-            );
+            if height > 1 {
+                paint_title_row(
+                    renderer,
+                    [titles[3], titles[4], titles[5]],
+                    area.x,
+                    area.y + height as i32 - 1,
+                    left,
+                    right,
+                );
+            }
         });
+        let mut inner = ui.layout(()).pad(padding).into_child().ui();
+        inner.clip();
+        inner
     }
 }
 

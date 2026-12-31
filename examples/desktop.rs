@@ -382,11 +382,13 @@ impl DragPage {
             &mut self.columns,
             56.0,
             sz::SM,
-            |column, name| {
+            |ui, name| {
+                let mut column = ui.layout(flex::column().gap(sz::SM).align(Align::Stretch)).pad(sz::SM);
                 column.insert(well());
                 column
                     .child()
                     .insert(Text::new(name).style(TextStyle::new().size(sz::SM).color(colors::TEXT_MUTED)));
+                column
             },
             |mut ui: Ui<'_>, card, dragging| {
                 let Some(card) = card else {
