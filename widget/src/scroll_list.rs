@@ -22,7 +22,7 @@ blit::builder! {
         animation: Animation = Animation::default(),
         scroll_speed: f32 = 1.0,
         inertia_friction: f32 = 2.5,
-        minimum_thumb_extent: T = T::from_f32(1.0),
+        min_thumb_extent: T = T::from_f32(1.0),
         /// scrollbars cover the content instead of taking space beside it
         floating: bool = false,
     }
@@ -41,7 +41,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             animation,
             scroll_speed,
             inertia_friction,
-            minimum_thumb_extent,
+            min_thumb_extent,
             floating,
         } = self;
         let viewport = ui.area();
@@ -117,19 +117,19 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
                 let offset = row.map_or(T::ZERO, |row| row.top.endpoint(state.within));
                 let (position, visible) = metrics(state, count, extent, offset);
                 let total = count.map_or(state.scrollbar.explored, |count| count as f64);
-                let maximum = (total - visible).max(0.0);
+                let max = (total - visible).max(0.0);
                 let previous = if count.is_some() {
                     position
                 } else {
                     state.scrollbar.position
                 };
                 let position = if matches!(scrollbar, Some(ScrollbarInput::Track(_))) {
-                    value as f64 * maximum
+                    value as f64 * max
                 } else {
-                    (previous + value as f64 * maximum).clamp(0.0, maximum)
+                    (previous + value as f64 * max).clamp(0.0, max)
                 };
                 Some(match count {
-                    Some(count) if position == maximum => count as f64,
+                    Some(count) if position == max => count as f64,
                     Some(_) => position,
                     None if position == 0.0 => 0.0,
                     None => (current + position - previous).max(0.0),
@@ -181,7 +181,7 @@ impl<'state, T: Scalar> ScrollList<'state, T> {
             viewport,
             movement,
             direction,
-            minimum: minimum_thumb_extent,
+            min_thumb: min_thumb_extent,
             thumb_active,
             window: Window {
                 first: anchor.index,
@@ -245,7 +245,7 @@ impl<'state, 'ui, C: Context, K> Rows<'state, 'ui, C, K> {
             parts: self.list.parts,
             place: ThumbPlace {
                 axis: self.list.axis,
-                minimum: self.list.minimum,
+                min: self.list.min_thumb,
                 progress,
             },
         })
@@ -266,7 +266,7 @@ struct List<'state, 'ui, C: Context> {
     viewport: Option<Rect<C::Scalar>>,
     movement: f32,
     direction: f64,
-    minimum: C::Scalar,
+    min_thumb: C::Scalar,
     thumb_active: bool,
     window: Window<C::Scalar>,
     // the row handed out last, measured on the next call

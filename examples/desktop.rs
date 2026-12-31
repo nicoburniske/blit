@@ -21,7 +21,7 @@ use blit_gui::{
 use blit_text_parley::parley::{FontFamilyName, fontique::Blob};
 use blit_widget::{
     Popover, Resize, Scroll, ScrollList, Split, interact,
-    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex, grid, wrap},
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap},
     popover, resize, scroll, scroll_list, split,
 };
 
@@ -494,7 +494,7 @@ impl Default for TextPage {
             area: text_input::State::default(),
             text,
             spans,
-            resize: resize::State::new().size(Size::new(560.0, 360.0)),
+            resize: resize::State::new().width(560.0).height(360.0),
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
             horizontal: HorizontalAlign::Left,
@@ -652,7 +652,7 @@ impl Default for LayoutPage {
     fn default() -> Self {
         Self {
             canvas: CanvasConfig::default(),
-            resize: resize::State::new().size(Size::new(560.0, 360.0)),
+            resize: resize::State::new().width(560.0).height(360.0),
             scroll: scroll::State::default(),
             split: split::State::new().extent(sz::SIDEBAR),
         }
@@ -879,7 +879,7 @@ impl ScrollPage {
             .animation(animation)
             .scroll_speed(2.0)
             .inertia_friction(3.0)
-            .minimum_thumb_extent(sz::XXL)
+            .min_thumb_extent(sz::XXL)
             .floating(true)
             .begin(inner.child().ui());
         while let Some((index, ui)) = rows.next() {
@@ -941,21 +941,19 @@ fn split<'a>(ui: Ui<'a>, state: &mut split::State<f32>) -> split::Parts<'a, Plat
             Axis::Horizontal => Size::new(sz::BORDER_STRONG, sz::XXXL),
             Axis::Vertical => Size::new(sz::XXXL, sz::BORDER_STRONG),
         };
-        let mut row = divider
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
-        row.child()
-            .item(flex::item().width(marker.width).height(marker.height))
-            .insert(
-                Rectangle::new()
-                    .background(if active { colors::ACCENT } else { colors::BORDER })
-                    .radius(sz::BORDER),
-            );
+        let mut child = divider.ui.layout(center::new()).into_child().ui();
+        child.fit(Fit::new(Size::ZERO, marker));
+        child.insert(
+            Rectangle::new()
+                .background(if active { colors::ACCENT } else { colors::BORDER })
+                .radius(sz::BORDER),
+        );
     }
     view
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut resize::State<f32>) -> Ui<'a> {
+fn resize_box<'a>(mut ui: Ui<'a>, state: &mut resize::State<f32>) -> Ui<'a> {
+    ui.constrain(Constraints::new().min(Size::uniform(sz::XXXXL)));
     let mut view = Resize::new(state).grip_size(Size::uniform(sz::MD)).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
@@ -963,24 +961,20 @@ fn resize_box<'a>(ui: Ui<'a>, state: &mut resize::State<f32>) -> Ui<'a> {
             resize::Edge::Bottom => Size::new(sz::XXXXL, sz::XXS),
             resize::Edge::Corner => Size::uniform(sz::XS),
         };
-        let active = grip.hovered || grip.active;
-        let color = if active {
+        let color = if grip.hovered || grip.active {
             colors::ACCENT
         } else if grip.edge == resize::Edge::Corner {
             colors::GRIP_CORNER
         } else {
             colors::GRIP
         };
-        let mut row = grip
-            .ui
-            .layout(flex::row().align(Align::Center).justify(Justify::Center));
-        row.child()
-            .item(flex::item().width(marker.width).height(marker.height))
-            .insert(
-                Rectangle::new()
-                    .background(color)
-                    .radius(marker.width.min(marker.height) / 2.0),
-            );
+        let mut child = grip.ui.layout(center::new()).into_child().ui();
+        child.fit(Fit::new(Size::ZERO, marker));
+        child.insert(
+            Rectangle::new()
+                .background(color)
+                .radius(marker.width.min(marker.height) / 2.0),
+        );
     }
     view.content()
 }
@@ -1192,7 +1186,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<f32>) -> Ui<'a> {
     let mut view = Scroll::new(state)
         .scroll_speed(2.0)
         .inertia_friction(3.0)
-        .minimum_thumb_extent(sz::XXL)
+        .min_thumb_extent(sz::XXL)
         .floating(true)
         .begin(ui);
     if let Some(bar) = view.scrollbar() {

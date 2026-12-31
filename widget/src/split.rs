@@ -7,8 +7,6 @@ blit::builder! {
         new(state: &'a mut State<T>),
         axis: Axis = Axis::Horizontal,
         divider_extent: T = T::from_f32(1.0),
-        minimum_first: T = T::ZERO,
-        minimum_second: T = T::ZERO,
     }
 }
 
@@ -56,10 +54,8 @@ impl<T: Scalar> Split<'_, T> {
         }
         let panes = ui.layout(Layout {
             axis,
-            divider_extent: self.divider_extent,
+            divider_extent: self.divider_extent.max(T::ZERO),
             extent: state.extent,
-            minimum_first: self.minimum_first,
-            minimum_second: self.minimum_second,
         });
         Parts {
             panes,
@@ -115,35 +111,20 @@ struct Layout<T> {
     axis: Axis,
     divider_extent: T,
     extent: Option<T>,
-    minimum_first: T,
-    minimum_second: T,
 }
 
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
     fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
-        let mut first = None;
-        let mut second = None;
-        for child in cx.children() {
-            match *cx.item(child) {
-                Item::First => first = Some(child),
-                Item::Divider => {}
-                Item::Second => second = Some(child),
-            }
-        }
+        let [first, _, second] = parts(cx);
         if axis == self.axis {
-            let divider = self.divider_extent.max(T::ZERO);
-            let minimum = self
-                .minimum_first
-                .max(T::ZERO)
-                .endpoint(divider)
-                .endpoint(self.minimum_second.max(T::ZERO));
-            let natural = first
-                .map_or(T::ZERO, |c| cx.fit(c, axis).natural)
-                .endpoint(divider)
-                .endpoint(second.map_or(T::ZERO, |c| cx.fit(c, axis).natural));
-            blit::Fit::new(minimum, minimum.max(natural))
+            let first = first.map_or(blit::Fit::ZERO, |c| cx.fit(c, axis));
+            let second = second.map_or(blit::Fit::ZERO, |c| cx.fit(c, axis));
+            blit::Fit::new(
+                first.min.endpoint(self.divider_extent).endpoint(second.min),
+                first.natural.endpoint(self.divider_extent).endpoint(second.natural),
+            )
         } else {
             [first, second]
                 .into_iter()
@@ -161,36 +142,38 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             return;
         }
         assert!(extent.is_finite(), "split needs a finite main axis budget");
-        let divider_extent = self.divider_extent.max(T::ZERO).min(extent);
-        let available = (extent - divider_extent).max(T::ZERO);
-        let first_extent = self.first_extent(available);
-        for child in cx.children() {
-            let (size, offset) = match *cx.item(child) {
-                Item::First => (first_extent, T::ZERO),
-                Item::Divider => (divider_extent, first_extent),
-                Item::Second => (available - first_extent, first_extent + divider_extent),
-            };
-            cx.set_extent(child, size);
-            cx.set_offset(child, offset);
+        let [first, divider, second] = parts(cx);
+        let divider_extent = self.divider_extent.min(extent);
+        let available = extent - divider_extent;
+        let min_first = first.map_or(T::ZERO, |c| cx.fit(c, axis).min);
+        let min_second = second.map_or(T::ZERO, |c| cx.fit(c, axis).min);
+        let max_second = second
+            .and_then(|c| cx.limits(c, axis))
+            .map_or(T::UNBOUNDED, |(_, max)| max);
+        let desired = self.extent.unwrap_or_else(|| T::from_f32(available.to_f32() * 0.5));
+        let first_extent = desired
+            .max(available - max_second)
+            .min(available - min_second)
+            .max(min_first);
+        let first_extent = first.map_or(first_extent, |c| {
+            cx.set_offset(c, T::ZERO);
+            cx.set_extent(c, first_extent)
+        });
+        if let Some(c) = divider {
+            cx.set_offset(c, first_extent);
+            cx.set_extent(c, divider_extent);
+        }
+        if let Some(c) = second {
+            cx.set_offset(c, first_extent + divider_extent);
+            cx.set_extent(c, (available - first_extent).max(min_second));
         }
     }
 }
 
-impl<T: Scalar> Layout<T> {
-    fn first_extent(&self, available: T) -> T {
-        let minimum_first = self.minimum_first.max(T::ZERO);
-        let minimum_second = self.minimum_second.max(T::ZERO);
-        let desired = self
-            .extent
-            .unwrap_or_else(|| T::from_f32(available.to_f32() * 0.5))
-            .max(T::ZERO);
-        if minimum_first <= available - minimum_second {
-            desired.clamp(minimum_first, available - minimum_second)
-        } else {
-            T::from_f32(
-                available.to_f32() * minimum_first.to_f32() / (minimum_first.to_f32() + minimum_second.to_f32()),
-            )
-        }
-        .min(available)
+fn parts<C: Context>(cx: &LayoutCx<'_, C, Item>) -> [Option<blit::NodeId>; 3] {
+    let mut parts = [None; 3];
+    for child in cx.children() {
+        parts[*cx.item(child) as usize] = Some(child);
     }
+    parts
 }

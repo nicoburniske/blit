@@ -12,7 +12,7 @@ blit::builder! {
     pub struct BarChart<I> {
         new(bars: I),
         #[into]
-        maximum: Option<u64> = None,
+        max: Option<u64> = None,
         bar_width: usize = 3,
         gap: usize = 1,
         color: Color = Color::Reset,
@@ -50,7 +50,7 @@ where
             stored.push(FrameBar { value, label });
         }
         let bars = stored.finish();
-        let maximum = self.maximum.unwrap_or(max_value).max(1);
+        let max = self.max.unwrap_or(max_value).max(1);
         let bar_width = self.bar_width;
         let gap = self.gap;
         let color = self.color;
@@ -82,7 +82,7 @@ where
                     if start >= width {
                         break;
                     }
-                    let mut eighths = ((bar.value as u128 * chart_rows as u128 * 8) / maximum as u128) as usize;
+                    let mut eighths = ((bar.value as u128 * chart_rows as u128 * 8) / max as u128) as usize;
                     for y in (0..chart_rows).rev() {
                         if eighths == 0 {
                             break;

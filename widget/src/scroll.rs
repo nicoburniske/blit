@@ -15,7 +15,7 @@ blit::builder! {
         animation: Animation = Animation::default(),
         scroll_speed: f32 = 1.0,
         inertia_friction: f32 = 2.5,
-        minimum_thumb_extent: T = T::from_f32(1.0),
+        min_thumb_extent: T = T::from_f32(1.0),
         /// scrollbars cover the content instead of taking space beside it
         floating: bool = false,
     }
@@ -32,7 +32,7 @@ impl<T: Scalar> Scroll<'_, T> {
             animation,
             scroll_speed,
             inertia_friction,
-            minimum_thumb_extent,
+            min_thumb_extent,
             floating,
         } = self;
         let parts = ui.scope();
@@ -67,10 +67,10 @@ impl<T: Scalar> Scroll<'_, T> {
             _ => animate(state, &mut ui, animation, viewport_known),
         }
         let offset = state.offset;
-        let maximum = state.maximum_offset();
+        let max = state.max_offset();
         // from the previous layout so the thumb trails content changes by a frame
-        let progress = (maximum > T::ZERO).then(|| ThumbProgress {
-            position: offset.clamp(T::ZERO, maximum).to_f32() / maximum.to_f32(),
+        let progress = (max > T::ZERO).then(|| ThumbProgress {
+            position: offset.clamp(T::ZERO, max).to_f32() / max.to_f32(),
             visible_fraction: state.viewport_extent.to_f32() / state.content_extent.to_f32(),
         });
         ui.clip();
@@ -84,7 +84,7 @@ impl<T: Scalar> Scroll<'_, T> {
             viewport,
             parts,
             axis,
-            minimum: minimum_thumb_extent,
+            min_thumb: min_thumb_extent,
             floating,
             thumb_active,
             progress,
@@ -97,7 +97,7 @@ pub struct Parts<'ui, C: Context> {
     viewport: Container<'ui, C, ScrollLayout<C::Scalar>>,
     parts: Scope,
     axis: Axis,
-    minimum: C::Scalar,
+    min_thumb: C::Scalar,
     floating: bool,
     thumb_active: bool,
     progress: Option<ThumbProgress>,
@@ -122,7 +122,7 @@ impl<'ui, C: Context> Parts<'ui, C> {
             parts: self.parts,
             place: ThumbPlace {
                 axis: self.axis,
-                minimum: self.minimum,
+                min: self.min_thumb,
                 progress,
             },
         })
@@ -172,7 +172,7 @@ impl<T: Scalar> State<T> {
         Self::default()
     }
 
-    pub fn maximum_offset(&self) -> T {
+    pub fn max_offset(&self) -> T {
         (self.content_extent - self.viewport_extent).max(T::ZERO)
     }
 
@@ -270,14 +270,14 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for ScrollLayout<T> {
         };
         if axis == self.axis {
             let content_extent = ui.set_extent(content, ui.fit(content, axis).natural);
-            let maximum = (content_extent - extent).max(T::ZERO);
-            let offset = self.offset.clamp(T::ZERO, maximum);
+            let max = (content_extent - extent).max(T::ZERO);
+            let offset = self.offset.clamp(T::ZERO, max);
             if extent != self.viewport_extent || offset != self.offset {
                 ui.request_frame();
             }
             ui.set_offset(content, -offset);
             if let Some(track) = track {
-                if maximum > T::ZERO {
+                if max > T::ZERO {
                     ui.set_extent(track, extent);
                     ui.set_offset(track, T::ZERO);
                 } else {
@@ -335,14 +335,14 @@ fn update<C: Context>(
     if motion.active || motion.deactivated || motion.delta != Point::ZERO {
         state.request = Request::default();
     }
-    let maximum = state.maximum_offset();
+    let max = state.max_offset();
     let (thumb_active, scrollbar) = scrollbar_input(&mut state.inertia, ui, parts, axis, state.viewport_extent);
     if let Some(action) = scrollbar {
         state.request = Request::default();
         match action {
-            ScrollbarInput::Thumb(delta) => move_by(state, delta * maximum.to_f32()),
+            ScrollbarInput::Thumb(delta) => move_by(state, delta * max.to_f32()),
             ScrollbarInput::Track(position) => {
-                state.offset = C::Scalar::from_f32(position * maximum.to_f32()).clamp(C::Scalar::ZERO, maximum);
+                state.offset = C::Scalar::from_f32(position * max.to_f32()).clamp(C::Scalar::ZERO, max);
                 state.inertia.remainder = 0.0;
             }
             ScrollbarInput::Idle => {}
@@ -355,29 +355,29 @@ fn update<C: Context>(
 }
 
 fn animate<C: Context>(state: &mut State<C::Scalar>, ui: &mut Ui<'_, C>, animation: Animation, viewport_known: bool) {
-    let request = &mut state.request;
-    let target = match request.target {
+    let target = match state.request.target {
         // the widget that holds the content turns a node goal into an offset first
         Goal::None | Goal::Node(_) => return,
         _ if !viewport_known => return,
         Goal::Offset(offset) => offset,
     };
+    let max = state.max_offset();
+    let request = &mut state.request;
     request.target = Goal::Offset(target);
     // bounds here describe the previous frame, so clamping a destination now would
     // stop at the old end when content is appended and scrolled to in the same frame
     // bound the moving position, then pass the original destination to layout when motion ends
     // layout clamps it to the new content size and the next update clamps state.offset
-    let maximum = (state.content_extent - state.viewport_extent).max(C::Scalar::ZERO);
     let goal = if target.is_finite() {
         target
     } else {
-        target.clamp(C::Scalar::ZERO, maximum)
+        target.clamp(C::Scalar::ZERO, max)
     };
     let animator = request
         .animator
         .get_or_insert_with(|| Animator::new([state.offset], Animation::default()));
     animator.advance([goal], [true], animation, ui.time());
-    let offset = animator.clamp(0, C::Scalar::ZERO, maximum, ui.time());
+    let offset = animator.clamp(0, C::Scalar::ZERO, max, ui.time());
     if animator.is_active() {
         state.offset = offset;
         ui.request_frame();
@@ -388,13 +388,13 @@ fn animate<C: Context>(state: &mut State<C::Scalar>, ui: &mut Ui<'_, C>, animati
 }
 
 fn move_by<T: Scalar>(state: &mut State<T>, amount: f32) {
-    let maximum = state.maximum_offset();
+    let max = state.max_offset();
     let whole = state.inertia.pixel_delta(amount);
     let offset = state.offset.endpoint(whole);
-    state.offset = offset.clamp(T::ZERO, maximum);
+    state.offset = offset.clamp(T::ZERO, max);
     if state.offset != offset
         || (state.offset == T::ZERO && state.inertia.remainder < 0.0)
-        || (state.offset == maximum && state.inertia.remainder > 0.0)
+        || (state.offset == max && state.inertia.remainder > 0.0)
     {
         state.inertia.remainder = 0.0;
         state.inertia.velocity = 0.0;
@@ -426,7 +426,7 @@ pub(crate) mod shared {
     #[derive(Clone, Copy)]
     pub struct ThumbPlace<T> {
         pub axis: Axis,
-        pub minimum: T,
+        pub min: T,
         pub progress: ThumbProgress,
     }
 
@@ -435,7 +435,7 @@ pub(crate) mod shared {
             let (viewport, progress) = (self.axis.extent(track.size()), self.progress);
             let mut size = track.size();
             let extent = T::from_f32(viewport.to_f32() * progress.visible_fraction)
-                .max(self.minimum.max(T::ZERO))
+                .max(self.min.max(T::ZERO))
                 .min(viewport);
             self.axis.set_extent(&mut size, extent);
             let extent = self.axis.extent(cx.layout(Constraints::tight(size)));

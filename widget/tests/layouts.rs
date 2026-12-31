@@ -1,9 +1,14 @@
 use std::time::Duration;
 
 use blit::{
-    Constraints, Content, Context, Easing, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui, input::Input,
+    Constraints, Content, Context, Easing, Fit, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
+    input::{Input, TouchPhase},
 };
-use blit_widget::layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap};
+use blit_widget::{
+    Resize, Split,
+    layout::{Align, Justify, Sizing, absolute, absolute::Anchor, center, flex, grid, wrap},
+    resize, split,
+};
 
 struct Cells;
 
@@ -901,4 +906,73 @@ fn center_layout() {
         root.child().key(Scope::ROOT, 1).insert(ResponsiveContent);
     });
     assert_eq!(area(&tree, 1), Some(Rect::new(10.0, 9.5, 10.0, 1.0)));
+}
+
+#[test]
+fn split_respects_pane_min_and_max_without_overlap() {
+    let mut tree = Tree::new(Size::new(160.0, 100.0));
+    let mut state = split::State::new();
+    let mut run = |width, extent, a, b| {
+        tree.set_size(Size::new(width, 100.0));
+        state.extent = extent;
+        let ids = layout_frame(&mut tree, &mut (), |ui: Ui<'_, ()>| {
+            let mut parts = Split::new(&mut state).divider_extent(10.0).begin(ui);
+            let first = parts.first().constrain(a).id();
+            let div = parts.divider().ui.id();
+            let second = parts.second().constrain(b).id();
+            [first, div, second]
+        });
+        ids.map(|id| {
+            let r = tree.area(id).unwrap();
+            (r.x, r.width)
+        })
+    };
+
+    let min100 = Constraints::new().min(Size::new(100.0, 0.0));
+    let max = |w| Constraints::new().max(Size::new(w, f32::INFINITY));
+    assert_eq!(
+        run(160.0, None, min100, min100),
+        [(0.0, 100.0), (100.0, 10.0), (110.0, 100.0)]
+    );
+    assert_eq!(
+        run(310.0, Some(250.0), max(120.0), Constraints::new()),
+        [(0.0, 120.0), (120.0, 10.0), (130.0, 180.0)]
+    );
+    assert_eq!(
+        run(310.0, Some(100.0), Constraints::new(), max(80.0)),
+        [(0.0, 220.0), (220.0, 10.0), (230.0, 80.0)]
+    );
+}
+
+#[test]
+fn resize_horizontal_drag_preserves_unwrapped_height() {
+    let mut tree = crate::new_tree();
+    let mut state = resize::State::new().width(120.0).height(40.0);
+    let mut send = |input| {
+        let id = crate::step(&mut tree, Duration::ZERO, input, |ui| {
+            let mut root = ui.layout(flex::column());
+            let ui = root.child().ui();
+            let id = ui.id();
+            let mut view = Resize::new(&mut state).grip_size(Size::uniform(10.0)).begin(ui);
+            while view.next_grip().is_some() {}
+            view.content().measure(|_, max| {
+                let height = if max.width.unwrap_or(120.0) < 80.0 { 80.0 } else { 40.0 };
+                Fit::new(Size::new(20.0, height), Size::new(120.0, height))
+            });
+            id
+        });
+        tree.area(id).unwrap().size()
+    };
+
+    assert_eq!(send(Input::None), Size::new(120.0, 40.0));
+    send(crate::pointer(None, TouchPhase::Down, 115.0, 20.0));
+    send(crate::pointer(None, TouchPhase::Move, 55.0, 20.0));
+    assert_eq!(
+        send(crate::pointer(None, TouchPhase::Move, 50.0, 20.0)),
+        Size::new(55.0, 80.0)
+    );
+    assert_eq!(
+        send(crate::pointer(None, TouchPhase::Move, 115.0, 20.0)),
+        Size::new(120.0, 40.0)
+    );
 }

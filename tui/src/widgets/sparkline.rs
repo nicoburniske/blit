@@ -11,7 +11,7 @@ blit::builder! {
     pub struct Sparkline<'a> {
         new(data: &'a [u64]),
         #[into]
-        maximum: Option<u64> = None,
+        max: Option<u64> = None,
         color: Color = Color::Reset,
         #[into]
         background: Option<Color> = None,
@@ -25,7 +25,7 @@ where
     fn insert(self, ui: &mut Ui<'_, C>) {
         let len = self.data.len() as i32;
         let data = ui.platform_mut().store.as_mut().slice_from(self.data);
-        let maximum = self.maximum;
+        let max = self.max;
         let color = self.color;
         let background = self.background;
         ui.fit(blit::Fit::new(Size::new(0, 1), Size::new(len, 1)));
@@ -44,11 +44,9 @@ where
             if let Some(background) = background {
                 cells.clear(Cell::new(' ').style(CellStyle::new().background(background)));
             }
-            let maximum = maximum
-                .unwrap_or_else(|| data.iter().copied().max().unwrap_or(0))
-                .max(1);
+            let max = max.unwrap_or_else(|| data.iter().copied().max().unwrap_or(0)).max(1);
             for (x, value) in data.iter().copied().take(width).enumerate() {
-                let mut eighths = ((value as u128 * rows as u128 * 8) / maximum as u128) as usize;
+                let mut eighths = ((value as u128 * rows as u128 * 8) / max as u128) as usize;
                 for y in (0..rows).rev() {
                     if eighths == 0 {
                         break;

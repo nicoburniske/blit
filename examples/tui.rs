@@ -456,7 +456,7 @@ impl Default for LayoutPage {
     fn default() -> Self {
         Self {
             canvas: CanvasConfig::default(),
-            resize: resize::State::new().size(Size::new(64, 16)),
+            resize: resize::State::new().width(64).height(16),
             scroll: scroll::State::default(),
             split: split::State::new().extent(40),
         }
@@ -555,8 +555,7 @@ impl LayoutPage {
         }
         let mut viewport = panel(colors::SURFACE, " preview ")
             .begin(panes.second())
-            .layout(flex::column())
-            .pad(1);
+            .layout(flex::column());
         viewport.insert(Fill::new(colors::TRACK));
         canvas_view(resize_box(viewport.child().ui(), &mut self.resize), self.canvas);
     }
@@ -612,7 +611,7 @@ impl Default for TextPage {
             area_state: text_input::State::default(),
             sample,
             sample_spans,
-            resize: resize::State::new().size(Size::new(64, 16)),
+            resize: resize::State::new().width(64).height(16),
             attributes: TextAttributes::NONE,
             wrap: TextWrap::Word,
             overflow: TextOverflow::Clip,
@@ -793,13 +792,13 @@ impl WidgetsPage {
         );
         body.child().item(flex::item().height(5)).insert(
             Sparkline::new(&self.sparkline)
-                .maximum(100)
+                .max(100)
                 .color(colors::ACCENT)
                 .background(colors::CANVAS),
         );
         body.child().item(flex::item().grow()).insert(
             BarChart::new(self.bars.iter().copied())
-                .maximum(100)
+                .max(100)
                 .bar_width(5)
                 .gap(2)
                 .color(colors::SECTION)
@@ -899,7 +898,7 @@ impl ScrollPage {
             .axis(axis)
             .count(self.demo.count)
             .animation(animation)
-            .minimum_thumb_extent(4)
+            .min_thumb_extent(4)
             .begin(panel(colors::SURFACE, " list ").begin(panes.second()));
         while let Some((index, mut ui)) = list.next() {
             let background = if index.is_multiple_of(2) {
@@ -936,7 +935,8 @@ enum Page {
     Drag,
 }
 
-fn resize_box<'a>(ui: Ui<'a>, state: &mut resize::State<i32>) -> Ui<'a> {
+fn resize_box<'a>(mut ui: Ui<'a>, state: &mut resize::State<i32>) -> Ui<'a> {
+    ui.constrain(Constraints::new().min(Size::new(5, 3)));
     let mut view = Resize::new(state).begin(ui);
     while let Some(grip) = view.next_grip() {
         let marker = match grip.edge {
@@ -1131,7 +1131,7 @@ fn split<'a>(ui: Ui<'a>, state: &mut split::State<i32>) -> split::Parts<'a, blit
 }
 
 fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<i32>) -> Ui<'a> {
-    let mut view = Scroll::new(state).minimum_thumb_extent(4).begin(ui);
+    let mut view = Scroll::new(state).min_thumb_extent(4).begin(ui);
     if let Some(bar) = view.scrollbar() {
         scrollbar(bar);
     }
