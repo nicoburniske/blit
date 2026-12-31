@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use blit::{Constraints, Scope, Size, Tree, input::Input};
+use blit::{Constraints, Scope, Size, input::Input};
 use blit_tui::{
-    Platform, Renderer, RendererConfig, Ui,
+    Ui,
     text::{Text, TextOptions, TextWrap},
 };
 use blit_widget::layout::{Sizing, flex, grid};
@@ -10,8 +10,7 @@ use blit_widget::layout::{Sizing, flex, grid};
 #[test]
 fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
     for use_grid in [false, true] {
-        let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(10).rows(2)));
-        let mut tree = Tree::new(Size::new(10, 2));
+        let (mut platform, mut tree) = super::setup(10, 2);
         tree.build(&mut platform, Duration::ZERO, Input::None, |mut ui: Ui<'_>| {
             ui.constrain(Constraints::tight(Size::new(10, 2)));
             let mut root = ui.layout(());

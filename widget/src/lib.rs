@@ -28,8 +28,6 @@
 #![no_std]
 
 extern crate alloc;
-#[cfg(test)]
-extern crate std;
 
 pub mod interact;
 pub mod layout;
@@ -41,51 +39,3 @@ pub mod split;
 pub mod text_input;
 
 pub use self::{popover::Popover, resize::Resize, scroll::Scroll, scroll_list::ScrollList, split::Split};
-
-#[cfg(test)]
-mod test {
-    use std::time::Duration;
-
-    use blit::{
-        Point, Size, Slop, Tree, Ui,
-        input::{Input, Modifiers, MouseButton, TouchPhase},
-    };
-
-    pub fn tree() -> Tree<()> {
-        let mut tree = Tree::new(Size::uniform(200.0));
-        tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
-        tree
-    }
-
-    /// builds and lays out one 200 by 200 frame
-    pub fn step<O>(tree: &mut Tree<()>, input: Input<f32>, mut build: impl FnMut(Ui<'_, ()>) -> O) -> O {
-        let mut output = None;
-        tree.build(&mut (), Duration::ZERO, input, |ui| output = Some(build(ui)));
-        tree.layout(&mut ());
-        output.unwrap()
-    }
-
-    /// a touch with an id, otherwise the primary mouse button
-    pub fn pointer(id: Option<u64>, phase: TouchPhase, x: f32, y: f32) -> Input<f32> {
-        let position = Point::new(x, y);
-        match (id, phase) {
-            (Some(id), phase) => Input::Touch { id, position, phase },
-            (None, TouchPhase::Down) => Input::MouseDown {
-                position,
-                button: MouseButton::Primary,
-                modifiers: Modifiers::NONE,
-            },
-            (None, TouchPhase::Move) => Input::MouseMove {
-                position,
-                modifiers: Modifiers::NONE,
-            },
-            (None, TouchPhase::Up) => Input::MouseUp {
-                position,
-                button: MouseButton::Primary,
-                modifiers: Modifiers::NONE,
-                leave: false,
-            },
-            (None, TouchPhase::Cancel) => Input::Cancel,
-        }
-    }
-}

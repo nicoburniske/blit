@@ -1,10 +1,10 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Slop, Tree, Ui,
+    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Ui,
     input::{
-        Input, Modifiers, MouseButton, ScrollPhase,
-        TouchPhase::{self, Cancel, Down, Move, Up},
+        Input, Modifiers, ScrollPhase,
+        TouchPhase::{Cancel, Down, Move, Up},
     },
 };
 use blit_widget::{
@@ -14,41 +14,7 @@ use blit_widget::{
     scroll,
 };
 
-fn new_tree() -> Tree<()> {
-    let mut tree = Tree::new(Size::uniform(200.0));
-    tree.set_slop(Slop::new().touch(6.0).mouse(2.0));
-    tree
-}
-
-fn step<O>(tree: &mut Tree<()>, time: Duration, input: Input<f32>, mut build: impl FnMut(Ui<'_, ()>) -> O) -> O {
-    let mut output = None;
-    tree.build(&mut (), time, input, |ui| output = Some(build(ui)));
-    tree.layout(&mut ());
-    output.unwrap()
-}
-
-fn pointer(id: Option<u64>, phase: TouchPhase, x: f32, y: f32) -> Input<f32> {
-    let position = Point::new(x, y);
-    match (id, phase) {
-        (Some(id), phase) => Input::Touch { id, position, phase },
-        (None, Down) => Input::MouseDown {
-            position,
-            button: MouseButton::Primary,
-            modifiers: Modifiers::NONE,
-        },
-        (None, Move) => Input::MouseMove {
-            position,
-            modifiers: Modifiers::NONE,
-        },
-        (None, Up) => Input::MouseUp {
-            position,
-            button: MouseButton::Primary,
-            modifiers: Modifiers::NONE,
-            leave: false,
-        },
-        (None, Cancel) => Input::Cancel,
-    }
-}
+use super::{new_tree, pointer, step};
 
 fn wheel(position: Point<f32>, delta: Point<f32>, continuous: bool, phase: ScrollPhase) -> Input<f32> {
     Input::Scroll {

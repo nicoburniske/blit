@@ -1,21 +1,20 @@
 use std::time::Duration;
 
 use blit::{
-    Point, Size, Tree,
+    Point,
     input::{
         Input,
         TouchPhase::{Down, Move, Up},
     },
 };
 use blit_tui::{
-    Platform, Renderer, RendererConfig, Ui,
+    Ui,
     widgets::{TextInput, text_input},
 };
 
 #[test]
 fn selection_ignores_other_contacts() {
-    let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(20).rows(1)));
-    let mut tree = Tree::new(Size::new(20, 1));
+    let (mut platform, mut tree) = super::setup(20, 1);
     let mut state = text_input::State::default();
     state.set_value("abcdefghij");
     let mut next = |input| {
@@ -51,8 +50,7 @@ fn selection_ignores_other_contacts() {
 fn line_moves_follow_visual_lines() {
     use blit::input::{Key, KeyInput};
 
-    let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(6).rows(3)));
-    let mut tree = Tree::new(Size::new(6, 3));
+    let (mut platform, mut tree) = super::setup(6, 3);
     let mut state = text_input::State::default();
     state.set_value("abc def ghi");
     let mut next = |state: &mut text_input::State, input| {
@@ -86,8 +84,7 @@ fn line_moves_follow_visual_lines() {
 fn single_line_scroll_clamps_to_text() {
     use blit::input::{Key, KeyInput};
 
-    let mut platform = Platform::new(Renderer::new(RendererConfig::new().columns(5).rows(1)));
-    let mut tree = Tree::new(Size::new(5, 1));
+    let (mut platform, mut tree) = super::setup(5, 1);
     let mut state = text_input::State::default();
     state.set_value("abcdefghij");
     let mut next = |state: &mut text_input::State, input| {
