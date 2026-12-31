@@ -334,7 +334,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        if self.window.id() != window_id {
+        if event_loop.exiting() || self.window.id() != window_id {
             return;
         }
         match event {
@@ -343,6 +343,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
                 self.tree.request_frame();
                 self.redraw(event_loop);
             }
+            WindowEvent::Destroyed => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 if let Err(error) = self.resize(size) {
                     self.fail(event_loop, error);

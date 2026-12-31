@@ -1,6 +1,6 @@
 //! runs blit in a native window
 //!
-//! supports wayland on linux, macos, and windows
+//! supports wayland and x11 on linux, macos, and windows
 //!
 //! implement [`Application`] and pass it to [`run`]
 //!

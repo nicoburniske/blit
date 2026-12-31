@@ -1,34 +1,61 @@
 use winit::window::Window;
 
 #[cfg(target_os = "linux")]
-pub struct Clipboard(Option<smithay_clipboard::Clipboard>);
+pub enum Clipboard {
+    Wayland(smithay_clipboard::Clipboard),
+    X11(Box<x11_clipboard::Clipboard>),
+    None,
+}
 
 #[cfg(target_os = "linux")]
 impl Clipboard {
     pub fn new(window: &Window) -> Self {
         use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
-        let clipboard = window.display_handle().ok().and_then(|handle| match handle.as_raw() {
+        let Ok(handle) = window.display_handle() else {
+            return Self::None;
+        };
+        match handle.as_raw() {
             // safety: winit's event loop owns the wayland display and outlives Runner
             RawDisplayHandle::Wayland(handle) => {
-                Some(unsafe { smithay_clipboard::Clipboard::new(handle.display.as_ptr()) })
+                Self::Wayland(unsafe { smithay_clipboard::Clipboard::new(handle.display.as_ptr()) })
             }
-            _ => None,
-        });
-        Self(clipboard)
+            RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_) => {
+                x11_clipboard::Clipboard::new().map_or(Self::None, |clipboard| Self::X11(Box::new(clipboard)))
+            }
+            _ => Self::None,
+        }
     }
 
     pub fn copy(&mut self, text: &str) {
-        if let Some(clipboard) = &self.0 {
-            clipboard.store(text);
+        match self {
+            Self::Wayland(clipboard) => clipboard.store(text),
+            Self::X11(clipboard) => {
+                let _ = clipboard.store(
+                    clipboard.getter.atoms.clipboard,
+                    clipboard.getter.atoms.utf8_string,
+                    text,
+                );
+            }
+            Self::None => {}
         }
     }
 
     pub fn paste(&self) -> Option<String> {
-        self.0
-            .as_ref()
-            .and_then(|clipboard| clipboard.load().ok())
-            .filter(|text| !text.is_empty())
+        let text = match self {
+            Self::Wayland(clipboard) => clipboard.load().ok(),
+            Self::X11(clipboard) => clipboard
+                .load(
+                    clipboard.getter.atoms.clipboard,
+                    clipboard.getter.atoms.utf8_string,
+                    clipboard.getter.atoms.property,
+                    std::time::Duration::from_millis(500),
+                )
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok()),
+            Self::None => None,
+        };
+        text.filter(|text| !text.is_empty())
     }
 }
 

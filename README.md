@@ -119,7 +119,7 @@ cargo add blit-desktop --features cpu
 - `blit-ui`: the core
 - `blit-widget`: layouts, widgets and interactions
 - `blit-tui`: runs blit in a terminal
-- `blit-desktop`: runs blit in a native window (macos + wayland)
+- `blit-desktop`: runs blit in a native window (linux, macos, windows)
 
 for custom backends:
 
