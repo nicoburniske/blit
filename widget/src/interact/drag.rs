@@ -1,4 +1,4 @@
-use blit::{Axis, CaptureCx, ContactId, ContactSource, Context, InteractCx, Phase, Point, Scalar, builder};
+use blit::{Axis, CaptureCx, ContactId, ContactSource, InteractCx, Phase, Point, Scalar, builder};
 
 use super::Trigger;
 
@@ -35,12 +35,12 @@ pub struct Response<T> {
     pub contact: Option<ContactId>,
 }
 
-impl<C: Context> blit::Interact<C> for Interact {
+impl<T: Scalar> blit::Interact<T> for Interact {
     /// whether a drag was active on the previous update
     type State = bool;
-    type Response = Response<C::Scalar>;
+    type Response = Response<T>;
 
-    fn capture(&self, active: &mut bool, cx: &mut CaptureCx<'_, C::Scalar>) {
+    fn capture(&self, active: &mut bool, cx: &mut CaptureCx<'_, T>) {
         if *active || cx.contacts().any(|contact| contact.owned) {
             return;
         }
@@ -77,7 +77,7 @@ impl<C: Context> blit::Interact<C> for Interact {
         }
     }
 
-    fn update(&self, active: &mut bool, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response {
+    fn update(&self, active: &mut bool, cx: &mut InteractCx<'_, T>) -> Self::Response {
         let was_active = *active;
         let Some(contact) = cx.contacts().find(|contact| contact.owned) else {
             *active = false;

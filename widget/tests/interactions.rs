@@ -62,7 +62,7 @@ fn wheel(position: Point<f32>, delta: Point<f32>, continuous: bool, phase: Scrol
 #[derive(Clone, Copy)]
 struct Pinch;
 
-impl<C: blit::Context<Scalar = f32>> Interact<C> for Pinch {
+impl Interact<f32> for Pinch {
     type State = bool;
     type Response = Option<f32>;
 

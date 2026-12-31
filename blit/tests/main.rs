@@ -70,7 +70,7 @@ struct SeenContact {
     delta: Point<f32>,
 }
 
-impl<C: Context<Scalar = f32>> Interact<C> for Watch {
+impl Interact<f32> for Watch {
     type State = ();
     /// each contact with whether this interaction captured it
     type Response = [Option<(SeenContact, bool)>; 2];

@@ -1,4 +1,4 @@
-use blit::{Axis, Context, InteractCx, Phase, Point, builder};
+use blit::{Axis, InteractCx, Phase, Point, Scalar, builder};
 
 builder! {
     /// wheel and trackpad scrolling, keeping continuous sequences until they end
@@ -29,12 +29,12 @@ pub struct Response {
     pub continuous: bool,
 }
 
-impl<C: Context> blit::Interact<C> for Interact {
+impl<T: Scalar> blit::Interact<T> for Interact {
     /// holding a continuous sequence
     type State = bool;
     type Response = Response;
 
-    fn update(&self, active: &mut bool, cx: &mut InteractCx<'_, C::Scalar>) -> Response {
+    fn update(&self, active: &mut bool, cx: &mut InteractCx<'_, T>) -> Response {
         let held = *active;
         let Some(event) = cx.scroll() else {
             return Response {

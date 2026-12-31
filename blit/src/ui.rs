@@ -260,9 +260,9 @@ impl<'ui, C: Context> Ui<'ui, C> {
     ///
     /// one interaction of each kind per node, repeated requests share it
     #[inline]
-    pub fn interact<K: Interact<C>>(&mut self, interaction: K) -> K::Response {
+    pub fn interact<K: Interact<C::Scalar>>(&mut self, interaction: K) -> K::Response {
         let tree = &mut *self.tree;
-        tree.interaction.interact::<C, K>(self.id, interaction, tree.time)
+        tree.interaction.interact(self.id, interaction, tree.time)
     }
 
     /// registers a keyboard filter on this node and returns this frame's event if it won routing
@@ -645,9 +645,9 @@ impl<'ui, C: Context> NodeRef<'ui, C> {
 
     /// see [`Ui::interact`]
     #[inline]
-    pub fn interact<K: Interact<C>>(&mut self, interaction: K) -> K::Response {
+    pub fn interact<K: Interact<C::Scalar>>(&mut self, interaction: K) -> K::Response {
         let tree = &mut *self.tree;
-        tree.interaction.interact::<C, K>(self.target, interaction, tree.time)
+        tree.interaction.interact(self.target, interaction, tree.time)
     }
 
     /// see [`Ui::focus`]

@@ -27,16 +27,16 @@ use crate::*;
 ///
 /// ```
 /// use core::time::Duration;
-/// use blit::{CaptureCx, Context, Interact, InteractCx, Phase};
+/// use blit::{CaptureCx, Interact, InteractCx, Phase, Scalar};
 ///
 /// #[derive(Clone, Copy)]
 /// struct LongPress(Duration);
 ///
-/// impl<C: Context> Interact<C> for LongPress {
+/// impl<T: Scalar> Interact<T> for LongPress {
 ///     type State = ();
 ///     type Response = bool;
 ///
-///     fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, C::Scalar>) {
+///     fn capture(&self, _: &mut (), cx: &mut CaptureCx<'_, T>) {
 ///         // already holding a captured contact
 ///         if cx.contacts().any(|contact| contact.owned) {
 ///             return;
@@ -54,14 +54,14 @@ use crate::*;
 ///         }
 ///     }
 ///
-///     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, C::Scalar>) -> bool {
+///     fn update(&self, _: &mut (), cx: &mut InteractCx<'_, T>) -> bool {
 ///         cx.contacts().any(|contact| {
 ///             contact.owned && !matches!(contact.phase, Phase::Ended | Phase::Cancelled)
 ///         })
 ///     }
 /// }
 /// ```
-pub trait Interact<C: Context>: Copy + 'static {
+pub trait Interact<T: Scalar>: Copy + 'static {
     /// state kept between updates
     type State: Copy + Default + 'static;
     /// returned from [`Ui::interact`]
@@ -70,10 +70,10 @@ pub trait Interact<C: Context>: Copy + 'static {
     /// captures pending contacts before any interaction updates
     ///
     /// only called while a pending contact reaches this node, so state may be stale
-    fn capture(&self, _state: &mut Self::State, _cx: &mut CaptureCx<'_, C::Scalar>) {}
+    fn capture(&self, _state: &mut Self::State, _cx: &mut CaptureCx<'_, T>) {}
 
     /// the first call has no input or contacts
-    fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, C::Scalar>) -> Self::Response;
+    fn update(&self, state: &mut Self::State, cx: &mut InteractCx<'_, T>) -> Self::Response;
 }
 
 crate::builder! {
@@ -379,33 +379,20 @@ pub struct InteractionState<T: 'static> {
 }
 
 impl<T: Scalar> InteractionState<T> {
-    pub fn interact<C: Context<Scalar = T>, K: Interact<C>>(
-        &mut self,
-        id: Id,
-        config: K,
-        time: Duration,
-    ) -> K::Response {
-        fn update<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
-            state: &mut Bump,
-            offset: u32,
-            cx: &mut InteractCx<'_, T>,
-        ) {
+    pub fn interact<K: Interact<T>>(&mut self, id: Id, config: K, time: Duration) -> K::Response {
+        fn update<T: Scalar, K: Interact<T>>(state: &mut Bump, offset: u32, cx: &mut InteractCx<'_, T>) {
             // safety: offset identifies a live value of this kind
             let (config, state, response) = unsafe { state.get_mut::<(K, K::State, K::Response)>(Offset::new(offset)) };
             *response = config.update(state, cx);
         }
 
-        fn capture<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(
-            state: &mut Bump,
-            offset: u32,
-            cx: &mut CaptureCx<'_, T>,
-        ) {
+        fn capture<T: Scalar, K: Interact<T>>(state: &mut Bump, offset: u32, cx: &mut CaptureCx<'_, T>) {
             // safety: offset identifies a live value of this kind
             let (config, state, _) = unsafe { state.get_mut::<(K, K::State, K::Response)>(Offset::new(offset)) };
             config.capture(state, cx);
         }
 
-        fn copy<T: Scalar, C: Context<Scalar = T>, K: Interact<C>>(src: &Bump, offset: u32, dst: &mut Bump) -> u32 {
+        fn copy<T: Scalar, K: Interact<T>>(src: &Bump, offset: u32, dst: &mut Bump) -> u32 {
             // safety: offset identifies a live value of this kind
             let value = unsafe { *src.get::<(K, K::State, K::Response)>(Offset::new(offset)) };
             dst.push(value).byte()
@@ -414,9 +401,9 @@ impl<T: Scalar> InteractionState<T> {
         let vtable = const {
             &VTable::<T> {
                 type_id: TypeId::of::<K>(),
-                update: update::<T, C, K>,
-                capture: capture::<T, C, K>,
-                copy: copy::<T, C, K>,
+                update: update::<T, K>,
+                capture: capture::<T, K>,
+                copy: copy::<T, K>,
             }
         };
         match self.kinds.find(id, vtable) {
