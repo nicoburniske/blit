@@ -1,12 +1,12 @@
 use blit::{FrameStore, FrameStoreMut, HasFrameStore};
 use blit_profile::{FrameProfiler, StageId};
 
-use crate::{RendererConfig, TuiRenderer};
+use crate::{Renderer, RendererConfig};
 
 /// rendering resources independent of terminal io and event loop ownership
 pub struct Platform {
     pub profiler: FrameProfiler,
-    pub renderer: TuiRenderer,
+    pub renderer: Renderer,
     pub store: FrameStore,
     pub quit: bool,
     pub(crate) stages: Stages,
@@ -23,7 +23,7 @@ pub struct Stages {
 
 impl Default for Platform {
     fn default() -> Self {
-        Self::new(TuiRenderer::new(RendererConfig::new()))
+        Self::new(Renderer::new(RendererConfig::new()))
     }
 }
 
@@ -59,7 +59,7 @@ impl blit_widget::Clipboard for Platform {
 }
 
 impl Platform {
-    pub fn new(renderer: TuiRenderer) -> Self {
+    pub fn new(renderer: Renderer) -> Self {
         let mut profiler = FrameProfiler::default();
         let stages = Stages {
             build: profiler.register("build"),

@@ -1,7 +1,7 @@
 use blit::{Content, PhysicalRect, StrSource};
 
 use crate::{
-    Platform, TuiRenderer,
+    Platform, Renderer,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRun},
@@ -184,7 +184,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    renderer: &mut TuiRenderer,
+    renderer: &mut Renderer,
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,
@@ -221,7 +221,7 @@ fn paint_title_row(
     }
 }
 
-fn paint_title(renderer: &mut TuiRenderer, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
+fn paint_title(renderer: &mut Renderer, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
     if width == 0 {
         return;
     }
@@ -284,11 +284,11 @@ mod tests {
     use blit::{Constraints, Size, Tree, input::Input};
 
     use super::*;
-    use crate::{Platform, RendererConfig, TuiRenderer, layout::flex, widgets::shadow::Shadow};
+    use crate::{Platform, Renderer, RendererConfig, layout::flex, widgets::shadow::Shadow};
 
     #[test]
     fn block_and_shadow_paint_into_cells() {
-        let renderer = TuiRenderer::new(RendererConfig::new().columns(20).rows(5));
+        let renderer = Renderer::new(RendererConfig::new().columns(20).rows(5));
         let mut platform = Platform::new(renderer);
         let mut tree = Tree::new(Size::new(20, 5));
         platform.renderer.begin_frame();
