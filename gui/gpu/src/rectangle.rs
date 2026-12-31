@@ -1,5 +1,6 @@
-use blit::{LogicalRect, Paint, Scale2};
+use blit::{LogicalRect, Scale2};
 use blit_gui::{
+    Paint,
     rectangle::FrameRectangle,
     style::{BorderRadius, Fill},
 };

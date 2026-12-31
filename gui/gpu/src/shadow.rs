@@ -1,5 +1,5 @@
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
-use blit_gui::{shadow::Shadow, style::BorderRadius};
+use blit::{LogicalRect, PhysicalRect, Scale2};
+use blit_gui::{Paint, shadow::Shadow, style::BorderRadius};
 use bytemuck::Zeroable;
 
 use crate::{

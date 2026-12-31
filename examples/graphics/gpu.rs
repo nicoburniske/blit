@@ -1,5 +1,6 @@
 use ::wgpu;
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
+use blit_gui::Paint;
 use blit_wgpu::{PrepareContext, Render, RenderContext, Renderer};
 use bytemuck::{Pod, Zeroable};
 

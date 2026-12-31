@@ -1,7 +1,8 @@
 use alloc::vec::Vec;
 
-use blit::{LogicalRect, Paint, PhysicalRect};
+use blit::{LogicalRect, PhysicalRect};
 use blit_gui::{
+    Paint,
     damage::DamageTracker,
     image::{Image, ImageData, ImageFormat, ImageHandle, ImageId, ImagePatch, ImageSampling, ImageTiling},
 };

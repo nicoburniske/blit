@@ -1,9 +1,10 @@
 use std::{num::NonZeroU32, ptr::NonNull, sync::Arc, time::Instant};
 
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
 use blit_cpu::{PixelBuffer, Renderer, Scanline, Xrgb8888};
 pub use blit_cpu::{RendererConfig as Config, render};
 use blit_gui::{
+    Paint,
     image::{ImageData, ImageHandle},
     style::BorderRadius,
     text::TextSystem,
@@ -38,19 +39,6 @@ impl Backend {
 
     pub fn register<R: 'static>(mut self, renderer: R) -> Self {
         self.renderer = self.renderer.register(renderer);
-        self
-    }
-}
-
-impl blit::Context for Backend {
-    type Scalar = f32;
-    type Platform = Self;
-
-    fn platform(&self) -> &Self {
-        self
-    }
-
-    fn platform_mut(&mut self) -> &mut Self {
         self
     }
 }

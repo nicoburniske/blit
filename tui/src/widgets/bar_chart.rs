@@ -1,4 +1,4 @@
-use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
+use blit::{Content, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
     Platform,
@@ -59,9 +59,9 @@ where
         ui.fit(blit::Fit::loose(Size::new(width, 5)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+            let platform = cx.platform_mut();
+            let bars = platform.store.view(bars);
             let (width, rows) = {
-                let platform = cx.platform_mut();
-                let bars = platform.store.view(bars);
                 let mut cells = platform.renderer.cells(area);
                 let width = cells.columns();
                 let rows = cells.rows();
@@ -96,13 +96,12 @@ where
                 }
                 (width, rows)
             };
-            for index in 0..len {
+            for (index, bar) in bars.iter().enumerate() {
                 let start = index * (bar_width + gap);
                 if start >= width {
                     break;
                 }
-                let label = cx.platform().store.view(bars)[index].label;
-                let text = FrameText::new(label).color(label_color).options(
+                let text = FrameText::new(bar.label).color(label_color).options(
                     TextOptions::new()
                         .max_lines(1)
                         .horizontal_align(HorizontalAlign::Center),
@@ -113,7 +112,7 @@ where
                     bar_width.min(width - start) as i32,
                     1,
                 );
-                cx.platform_mut().paint(label_area, &text);
+                platform.renderer.paint_text(label_area, &text);
             }
         });
     }

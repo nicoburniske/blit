@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use blit::{Content, Paint, PhysicalPoint, StrSource};
+use blit::{Content, PhysicalPoint, StrSource};
 
 use crate::{Platform, color::Color};
 
@@ -92,7 +92,7 @@ where
             let max_width = max.width.filter(|_| options.wrap != TextWrap::None);
             cx.platform_mut().renderer.measure(text, max_width, options)
         });
-        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().renderer.paint_text(area, &self));
     }
 }
 

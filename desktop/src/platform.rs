@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use blit::{LogicalRect, Paint};
-use blit_gui::text::TextSystem;
+use blit::LogicalRect;
+use blit_gui::{Paint, text::TextSystem};
 use blit_profile::FrameProfiler;
 use winit::window::Window;
 
@@ -67,7 +67,7 @@ impl<G: GraphicsBackend> blit_widget::Clipboard for Platform<G> {
     }
 }
 
-impl<G: GraphicsBackend + blit::Context<Scalar = f32> + Paint<T>, T> Paint<T> for Platform<G> {
+impl<G: GraphicsBackend + Paint<T>, T> Paint<T> for Platform<G> {
     fn paint(&mut self, bounds: LogicalRect, command: &T) {
         self.graphics.paint(bounds, command);
     }

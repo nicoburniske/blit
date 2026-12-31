@@ -1,9 +1,10 @@
-use blit::{LogicalRect, Paint, PhysicalRect};
+use blit::{LogicalRect, PhysicalRect};
 use blit_cpu::{
     Direct, Pixel, PixelBuffer, PremultipliedRgbaColor, Render, RenderContext, RenderStrategy, Renderer,
     RendererConfig, Scanline, VecBuffer, Xrgb8888,
 };
 use blit_gui::{
+    Paint,
     blur::BackdropBlur,
     color::Color,
     damage::{DamageTracker, command::CommandDiff, tile::TileDamage},

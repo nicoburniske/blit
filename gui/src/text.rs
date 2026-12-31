@@ -5,12 +5,12 @@ use core::{
 };
 
 use blit::{
-    Content, Context, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, Paint, PhysicalPoint,
-    Scratch, ScratchBuffer, StrSource,
+    Content, Context, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch,
+    ScratchBuffer, StrSource,
 };
 
 use crate::{
-    HasText,
+    HasText, Paint,
     color::Color,
     display_list::{Compare, DisplayList},
 };

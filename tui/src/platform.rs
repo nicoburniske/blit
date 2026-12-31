@@ -1,7 +1,7 @@
-use blit::{FrameStore, FrameStoreMut, HasFrameStore, Paint, PhysicalRect};
+use blit::{FrameStore, FrameStoreMut, HasFrameStore};
 use blit_profile::{FrameProfiler, StageId};
 
-use crate::{RendererConfig, TuiRenderer, image::Image, text::FrameText};
+use crate::{RendererConfig, TuiRenderer};
 
 /// rendering resources independent of terminal io and event loop ownership
 pub struct Platform {
@@ -75,17 +75,5 @@ impl Platform {
             stages,
             pending_copy: None,
         }
-    }
-}
-
-impl Paint<Image> for Platform {
-    fn paint(&mut self, area: PhysicalRect, image: &Image) {
-        self.renderer.paint_image(area, image);
-    }
-}
-
-impl Paint<FrameText> for Platform {
-    fn paint(&mut self, area: PhysicalRect, text: &FrameText) {
-        self.renderer.paint_text(area, text);
     }
 }

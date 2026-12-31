@@ -1,4 +1,6 @@
-use blit::{Content, Paint, Ui};
+use blit::{Content, Ui};
+
+use crate::Paint;
 
 blit::builder! {
     /// blurs previously painted content behind the drawing area

@@ -1,8 +1,9 @@
 use alloc::vec::Vec;
 use core::ops::{Add, Mul, Neg, Sub};
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2};
+use blit::{LogicalRect, PhysicalRect, Scale2};
 use blit_gui::{
+    Paint,
     path::{self, Cap, FillRule, Join, Verb},
     style::Fill,
 };

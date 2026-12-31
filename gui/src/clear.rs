@@ -1,4 +1,6 @@
-use blit::{Content, Paint, Ui};
+use blit::{Content, Ui};
+
+use crate::Paint;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Clear;

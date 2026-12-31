@@ -1,8 +1,9 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, Paint};
+use blit::{FrameSlice, HasFrameStore, LogicalPoint, LogicalRect};
 
 use crate::{
+    Paint,
     color::Color,
     display_list::{Compare, DisplayList},
 };
@@ -14,16 +15,16 @@ pub struct Mesh<'a> {
 }
 
 impl Mesh<'_> {
-    /// stores borrowed geometry in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FrameMesh, Scalar = f32>>(self, bounds: LogicalRect, context: &mut C) {
+    /// stores borrowed geometry in the platform and paints the result
+    pub fn paint<P: HasFrameStore + Paint<FrameMesh>>(self, bounds: LogicalRect, platform: &mut P) {
         if self.indices.is_empty() || !self.is_valid() {
             return;
         }
         let stored = FrameMesh {
-            vertices: context.store_mut().slice_from(self.vertices),
-            indices: context.store_mut().slice_from(self.indices),
+            vertices: platform.store_mut().slice_from(self.vertices),
+            indices: platform.store_mut().slice_from(self.indices),
         };
-        context.paint(bounds, &stored);
+        platform.paint(bounds, &stored);
     }
 
     pub fn is_valid(&self) -> bool {
@@ -43,7 +44,7 @@ impl Hash for Mesh<'_> {
     }
 }
 
-/// mesh slices stored in a rendering context
+/// mesh slices stored in the frame
 #[derive(Clone, Copy)]
 pub struct FrameMesh {
     pub vertices: FrameSlice<MeshVertex>,

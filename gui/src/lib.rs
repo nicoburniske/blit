@@ -17,9 +17,13 @@ pub mod shadow;
 pub mod style;
 pub mod text;
 
-use crate::text::TextSystem;
+/// accepts one kind of drawing operation in logical coordinates
+pub trait Paint<T> {
+    /// area supplies placement and dimensions while the operation defines any outsets
+    fn paint(&mut self, area: blit::LogicalRect, command: &T);
+}
 
 /// provides access to text layout and rasterization
 pub trait HasText {
-    fn text(&mut self) -> &mut dyn TextSystem;
+    fn text(&mut self) -> &mut dyn crate::text::TextSystem;
 }

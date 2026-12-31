@@ -3,9 +3,9 @@
 use alloc::{boxed::Box, rc::Rc};
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, LogicalRect, Paint, PhysicalRect, Rect, Scale2, Sides, Size, Ui};
+use blit::{Content, LogicalRect, PhysicalRect, Rect, Scale2, Sides, Size, Ui};
 
-use crate::color::Color;
+use crate::{Paint, color::Color};
 
 blit::builder! {
     /// image drawn into a layout area

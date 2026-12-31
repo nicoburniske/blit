@@ -1,5 +1,5 @@
-use blit::{LogicalRect, Paint};
-use blit_gui::mesh::{self};
+use blit::LogicalRect;
+use blit_gui::{Paint, mesh};
 
 use crate::{DrawContext, MeshData, Renderer};
 

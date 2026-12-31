@@ -1,6 +1,7 @@
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
 use blit_cpu::{Direct, RenderStrategy, Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888, render::shadow};
 use blit_gui::{
+    Paint,
     color::Color,
     damage::{DamageTracker, command::CommandDiff, tile::TileDamage},
     rectangle::Rectangle,

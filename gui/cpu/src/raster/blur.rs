@@ -1,5 +1,5 @@
-use blit::{LogicalRect, Paint, PhysicalRect};
-use blit_gui::{blur::BackdropBlur, damage::DamageTracker};
+use blit::{LogicalRect, PhysicalRect};
+use blit_gui::{Paint, blur::BackdropBlur, damage::DamageTracker};
 
 use crate::{Pixel, PixelBuffer, PremultipliedRgbaColor, RenderContext, RenderStrategy, math};
 

@@ -1,6 +1,6 @@
-use blit::{Context, HasFrameStore, KeyboardEvent, LogicalRect, Paint, Sides, StrSource};
+use blit::{Context, HasFrameStore, KeyboardEvent, LogicalRect, Sides, StrSource};
 use blit_gui::{
-    HasText,
+    HasText, Paint,
     color::Color,
     rectangle::{self, Rectangle},
     text::{self, FrameText, TextOptions, TextRequest, TextStyle, TextWrap, VerticalAlign},

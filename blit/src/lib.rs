@@ -85,10 +85,7 @@
 //! everything is generic over a [`Context`], which carries frame wide resources such as a
 //! renderer, theme, or asset cache into every widget, layout and paint closure. keep application
 //! state in your app and pass it down explicitly. a context projects to its [`Context::Platform`],
-//! which provides platform capabilities:
-//!
-//! - [`Paint<T>`](Paint) draws command `T`. paint callbacks send commands through it
-//! - [`HasFrameStore`] provides a [`FrameStore`] for data that lasts the whole frame
+//! which can implement [`HasFrameStore`] to provide a [`FrameStore`] for data that lasts the whole frame
 //!
 //! # storage
 //!
@@ -181,8 +178,8 @@ pub trait Context {
     /// coordinate type for all frame geometry
     type Scalar: Scalar;
 
-    /// underlying platform context providing frame capabilities
-    type Platform: Context<Scalar = Self::Scalar>;
+    /// underlying platform providing frame capabilities
+    type Platform;
 
     fn platform(&self) -> &Self::Platform;
 
@@ -203,12 +200,6 @@ impl Context for () {
     fn platform_mut(&mut self) -> &mut Self {
         self
     }
-}
-
-/// accepts one kind of drawing operation in frame coordinates
-pub trait Paint<T>: Context {
-    /// area supplies placement and dimensions while the operation defines any outsets
-    fn paint(&mut self, area: Rect<Self::Scalar>, command: &T);
 }
 
 /// attaches visuals or behavior to a node through [`Ui::insert`]

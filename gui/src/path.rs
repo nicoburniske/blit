@@ -4,9 +4,10 @@ use core::{
     ops::Deref,
 };
 
-use blit::{FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, Paint};
+use blit::{FrameSlice, HasFrameStore, LogicalPoint, LogicalRect};
 
 use crate::{
+    Paint,
     color::Color,
     display_list::{Compare, DisplayList},
     rectangle::FrameFill,
@@ -31,32 +32,32 @@ blit::builder! {
 }
 
 impl Path<'_> {
-    /// stores borrowed geometry in the context and paints the result
-    pub fn paint<C: HasFrameStore + Paint<FramePath, Scalar = f32>>(self, context: &mut C) {
+    /// stores borrowed geometry in the platform and paints the result
+    pub fn paint<P: HasFrameStore + Paint<FramePath>>(self, platform: &mut P) {
         if self.fill == Fill::Solid(Color::TRANSPARENT) || self.opacity <= 0.0 {
             return;
         }
         let Some(bounds) = self.bounds() else {
             return;
         };
-        let verbs = context.store_mut().slice_from(self.verbs);
-        let points = context.store_mut().slice_from(self.points);
+        let verbs = platform.store_mut().slice_from(self.verbs);
+        let points = platform.store_mut().slice_from(self.points);
         let stored = FramePath {
             verbs,
             points,
-            fill: FrameFill::new(self.fill, context),
+            fill: FrameFill::new(self.fill, platform),
             rule: self.rule,
             stroke: self.stroke.map(|stroke| FrameStroke {
                 width: stroke.width,
                 join: stroke.join,
                 cap: stroke.cap,
                 miter_limit: stroke.miter_limit,
-                dash: context.store_mut().slice_from(stroke.dash),
+                dash: platform.store_mut().slice_from(stroke.dash),
                 dash_offset: stroke.dash_offset,
             }),
             opacity: self.opacity,
         };
-        context.paint(bounds, &stored);
+        platform.paint(bounds, &stored);
     }
 
     /// conservative bounds of all points or none when the geometry is malformed or empty
@@ -259,7 +260,7 @@ impl Hash for Path<'_> {
     }
 }
 
-/// path slices stored in a rendering context
+/// path slices stored in the frame
 #[derive(Clone, Copy)]
 pub struct FramePath {
     pub verbs: FrameSlice<Verb>,
@@ -300,7 +301,7 @@ impl Compare for FramePath {
     }
 }
 
-/// stroke with its dash pattern stored in a rendering context
+/// stroke with its dash pattern stored in the frame
 #[derive(Clone, Copy)]
 pub struct FrameStroke {
     pub width: f32,

@@ -1,7 +1,8 @@
 use std::{io::Error as IoError, sync::Arc, time::Instant};
 
-use blit::{LogicalRect, Paint};
+use blit::LogicalRect;
 use blit_gui::{
+    Paint,
     image::{ImageData, ImageHandle},
     style::BorderRadius,
     text::TextSystem,
@@ -84,19 +85,6 @@ impl Backend {
             window,
             stages: Stages::default(),
         })
-    }
-}
-
-impl blit::Context for Backend {
-    type Scalar = f32;
-    type Platform = Self;
-
-    fn platform(&self) -> &Self {
-        self
-    }
-
-    fn platform_mut(&mut self) -> &mut Self {
-        self
     }
 }
 

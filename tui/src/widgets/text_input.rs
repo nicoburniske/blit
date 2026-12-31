@@ -1,4 +1,4 @@
-use blit::{KeyboardEvent, Paint, Sides, StrSource, Ui};
+use blit::{KeyboardEvent, Sides, StrSource, Ui};
 pub use blit_widget::text_input::{Edit, Response as TextInputResponse, default_keymap};
 pub type TextInputState = blit_widget::text_input::State<i32>;
 
@@ -120,7 +120,7 @@ impl TextInput<'_> {
                 .attributes(attributes)
                 .offset(offset)
                 .options(options);
-            cx.platform_mut().paint(area, &text);
+            renderer.paint_text(area, &text);
         });
         response
     }

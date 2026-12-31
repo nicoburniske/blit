@@ -1,8 +1,8 @@
 use core::hash::{Hash, Hasher};
 
-use blit::{Content, LogicalPoint, LogicalRect, Paint, Ui};
+use blit::{Content, LogicalPoint, LogicalRect, Ui};
 
-use crate::{color::Color, style::BorderRadius};
+use crate::{Paint, color::Color, style::BorderRadius};
 
 blit::builder! {
     #[derive(Clone, Copy, Debug, PartialEq)]

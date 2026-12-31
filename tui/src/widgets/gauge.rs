@@ -1,4 +1,4 @@
-use blit::{Content, Paint, PhysicalRect, Size, StrSource, Ui};
+use blit::{Content, PhysicalRect, Size, StrSource, Ui};
 
 use crate::{
     Platform,
@@ -86,7 +86,7 @@ where
                             .horizontal_align(HorizontalAlign::Center),
                     );
                 let row = PhysicalRect::new(area.x, area.y + area.height / 2, area.width, 1);
-                cx.platform_mut().paint(row, &text);
+                cx.platform_mut().renderer.paint_text(row, &text);
             }
         });
     }

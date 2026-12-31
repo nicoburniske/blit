@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use blit::{Content, Paint, Size, Ui};
+use blit::{Content, Size, Ui};
 
 use crate::Platform;
 
@@ -43,7 +43,7 @@ where
             }
             blit::Fit::loose(size)
         });
-        ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
+        ui.paint(move |cx, area| cx.platform_mut().renderer.paint_image(area, &self));
     }
 }
 

@@ -1,8 +1,9 @@
 use alloc::vec;
 use core::hash::Hash;
 
-use blit::{LogicalRect, Paint, PhysicalRect, Scale2, Sides};
+use blit::{LogicalRect, PhysicalRect, Scale2, Sides};
 use blit_gui::{
+    Paint,
     color::Color,
     image::{ImageData, ImageFormat, ImageHandle, ImagePixels},
     shadow::Shadow,

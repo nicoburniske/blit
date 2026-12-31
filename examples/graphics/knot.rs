@@ -1,7 +1,7 @@
 use std::f32::consts::TAU;
 
-use blit::{HasFrameStore, Paint};
-use blit_gui::mesh;
+use blit::HasFrameStore;
+use blit_gui::{Paint, mesh};
 
 use super::*;
 

@@ -1,7 +1,7 @@
-use blit::{Content, Paint, PhysicalRect, StrSource};
+use blit::{Content, PhysicalRect, StrSource};
 
 use crate::{
-    Platform,
+    Platform, TuiRenderer,
     cell::{Cell, CellStyle},
     color::Color,
     text::{FrameText, TextAttributes, TextOptions, TextRun},
@@ -52,9 +52,9 @@ where
         let border = self.border;
         let background = self.background;
         ui.paint(move |cx, area| {
-            let platform = cx.platform_mut();
+            let renderer = &mut cx.platform_mut().renderer;
             let (width, height) = {
-                let mut cells = platform.renderer.cells(area);
+                let mut cells = renderer.cells(area);
                 let width = cells.columns();
                 let height = cells.rows();
                 if let Some(background) = background {
@@ -113,9 +113,9 @@ where
             let right = width.saturating_sub(usize::from(
                 border.is_some_and(|border| border.sides.contains(BorderSides::RIGHT)),
             ));
-            paint_title_row(platform, [titles[0], titles[1], titles[2]], area.x, area.y, left, right);
+            paint_title_row(renderer, [titles[0], titles[1], titles[2]], area.x, area.y, left, right);
             paint_title_row(
-                platform,
+                renderer,
                 [titles[3], titles[4], titles[5]],
                 area.x,
                 area.y + height.saturating_sub(1) as i32,
@@ -184,7 +184,7 @@ struct TitleRun {
 }
 
 fn paint_title_row(
-    context: &mut Platform,
+    renderer: &mut TuiRenderer,
     titles: [Option<TitleRun>; 3],
     origin_x: i32,
     y: i32,
@@ -196,8 +196,7 @@ fn paint_title_row(
         return;
     }
     let mut measure = |title: TitleRun| {
-        context
-            .renderer
+        renderer
             .measure(title.text, None, TextOptions::new().max_lines(1))
             .natural
             .width as usize
@@ -209,20 +208,20 @@ fn paint_title_row(
     let right_width = right_width.min(available - left_width);
     let right_start = right - right_width;
     if let Some(title) = titles[0] {
-        paint_title(context, title, origin_x, y, left, left_width);
+        paint_title(renderer, title, origin_x, y, left, left_width);
     }
     if let Some(title) = titles[2] {
-        paint_title(context, title, origin_x, y, right_start, right_width);
+        paint_title(renderer, title, origin_x, y, right_start, right_width);
     }
     if let Some(title) = titles[1] {
         let width = center_width.min(right_start.saturating_sub(left + left_width));
         let centered = left + (available - width) / 2;
         let start = centered.clamp(left + left_width, right_start - width);
-        paint_title(context, title, origin_x, y, start, width);
+        paint_title(renderer, title, origin_x, y, start, width);
     }
 }
 
-fn paint_title(context: &mut Platform, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
+fn paint_title(renderer: &mut TuiRenderer, title: TitleRun, origin_x: i32, y: i32, x: usize, width: usize) {
     if width == 0 {
         return;
     }
@@ -230,7 +229,7 @@ fn paint_title(context: &mut Platform, title: TitleRun, origin_x: i32, y: i32, x
         .color(title.color)
         .attributes(title.attributes)
         .options(TextOptions::new().max_lines(1));
-    context.paint(PhysicalRect::new(origin_x + x as i32, y, width as i32, 1), &text);
+    renderer.paint_text(PhysicalRect::new(origin_x + x as i32, y, width as i32, 1), &text);
 }
 
 fn border_edges(sides: BorderSides, x: usize, y: usize, width: usize, height: usize) -> u8 {
@@ -290,11 +289,11 @@ mod tests {
     #[test]
     fn block_and_shadow_paint_into_cells() {
         let renderer = TuiRenderer::new(RendererConfig::new().columns(20).rows(5));
-        let mut context = Platform::new(renderer);
+        let mut platform = Platform::new(renderer);
         let mut tree = Tree::new(Size::new(20, 5));
-        context.renderer.begin_frame();
+        platform.renderer.begin_frame();
         tree.build(
-            &mut context,
+            &mut platform,
             Duration::ZERO,
             Input::None,
             |ui: crate::Ui<'_>| {
@@ -317,16 +316,16 @@ mod tests {
                 );
             },
         );
-        tree.layout(&mut context);
+        tree.layout(&mut platform);
         tree.paint(
-            &mut context,
-            |cx, area, _| cx.renderer.push_clip(area),
-            |cx| cx.renderer.pop_clip(),
+            &mut platform,
+            |platform, area, _| platform.renderer.push_clip(area),
+            |platform| platform.renderer.pop_clip(),
         );
-        context.renderer.end_frame();
+        platform.renderer.end_frame();
 
         assert_eq!(
-            context.renderer.plain_text(),
+            platform.renderer.plain_text(),
             "╔══════title═══════╗\n║                  ║\n║                  ║\n╚════════════status╝\nx\n"
         );
     }

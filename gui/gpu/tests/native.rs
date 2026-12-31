@@ -2,9 +2,9 @@
 
 use std::{sync::mpsc, time::Duration};
 
-use blit::{HasFrameStore, LogicalRect, Paint, Rect, Size};
+use blit::{HasFrameStore, LogicalRect, Rect, Size};
 use blit_gui::{
-    HasText,
+    HasText, Paint,
     color::Color,
     image::{Image, ImageData, ImageFormat, ImagePixels, ImageSampling, ImageTiling},
     mesh::{Mesh, MeshVertex},
