@@ -51,10 +51,10 @@ fn main() {
             .with_inner_size(LogicalSize::new(1120, 800)),
         |_, _, window| {
             #[cfg(not(feature = "wgpu"))]
-            let graphics = cpu::Backend::new(window.clone(), text, cpu::Config::default())?;
+            let graphics = cpu::Backend::new(window, text, cpu::Config::default())?;
             #[cfg(feature = "wgpu")]
-            let graphics = wgpu::Backend::new(window.clone(), text, wgpu::Config::default())?;
-            let mut platform = Platform::new(window, graphics);
+            let graphics = wgpu::Backend::new(window, text, wgpu::Config::default())?;
+            let mut platform = Platform::new(graphics);
             platform.profiler.set_enabled(true);
             Ok((App::default(), platform))
         },

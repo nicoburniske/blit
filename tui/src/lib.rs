@@ -44,6 +44,7 @@ use blit::{
     PhysicalPoint, PhysicalSize, Point, Slop, Tree,
     input::{Input, Key, KeyInput, Modifiers, MouseButton, ScrollPhase},
 };
+use blit_profile::StageId;
 use terminal::{Size, Terminal};
 
 const MAX_EVENTS_PER_FRAME: usize = 32;
@@ -67,6 +68,7 @@ where
     config: RendererConfig,
     wake: WakeHandle,
     tree: Tree<C>,
+    stages: Option<Stages>,
     started: Instant,
     next_frame: Duration,
     frame_interval: Duration,
@@ -94,6 +96,7 @@ where
                 writer: Arc::new(wake_writer),
             },
             tree,
+            stages: None,
             started: Instant::now(),
             next_frame: Duration::ZERO,
             frame_interval: Duration::from_nanos(4_166_667),
@@ -150,12 +153,15 @@ where
             i32::from(self.config.columns),
             i32::from(self.config.rows),
         ));
-        let stages = {
-            let platform = context.platform_mut();
-            platform.renderer.resize(self.config);
-            platform.profiler.begin_frame(now);
-            platform.stages
-        };
+        let platform = context.platform_mut();
+        platform.renderer.resize(self.config);
+        let stages = self.stages.get_or_insert_with(|| Stages {
+            build: platform.profiler.register("build"),
+            layout: platform.profiler.register("layout"),
+            paint: platform.profiler.register("paint"),
+            present: platform.profiler.register("present"),
+        });
+        platform.profiler.begin_frame(now);
         // the prefilled Input::None runs one pass when no events were collected
         for input in &mut inputs[..input_count.max(1)] {
             let input = std::mem::take(input);
@@ -187,7 +193,7 @@ where
         platform.store.clear();
         platform.renderer.end_frame();
         platform.profiler.mark(stages.paint, || self.started.elapsed());
-        let copy = platform.pending_copy.take();
+        let copy = platform.copy.take();
         let output = platform.renderer.output();
         // avoid flushing when rendering produced no terminal changes
         if !output.is_empty() || copy.is_some() {
@@ -417,6 +423,14 @@ where
         }
         self.terminal.flush()
     }
+}
+
+#[derive(Clone, Copy)]
+struct Stages {
+    build: StageId,
+    layout: StageId,
+    paint: StageId,
+    present: StageId,
 }
 
 /// interrupts a [`Session`] waiting for terminal events

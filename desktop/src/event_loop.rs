@@ -1,7 +1,4 @@
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::VecDeque, sync::Arc, time::Instant};
 
 use blit::{
     Context, LogicalPoint, LogicalSize, Slop, Tree,
@@ -15,18 +12,18 @@ use winit::{
     event::{ElementState, Ime, MouseButton as WinitMouseButton, MouseScrollDelta, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WindowKey, NamedKey},
-    platform::pump_events::{EventLoopExtPumpEvents, PumpStatus},
+    platform::run_on_demand::EventLoopExtRunOnDemand,
     window::{Window, WindowAttributes, WindowId},
 };
 
-use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunError};
+use crate::{Application, EventLoopProxy, GraphicsBackend, GraphicsError, RunError, clipboard::Clipboard};
 
 pub enum Event<T> {
     Input(T),
     TasksReady,
 }
 
-/// runs the desktop event loop, see [`Session::new`] for initialization
+/// opens the window, runs `init` to construct the app and its context, and runs the event loop
 pub fn run<A: Application>(
     window: WindowAttributes,
     init: impl FnOnce(
@@ -35,64 +32,51 @@ pub fn run<A: Application>(
         Arc<Window>,
     ) -> Result<(A, A::Context), GraphicsError>,
 ) -> Result<(), RunError> {
-    let Session {
-        event_loop,
-        mut runner,
-        active,
-    } = Session::new(window, init)?;
-    if active {
-        event_loop.run_app(&mut runner)?;
+    // declare event_loop before bootstrap so runner drops before event_loop
+    let mut event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
+    let input = EventLoopProxy {
+        inner: event_loop.create_proxy(),
+    };
+    let mut bootstrap = Bootstrap::Pending(window, input, init);
+    event_loop.run_app_on_demand(&mut bootstrap)?;
+    match bootstrap {
+        Bootstrap::Failed(error) => Err(error),
+        Bootstrap::Running(runner) => runner.error.map_or(Ok(()), Err),
+        Bootstrap::Pending(..) | Bootstrap::Empty => Ok(()),
     }
-    runner.error.map_or(Ok(()), Err)
 }
 
-/// owns the desktop event loop and application
-pub struct Session<A: Application> {
-    // drop runner before event_loop so the window and graphics surface tear down first
-    runner: Runner<A>,
-    event_loop: EventLoop<Event<A::Input>>,
-    active: bool,
+#[allow(clippy::large_enum_variant)]
+enum Bootstrap<A: Application, F> {
+    Pending(WindowAttributes, EventLoopProxy<A::Input>, F),
+    Running(Runner<A>),
+    Failed(RunError),
+    Empty,
 }
 
-impl<A: Application> Session<A> {
-    /// creates a session, opens the window, and runs `init` to construct the app and its context
-    pub fn new(
-        window: WindowAttributes,
-        init: impl FnOnce(
-            EventLoopProxy<A::Input>,
-            TaskScope<A::Context, A>,
-            Arc<Window>,
-        ) -> Result<(A, A::Context), GraphicsError>,
-    ) -> Result<Self, RunError> {
-        struct Bootstrap<A: Application, F> {
-            pending: Option<(WindowAttributes, EventLoopProxy<A::Input>, F)>,
-            runner: Option<Runner<A>>,
-            error: Option<RunError>,
-        }
-
-        impl<A, F> ApplicationHandler<Event<A::Input>> for Bootstrap<A, F>
-        where
-            A: Application,
-            F: FnOnce(
-                EventLoopProxy<A::Input>,
-                TaskScope<A::Context, A>,
-                Arc<Window>,
-            ) -> Result<(A, A::Context), GraphicsError>,
-        {
-            fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-                let Some((window, input, init)) = self.pending.take() else {
-                    return;
-                };
+impl<A, F> ApplicationHandler<Event<A::Input>> for Bootstrap<A, F>
+where
+    A: Application,
+    F: FnOnce(
+        EventLoopProxy<A::Input>,
+        TaskScope<A::Context, A>,
+        Arc<Window>,
+    ) -> Result<(A, A::Context), GraphicsError>,
+{
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        *self = match std::mem::replace(self, Self::Empty) {
+            Self::Pending(window, input, init) => {
                 let setup = || -> Result<Runner<A>, RunError> {
                     let window = Arc::new(event_loop.create_window(window)?);
+                    let clipboard = Clipboard::new(&window);
                     let size = window.inner_size();
+                    let scale = window.scale_factor() as f32;
                     let wake = input.inner.clone();
                     let executor = LocalExecutor::new(move || {
                         let _ = wake.send_event(Event::TasksReady);
                     });
                     let (app, mut context) = init(input, executor.root(), window.clone())?;
                     let platform = context.platform_mut();
-                    let scale = window.scale_factor() as f32;
                     platform.graphics.set_scale(scale);
                     let stages = Stages {
                         build: platform.profiler.register("build"),
@@ -106,13 +90,14 @@ impl<A: Application> Session<A> {
                         app,
                         executor,
                         context,
+                        clipboard,
+                        window,
                         stages,
                         tree,
-                        window,
                         ui_scale: 1.0,
                         render_deferred: false,
                         occluded: false,
-                        inputs: Vec::new(),
+                        inputs: VecDeque::new(),
                         cursor: None,
                         modifiers: Modifiers::NONE,
                         started_at: Instant::now(),
@@ -122,70 +107,33 @@ impl<A: Application> Session<A> {
                     Ok(runner)
                 };
                 match setup() {
-                    Ok(runner) => self.runner = Some(runner),
+                    Ok(runner) => Self::Running(runner),
                     Err(error) => {
-                        self.error = Some(error);
                         event_loop.exit();
+                        Self::Failed(error)
                     }
                 }
             }
-
-            fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<A::Input>) {
-                if let Some(runner) = &mut self.runner {
-                    runner.user_event(event_loop, event);
-                }
-            }
-
-            fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-                if let Some(runner) = &mut self.runner {
-                    runner.window_event(event_loop, window_id, event);
-                }
-            }
-
-            fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-                if let Some(runner) = &mut self.runner {
-                    runner.about_to_wait(event_loop);
-                }
-            }
-        }
-
-        let mut event_loop = EventLoop::<Event<A::Input>>::with_user_event().build()?;
-        let input = EventLoopProxy {
-            inner: event_loop.create_proxy(),
+            state => state,
         };
-        let mut bootstrap = Bootstrap {
-            pending: Some((window, input, init)),
-            runner: None,
-            error: None,
-        };
-        let status = event_loop.pump_app_events(Some(Duration::ZERO), &mut bootstrap);
-        if let Some(error) = bootstrap.error.take() {
-            return Err(error);
-        }
-        let mut runner = bootstrap.runner.expect("event loop did not resume");
-        if let Some(error) = runner.error.take() {
-            return Err(error);
-        }
-        Ok(Self {
-            runner,
-            event_loop,
-            active: matches!(status, PumpStatus::Continue),
-        })
     }
 
-    /// waits for and handles one event loop iteration
-    /// returns false when the application exits
-    pub fn pump(&mut self, timeout: Option<Duration>) -> Result<bool, RunError> {
-        if !self.active {
-            return Ok(false);
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event<A::Input>) {
+        if let Self::Running(runner) = self {
+            runner.user_event(event_loop, event);
         }
-        let status = self.event_loop.pump_app_events(timeout, &mut self.runner);
-        if let Some(error) = self.runner.error.take() {
-            self.active = false;
-            return Err(error);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+        if let Self::Running(runner) = self {
+            runner.window_event(event_loop, window_id, event);
         }
-        self.active = matches!(status, PumpStatus::Continue);
-        Ok(self.active)
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Self::Running(runner) = self {
+            runner.about_to_wait(event_loop);
+        }
     }
 }
 
@@ -193,13 +141,14 @@ struct Runner<A: Application> {
     app: A,
     executor: LocalExecutor<A::Context, A>,
     context: A::Context,
+    clipboard: Clipboard,
+    window: Arc<Window>,
     stages: Stages,
     tree: Tree<A::Context>,
-    window: Arc<Window>,
     ui_scale: f32,
     render_deferred: bool,
     occluded: bool,
-    inputs: Vec<Input<f32>>,
+    inputs: VecDeque<Input<f32>>,
     cursor: Option<PhysicalPosition<f64>>,
     modifiers: Modifiers,
     started_at: Instant,
@@ -237,10 +186,10 @@ impl<A: Application> Runner<A> {
         if text.is_empty() {
             return;
         }
-        if let Some(Input::Text(pending)) = self.inputs.last_mut() {
+        if let Some(Input::Text(pending)) = self.inputs.back_mut() {
             pending.push_str(text);
         } else {
-            self.inputs.push(Input::Text(text.into()));
+            self.inputs.push_back(Input::Text(text.into()));
         }
     }
 
@@ -249,7 +198,7 @@ impl<A: Application> Runner<A> {
             && let Some(Input::MouseMove {
                 position: pending,
                 modifiers: pending_modifiers,
-            }) = self.inputs.last_mut()
+            }) = self.inputs.back_mut()
         {
             *pending = position;
             *pending_modifiers = modifiers;
@@ -266,7 +215,7 @@ impl<A: Application> Runner<A> {
                 modifiers: pending_modifiers,
                 continuous: pending_continuous,
                 phase: pending_phase,
-            }) = self.inputs.last_mut()
+            }) = self.inputs.back_mut()
             && *pending_modifiers == modifiers
             && *pending_continuous == continuous
             && *pending_phase == phase
@@ -274,13 +223,13 @@ impl<A: Application> Runner<A> {
             *pending_position = position;
             *pending_delta = LogicalPoint::new(pending_delta.x + delta.x, pending_delta.y + delta.y);
         } else {
-            self.inputs.push(input);
+            self.inputs.push_back(input);
         }
     }
 
     fn cancel_inputs(&mut self) {
         self.modifiers = Modifiers::NONE;
-        self.inputs.push(Input::Cancel);
+        self.inputs.push_back(Input::Cancel);
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
@@ -298,20 +247,32 @@ impl<A: Application> Runner<A> {
         {
             return;
         }
-        let no_input = self.inputs.is_empty().then_some(Input::None);
+        if self.inputs.is_empty() {
+            self.inputs.push_back(Input::None);
+        }
         let stages = self.stages;
         {
             let platform = self.context.platform_mut();
             platform.profiler.begin_frame(time);
             platform.graphics.reset_frame();
         }
-        for input in self.inputs.drain(..).chain(no_input) {
+        while let Some(input) = self.inputs.pop_front() {
+            let pasted = matches!(input, Input::Paste(_));
             self.tree
                 .build(&mut self.context, time, input, |ui: blit::Ui<'_, A::Context>| {
                     self.app.build(ui)
                 });
             let platform = self.context.platform_mut();
             platform.profiler.mark(stages.build, || self.started_at.elapsed());
+            if let Some(text) = platform.copy.take() {
+                self.clipboard.copy(&text);
+            }
+            if std::mem::take(&mut platform.paste)
+                && !pasted
+                && let Some(text) = self.clipboard.paste()
+            {
+                self.inputs.push_front(Input::Paste(text));
+            }
             if platform.quit {
                 platform.profiler.cancel_frame();
                 event_loop.exit();
@@ -438,7 +399,7 @@ impl<A: Application> ApplicationHandler<Event<A::Input>> for Runner<A> {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.window.request_redraw();
-                self.inputs.push(Input::MouseLeave);
+                self.inputs.push_back(Input::MouseLeave);
             }
             WindowEvent::Focused(true) => {
                 self.tree.request_frame();

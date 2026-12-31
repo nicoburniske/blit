@@ -9,7 +9,7 @@ impl Clipboard {
         use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
         let clipboard = window.display_handle().ok().and_then(|handle| match handle.as_raw() {
-            // safety: winit's event loop owns the wayland display and outlives Platform
+            // safety: winit's event loop owns the wayland display and outlives Runner
             RawDisplayHandle::Wayland(handle) => {
                 Some(unsafe { smithay_clipboard::Clipboard::new(handle.display.as_ptr()) })
             }
@@ -24,7 +24,7 @@ impl Clipboard {
         }
     }
 
-    pub fn load(&self) -> Option<String> {
+    pub fn paste(&self) -> Option<String> {
         self.0
             .as_ref()
             .and_then(|clipboard| clipboard.load().ok())
@@ -53,7 +53,7 @@ impl Clipboard {
         }
     }
 
-    pub fn load(&self) -> Option<String> {
+    pub fn paste(&self) -> Option<String> {
         use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 
         let text = unsafe {
@@ -77,7 +77,7 @@ impl Clipboard {
         let _ = clipboard_win::set_clipboard_string(text);
     }
 
-    pub fn load(&self) -> Option<String> {
+    pub fn paste(&self) -> Option<String> {
         clipboard_win::get_clipboard_string()
             .ok()
             .filter(|text| !text.is_empty())

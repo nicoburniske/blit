@@ -4,8 +4,6 @@
 //!
 //! implement [`Application`] and pass it to [`run`]
 //!
-//! use [`Session::pump`] when the application owns its loop
-//!
 //! pick a renderer with a feature
 //!
 //! - `cpu` renders on the cpu with [`cpu::Backend`]
@@ -22,11 +20,7 @@ compile_error!("blit-desktop currently supports Linux, macOS, and Windows only")
 pub use blit_executor as executor;
 pub use winit;
 
-pub use self::{
-    event_loop::{Session, run},
-    platform::Platform,
-    text_input::TextInput,
-};
+pub use self::{event_loop::run, platform::Platform, text_input::TextInput};
 
 mod clipboard;
 #[cfg(feature = "cpu")]

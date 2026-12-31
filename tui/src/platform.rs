@@ -1,5 +1,5 @@
 use blit::{FrameStore, FrameStoreMut, HasFrameStore};
-use blit_profile::{FrameProfiler, StageId};
+use blit_profile::FrameProfiler;
 
 use crate::{Renderer, RendererConfig};
 
@@ -9,16 +9,20 @@ pub struct Platform {
     pub renderer: Renderer,
     pub store: FrameStore,
     pub quit: bool,
-    pub(crate) stages: Stages,
-    pub(crate) pending_copy: Option<String>,
+    /// text queued to copy to the terminal clipboard after build
+    pub copy: Option<String>,
 }
 
-#[derive(Clone, Copy)]
-pub struct Stages {
-    pub build: StageId,
-    pub layout: StageId,
-    pub paint: StageId,
-    pub present: StageId,
+impl Platform {
+    pub fn new(renderer: Renderer) -> Self {
+        Self {
+            profiler: FrameProfiler::default(),
+            renderer,
+            store: FrameStore::default(),
+            quit: false,
+            copy: None,
+        }
+    }
 }
 
 impl Default for Platform {
@@ -47,29 +51,5 @@ impl HasFrameStore for Platform {
 
     fn store_mut(&mut self) -> FrameStoreMut<'_> {
         self.store.as_mut()
-    }
-}
-
-impl Platform {
-    pub fn new(renderer: Renderer) -> Self {
-        let mut profiler = FrameProfiler::default();
-        let stages = Stages {
-            build: profiler.register("build"),
-            layout: profiler.register("layout"),
-            paint: profiler.register("paint"),
-            present: profiler.register("present"),
-        };
-        Self {
-            profiler,
-            renderer,
-            store: FrameStore::default(),
-            quit: false,
-            stages,
-            pending_copy: None,
-        }
-    }
-
-    pub fn copy(&mut self, text: &str) {
-        self.pending_copy = Some(text.into());
     }
 }

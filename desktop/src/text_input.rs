@@ -71,8 +71,8 @@ impl TextInput<'_> {
                 let request = TextRequest::new(run).offset(offset).options(options);
                 platform.text().caret_rect(area, &request, cursor, upstream)
             },
-            Platform::copy,
-            Platform::paste,
+            |platform, text| platform.copy = Some(text.into()),
+            |platform| platform.paste = true,
         );
         let (display, color) = if state.value().is_empty() {
             let placeholder = ui.scratch().str(placeholder);

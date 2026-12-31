@@ -175,7 +175,7 @@ pub fn drive<C: Context, R: Copy>(
     mut offset_at: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, Point<C::Scalar>) -> usize,
     mut caret_rect: impl FnMut(&mut C::Platform, R, Rect<C::Scalar>, Point<C::Scalar>, usize, bool) -> Rect<C::Scalar>,
     copy: impl FnOnce(&mut C::Platform, &str),
-    paste: impl FnOnce(&C::Platform) -> Option<String>,
+    paste: impl FnOnce(&mut C::Platform),
 ) -> (Response, R) {
     let press = ui.interact(interact::press());
     let focus = ui.interact(interact::focus());
@@ -209,11 +209,7 @@ pub fn drive<C: Context, R: Copy>(
     if focused && editing == Some(Edit::Paste) {
         match event {
             Some(KeyboardEvent::Paste(text)) => response.changed |= state.paste(text, multiline, ui.time()),
-            _ => {
-                if let Some(text) = paste(ui.platform()) {
-                    response.changed |= state.paste(&text, multiline, ui.time());
-                }
-            }
+            _ => paste(ui.platform_mut()),
         }
     }
     response.focused = focused;

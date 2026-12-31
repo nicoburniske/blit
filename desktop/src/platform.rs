@@ -1,40 +1,28 @@
-use std::sync::Arc;
-
 use blit::LogicalRect;
 use blit_gui::{Paint, text::TextSystem};
 use blit_profile::FrameProfiler;
-use winit::window::Window;
-
-use crate::clipboard::Clipboard;
 
 pub struct Platform<G> {
     pub graphics: G,
     pub profiler: FrameProfiler,
-    pub window: Arc<Window>,
     /// set by the window close request or by the app to exit after the frame
     /// clear inside [`Application::build`](crate::Application::build) to cancel closing
     pub quit: bool,
-    clipboard: Clipboard,
+    /// text queued to copy to the system clipboard after build
+    pub copy: Option<String>,
+    /// set to read the system clipboard and deliver [`blit::input::Input::Paste`]
+    pub paste: bool,
 }
 
 impl<G> Platform<G> {
-    pub fn new(window: Arc<Window>, graphics: G) -> Self {
-        let clipboard = Clipboard::new(&window);
+    pub fn new(graphics: G) -> Self {
         Self {
-            profiler: FrameProfiler::default(),
             graphics,
-            window,
+            profiler: FrameProfiler::default(),
             quit: false,
-            clipboard,
+            copy: None,
+            paste: false,
         }
-    }
-
-    pub fn copy(&mut self, text: &str) {
-        self.clipboard.copy(text);
-    }
-
-    pub fn paste(&self) -> Option<String> {
-        self.clipboard.load()
     }
 }
 
