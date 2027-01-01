@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{LogicalSize, Scope, Size, Tree, Ui, input::Input};
+use blit::{Constraints, LogicalSize, Scope, Size, Tree, Ui, input::Input};
 use blit_cpu::{Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888};
 use blit_gui::{
     color::Color,
@@ -204,10 +204,9 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
                     absolute::place()
                         .target_anchor(anchor)
                         .child_anchor(anchor)
-                        .width(absolute::Sizing::full())
-                        .height(24.0),
+                        .width(absolute::Sizing::Parent(1.0)),
                 );
-                mask.z_index(1);
+                mask.constrain(Constraints::new().height(24.0)).z_index(1);
                 mask.insert(Rectangle::new().background(LinearGradient::new(stops).angle(90.0)));
             }
             let scroll = Scroll::new(&mut *state).begin(frame.child().item(flex::item().grow()).ui());

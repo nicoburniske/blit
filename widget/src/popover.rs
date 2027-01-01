@@ -21,10 +21,8 @@ blit::builder! {
         child_anchor: Anchor = Anchor::TopLeft,
         x: T = T::ZERO,
         y: T = T::ZERO,
-        #[into]
-        width: Sizing<T> = Sizing::fit(),
-        #[into]
-        height: Sizing<T> = Sizing::fit(),
+        width: Sizing = Sizing::Fit,
+        height: Sizing = Sizing::Fit,
         flip: bool = true,
         clamp: bool = true,
         close: Close = Close::Click,
@@ -77,7 +75,7 @@ impl<T: Scalar> Popover<'_, T> {
                 .key(scope, BACKDROP)
                 .place(
                     self.parent,
-                    absolute::place().width(Sizing::full()).height(Sizing::full()),
+                    absolute::place().width(Sizing::Parent(1.0)).height(Sizing::Parent(1.0)),
                 )
                 .parent(self.parent)
                 .z_index(1)

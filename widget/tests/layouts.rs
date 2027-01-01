@@ -86,8 +86,8 @@ fn absolute_percentages_use_the_target() {
                 target_id,
                 absolute::place()
                     .target_anchor(Anchor::BottomRight)
-                    .width(absolute::Sizing::Percent(0.5))
-                    .height(absolute::Sizing::Percent(1.0)),
+                    .width(absolute::Sizing::Target(0.5))
+                    .height(absolute::Sizing::Target(1.0)),
             )
             .insert(());
     });
@@ -112,11 +112,10 @@ fn absolute_flips_then_clamps_into_the_screen() {
                 absolute::place()
                     .target_anchor(Anchor::BottomLeft)
                     .x(18)
-                    .width(4)
-                    .height(4)
                     .flip(true)
                     .clamp(true),
             )
+            .constrain(Constraints::tight(Size::uniform(4)))
             .insert(());
     });
     assert_eq!(area(&tree, popup), Some(Rect::new(16, 4, 4, 4)));

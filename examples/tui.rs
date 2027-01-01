@@ -371,8 +371,8 @@ impl Modal {
         let mut backdrop = root.child().key(scope, 0).place(
             blit::Id::ROOT,
             absolute::place()
-                .width(absolute::Sizing::full())
-                .height(absolute::Sizing::full()),
+                .width(absolute::Sizing::Parent(1.0))
+                .height(absolute::Sizing::Parent(1.0)),
         );
         backdrop.parent(blit::Id::ROOT).z_index(1);
         if let Some(event) = backdrop.keyboard(KeyRoute::Global, ..)
@@ -1086,14 +1086,13 @@ fn canvas_item(mut ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: 
             .child()
             .place(
                 item_id,
-                absolute::place()
-                    .target_anchor(anchor)
-                    .child_anchor(Anchor::Center)
-                    .width(unit.width * 2)
-                    .height(unit.height),
+                absolute::place().target_anchor(anchor).child_anchor(Anchor::Center),
             )
             .layout(center::new());
-        badge.parent(canvas).z_index(1);
+        badge
+            .constrain(Constraints::tight(Size::new(unit.width * 2, unit.height)))
+            .parent(canvas)
+            .z_index(1);
         badge.insert(Fill::new(colors::ACCENT_DARK));
         badge.child().insert(Text::new("A").color(colors::TEXT));
     }

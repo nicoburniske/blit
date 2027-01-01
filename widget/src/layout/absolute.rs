@@ -1,7 +1,5 @@
 use blit::{Axis, Constraints, Context, PlaceCx, Point, Rect, Scalar, Size};
 
-use super::percent_share;
-
 pub fn place<T: Scalar>() -> Place<T> {
     Place::new()
 }
@@ -15,10 +13,8 @@ blit::builder! {
         child_anchor: Anchor = Anchor::TopLeft,
         x: T = T::ZERO,
         y: T = T::ZERO,
-        #[into]
-        width: Sizing<T> = Sizing::fit(),
-        #[into]
-        height: Sizing<T> = Sizing::fit(),
+        width: Sizing = Sizing::Fit,
+        height: Sizing = Sizing::Fit,
         /// mirrors an axis that overflows the screen
         flip: bool = false,
         /// shifts into the screen after flipping
@@ -26,30 +22,16 @@ blit::builder! {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Sizing<T> {
-    Fit { min: T, max: T },
-    Fixed(T),
-    Percent(f32),
-}
-
-impl<T: Scalar> Sizing<T> {
-    pub const fn fit() -> Self {
-        Self::Fit {
-            min: T::ZERO,
-            max: T::UNBOUNDED,
-        }
-    }
-
-    pub const fn full() -> Self {
-        Self::Percent(1.0)
-    }
-}
-
-impl<T: Scalar> From<T> for Sizing<T> {
-    fn from(size: T) -> Self {
-        Self::Fixed(size)
-    }
+/// sizing for an out of flow node on one axis
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Sizing {
+    /// shrink to content, capped at the visual parent
+    #[default]
+    Fit,
+    /// fraction of the visual parent
+    Parent(f32),
+    /// fraction of the target
+    Target(f32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,18 +50,18 @@ pub enum Anchor {
 
 impl<C: Context<Scalar = T>, T: Scalar> blit::Place<C> for Place<T> {
     fn place(&self, cx: &mut PlaceCx<'_, C>, target: Rect<T>) -> Point<T> {
-        // fit is bounded by the parent and percent is a share of the target
-        let range = |sizing: Sizing<T>, parent: T, target: T| match sizing {
-            Sizing::Fit { min, max } => {
-                let min = min.max(T::ZERO);
-                (min, max.max(min).min(parent).max(min))
-            }
-            Sizing::Fixed(size) => {
-                let size = size.max(T::ZERO);
+        let scale = |extent: T, fraction: f32| {
+            assert!(fraction.is_finite() && fraction >= 0.0);
+            T::from_f32(extent.to_f32() * fraction)
+        };
+        let range = |sizing: Sizing, parent: T, target: T| match sizing {
+            Sizing::Fit => (T::ZERO, parent),
+            Sizing::Parent(fraction) => {
+                let size = scale(parent, fraction);
                 (size, size)
             }
-            Sizing::Percent(fraction) => {
-                let size = percent_share(target, fraction, &mut 0.0);
+            Sizing::Target(fraction) => {
+                let size = scale(target, fraction);
                 (size, size)
             }
         };

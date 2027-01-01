@@ -54,13 +54,13 @@ impl View {
                     stage_id,
                     absolute::place()
                         .target_anchor(Anchor::Center)
-                        .child_anchor(Anchor::Center)
-                        .width(220.0)
-                        .height(96.0),
+                        .child_anchor(Anchor::Center),
                 )
                 .layout(flex::column().justify(Justify::End))
                 .pad(sz::LG);
-            panel.clip_rounded(sz::RADIUS_INNER);
+            panel
+                .constrain(blit::Constraints::tight(blit::Size::new(220.0, 96.0)))
+                .clip_rounded(sz::RADIUS_INNER);
             panel.insert(blit_gui::blur::BackdropBlur::new(5.0));
             panel.insert(
                 Rectangle::new()

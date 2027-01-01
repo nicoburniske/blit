@@ -1152,14 +1152,16 @@ fn canvas_item(ui: Ui<'_>, index: usize, spec: blit_demo::ItemSpec, config: Canv
             .child()
             .place(
                 item_id,
-                absolute::place()
-                    .target_anchor(anchor)
-                    .child_anchor(Anchor::Center)
-                    .width(sz::BADGE_WIDTH * config.zoom)
-                    .height(sz::LG * config.zoom),
+                absolute::place().target_anchor(anchor).child_anchor(Anchor::Center),
             )
             .layout(flex::row().align(Align::Center).justify(Justify::Center));
-        badge.parent(canvas).z_index(1);
+        badge
+            .constrain(Constraints::tight(Size::new(
+                sz::BADGE_WIDTH * config.zoom,
+                sz::LG * config.zoom,
+            )))
+            .parent(canvas)
+            .z_index(1);
         badge.insert(
             Rectangle::new()
                 .background(colors::BACKGROUND)

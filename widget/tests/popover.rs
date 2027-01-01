@@ -7,7 +7,11 @@ use blit::{
         TouchPhase::{Down, Move, Up},
     },
 };
-use blit_widget::{Popover, Scroll, interact, layout::flex, popover, scroll};
+use blit_widget::{
+    Popover, Scroll, interact,
+    layout::{absolute, flex},
+    popover, scroll,
+};
 
 use super::{new_tree, pointer, step};
 
@@ -26,11 +30,8 @@ fn popover_blocks_background_scroll() {
                 trigger.insert(());
                 id
             };
-            if let Some(mut ui) = Popover::new(&mut open, anchor)
-                .width(100.0)
-                .height(100.0)
-                .begin(root.child().ui())
-            {
+            if let Some(mut ui) = Popover::new(&mut open, anchor).begin(root.child().ui()) {
+                ui.constrain(Constraints::tight(Size::uniform(100.0)));
                 content = ui.interact(interact::scroll().axis(Axis::Horizontal)).delta;
             }
             (background, content)
@@ -70,11 +71,7 @@ fn popover_allows_child_touch_scroll() {
                 trigger.insert(());
                 id
             };
-            if let Some(mut ui) = Popover::new(&mut open, anchor)
-                .width(100.0)
-                .height(100.0)
-                .begin(root.child().ui())
-            {
+            if let Some(mut ui) = Popover::new(&mut open, anchor).begin(root.child().ui()) {
                 ui.constrain(Constraints::tight(Size::new(100.0, 100.0)));
                 Scroll::new(&mut state)
                     .begin(ui)
@@ -121,8 +118,6 @@ fn coasting_scroll_leaves_popover_presses() {
             let mut content = Scroll::new(&mut state).begin(ui).content();
             content.constrain(Constraints::tight(Size::new(200.0, 2000.0)));
             let mut ui = Popover::new(&mut open, anchor)
-                .width(50.0)
-                .height(50.0)
                 .close(popover::Close::Manual)
                 .begin(content.layout(()).into_child().ui())
                 .unwrap();
@@ -227,7 +222,10 @@ fn popover_uses_root_constraints_and_close_behavior() {
     ] {
         let released = matches!(input, Input::MouseUp { .. });
         let (trigger_id, content_id, part) = step(&mut tree, Duration::ZERO, input, |ui| {
-            let ids = render(ui, &mut open, false, |p| p.width(5.0).height(4.0));
+            let ids = render(ui, &mut open, false, |p| {
+                p.width(absolute::Sizing::Target(2.5))
+                    .height(absolute::Sizing::Target(4.0))
+            });
             assert_eq!(open, expected.next().unwrap());
             ids
         });

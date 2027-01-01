@@ -73,12 +73,13 @@ pub fn board<C: Context>(
                 Id::ROOT,
                 absolute::place()
                     .x(area.x + response.delta.x)
-                    .y(area.y + response.delta.y)
-                    .width(area.width)
-                    .height(area.height),
+                    .y(area.y + response.delta.y),
             );
             // no properties so it follows the pointer exactly and keeps its motion state
-            ui.parent(Id::ROOT).z_index(1).motion(Motion::new(spring));
+            ui.constrain(Constraints::tight(area.size()))
+                .parent(Id::ROOT)
+                .z_index(1)
+                .motion(Motion::new(spring));
             card(ui, Some(id), true);
             // the gap where it lands
             card(column.child().item(item()).ui(), None, false);
