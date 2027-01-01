@@ -1,4 +1,4 @@
-use blit::{Axis, Context, Fit, LayoutCx, Scalar};
+use blit::{Axis, Context, Intrinsic, LayoutCx, Scalar};
 
 use super::{Align, Justify, Sizing, justify_offset, percent_share};
 
@@ -67,29 +67,29 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Fit<T> {
-        let mut extent = Fit::ZERO;
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Intrinsic<T> {
+        let mut extent = Intrinsic::ZERO;
         let mut count = 0usize;
         for child in cx.children() {
             let item = cx.item(child);
             let sizing = self.resolve(cx, child, item, axis);
-            let child_fit = match sizing {
-                Sizing::Fixed(v) => Fit::exact(v.max(T::ZERO)),
-                Sizing::Percent(_) => Fit::ZERO,
+            let child_intrinsic = match sizing {
+                Sizing::Fixed(v) => Intrinsic::exact(v.max(T::ZERO)),
+                Sizing::Percent(_) => Intrinsic::ZERO,
                 Sizing::Fit { .. } | Sizing::Grow { .. } => {
-                    let fit = cx.fit(child, axis);
-                    Fit::new(sizing.clamp(fit.min), sizing.clamp(fit.natural))
+                    let intrinsic = cx.intrinsic(child, axis);
+                    Intrinsic::new(sizing.clamp(intrinsic.min), sizing.clamp(intrinsic.natural))
                 }
             };
             if axis == self.axis {
-                extent += child_fit;
+                extent += child_intrinsic;
             } else {
-                extent = extent.max(child_fit);
+                extent = extent.max(child_intrinsic);
             }
             count += 1;
         }
         if axis == self.axis && count > 1 {
-            extent += Fit::exact(self.gap.max(T::ZERO).repeat(count - 1));
+            extent += Intrinsic::exact(self.gap.max(T::ZERO).repeat(count - 1));
         }
         extent
     }
@@ -103,11 +103,14 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                     (Sizing::Fixed(v), _) => v.max(T::ZERO),
                     (Sizing::Percent(p), _) => percent_share(extent, p, &mut 0.0),
                     (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch) => {
-                        sizing.clamp(extent).max(sizing.clamp(cx.fit(child, axis).min))
+                        sizing.clamp(extent).max(sizing.clamp(cx.intrinsic(child, axis).min))
                     }
                     (Sizing::Fit { .. }, _) => {
-                        let fit = cx.fit(child, axis);
-                        sizing.clamp(fit.natural).min(extent).max(sizing.clamp(fit.min))
+                        let intrinsic = cx.intrinsic(child, axis);
+                        sizing
+                            .clamp(intrinsic.natural)
+                            .min(extent)
+                            .max(sizing.clamp(intrinsic.min))
                     }
                 };
                 let child_cross = cx.set_extent(child, assigned);
@@ -144,9 +147,9 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                     percent_sum += p;
                 }
                 Sizing::Fit { .. } => {
-                    let fit = cx.fit(child, self.axis);
-                    fit_min += sizing.clamp(fit.min);
-                    fit_natural += sizing.clamp(fit.natural);
+                    let intrinsic = cx.intrinsic(child, self.axis);
+                    fit_min += sizing.clamp(intrinsic.min);
+                    fit_natural += sizing.clamp(intrinsic.natural);
                 }
                 Sizing::Grow { min, max } => {
                     assert!(
@@ -155,7 +158,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                     );
                     let item_min = min.max(T::ZERO);
                     assert!(item_min.is_finite(), "flex minimum must be finite");
-                    let min = sizing.clamp(cx.fit(child, self.axis).min);
+                    let min = sizing.clamp(cx.intrinsic(child, self.axis).min);
                     let max = max.max(item_min);
                     grows += 1;
                     grow_min += min;
@@ -202,8 +205,8 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             for child in cx.children() {
                 let sizing = self.resolve(cx, child, cx.item(child), self.axis);
                 if let Sizing::Fit { .. } = sizing {
-                    let fit = cx.fit(child, self.axis);
-                    let (min, natural) = (sizing.clamp(fit.min), sizing.clamp(fit.natural));
+                    let intrinsic = cx.intrinsic(child, self.axis);
+                    let (min, natural) = (sizing.clamp(intrinsic.min), sizing.clamp(intrinsic.natural));
                     if natural > min {
                         events.push((-natural.to_f32(), 1.0));
                         events.push((-min.to_f32(), -1.0));
@@ -224,13 +227,13 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 let sizing = self.resolve(cx, child, item, self.axis);
                 let assigned = match sizing {
                     Sizing::Grow { .. } if extent.is_finite() => continue,
-                    Sizing::Grow { .. } => sizing.clamp(cx.fit(child, self.axis).natural),
+                    Sizing::Grow { .. } => sizing.clamp(cx.intrinsic(child, self.axis).natural),
                     Sizing::Fixed(v) => v.max(T::ZERO),
                     Sizing::Percent(p) => percent_share(pool, p, &mut percentages),
                     Sizing::Fit { .. } => {
-                        let fit = cx.fit(child, self.axis);
-                        let min = sizing.clamp(fit.min);
-                        let natural = sizing.clamp(fit.natural);
+                        let intrinsic = cx.intrinsic(child, self.axis);
+                        let min = sizing.clamp(intrinsic.min);
+                        let natural = sizing.clamp(intrinsic.natural);
                         match shrink_cap {
                             None => natural,
                             Some(cap) if natural.to_f32() <= cap => natural,
@@ -265,7 +268,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                         let item = cx.item(child);
                         let sizing = self.resolve(cx, child, item, self.axis);
                         if let Sizing::Grow { max, .. } = sizing {
-                            let min = sizing.clamp(cx.fit(child, self.axis).min);
+                            let min = sizing.clamp(cx.intrinsic(child, self.axis).min);
                             let max = max.max(min);
                             if max > min {
                                 events.push((min.to_f32() / item.weight, item.weight));
@@ -288,7 +291,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 let Sizing::Grow { max, .. } = sizing else {
                     continue;
                 };
-                let min = sizing.clamp(cx.fit(child, self.axis).min);
+                let min = sizing.clamp(cx.intrinsic(child, self.axis).min);
                 let max = max.max(min);
                 let target = unit * item.weight;
                 let main = if min >= max || target <= min.to_f32() {
@@ -337,7 +340,7 @@ impl<T: Scalar> Layout<T> {
         axis: Axis,
     ) -> Sizing<T> {
         let sizing = item.sizing(axis);
-        cx.limits(child, axis).map_or(sizing, |limits| sizing.constrain(limits))
+        sizing.constrain(cx.constraints(child, axis))
     }
 }
 

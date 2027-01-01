@@ -13,12 +13,12 @@
 //! control flow flat and let themed components return [`blit::Ui`] directly:
 //!
 //! ```
-//! # use blit::{Context, Fit, Size, Ui};
+//! # use blit::{Context, Size, Ui};
 //! # use blit_widget::{Scroll, scroll};
 //! fn scroll_area<'a, C: Context<Scalar = f32>>(ui: Ui<'a, C>, state: &mut scroll::State<f32>) -> Ui<'a, C> {
 //!     let mut parts = Scroll::new(state).begin(ui);
 //!     if let Some(mut bar) = parts.scrollbar() {
-//!         bar.track.fit(Fit::exact(Size::uniform(8.0)));
+//!         bar.track.intrinsic(Size::uniform(8.0));
 //!         bar.thumb().insert(());
 //!     }
 //!     parts.content()

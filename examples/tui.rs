@@ -1,6 +1,6 @@
 use std::io;
 
-use blit::{Axis, Constraints, Fit, KeyMatch, KeyRoute, Scalar, Sides, Size, input::Key};
+use blit::{Axis, Constraints, KeyMatch, KeyRoute, Scalar, Sides, Size, input::Key};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 use blit_tui::{
     Ui,
@@ -883,7 +883,7 @@ impl ScrollPage {
         }
         let horizontal = self.demo.axis == Axis::Horizontal;
         let axis = self.demo.axis;
-        let limits = Constraints::new().axis(axis, if horizontal { 12 } else { 3 });
+        let constraints = Constraints::new().axis(axis, if horizontal { 12 } else { 3 });
         let animation = self.demo.animation();
         let mut list = ScrollList::new(&mut self.demo.list)
             .axis(axis)
@@ -897,7 +897,7 @@ impl ScrollPage {
             } else {
                 colors::TRACK
             };
-            ui.constrain(limits);
+            ui.constrain(constraints);
             let mut inner = Block::new()
                 .background(background)
                 .border(Border::new(colors::CANVAS_BORDER))
@@ -1128,7 +1128,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<i32>) -> Ui<'a> {
 }
 
 fn scrollbar(mut bar: scroll::Bar<'_, blit_tui::Platform>) {
-    bar.track.fit(Fit::exact(Size::uniform(1)));
+    bar.track.intrinsic(Size::uniform(1));
     bar.track.insert(Fill::new(colors::TRACK));
     let color = if bar.active {
         colors::ACCENT

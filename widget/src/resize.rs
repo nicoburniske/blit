@@ -135,14 +135,14 @@ struct Layout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Intrinsic<T> {
         let content = cx
             .children()
             .find(|&child| matches!(*cx.item(child), Item::Content))
-            .map_or(blit::Fit::ZERO, |child| cx.fit(child, axis));
+            .map_or(blit::Intrinsic::ZERO, |child| cx.intrinsic(child, axis));
         let min = content.min.max(axis.extent(self.grip_size));
         let natural = axis.extent(self.size).unwrap_or(content.natural).max(min);
-        blit::Fit::new(min, natural)
+        blit::Intrinsic::new(min, natural)
     }
 
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {

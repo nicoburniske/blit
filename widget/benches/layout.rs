@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{Fit, Size, Tree, Ui, input::Input};
+use blit::{Size, Tree, Ui, input::Input};
 use blit_widget::layout::{Sizing, flex};
 
 #[global_allocator]
@@ -28,7 +28,7 @@ fn flex_layout(bencher: divan::Bencher, sizing: &str) {
             root.child()
                 .item(flex::item().width(width))
                 .ui()
-                .fit(Fit::exact(Size::new(8.0, 2.0)));
+                .intrinsic(Size::new(8.0, 2.0));
         }
     });
     for _ in 0..4 {

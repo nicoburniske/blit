@@ -1,4 +1,4 @@
-use blit::{Axis, Context, Fit, LayoutCx, Rect, Scalar};
+use blit::{Axis, Context, Intrinsic, LayoutCx, Rect, Scalar};
 
 /// places children in exact supplied local rectangles
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub fn new() -> Layout {
 impl<C: Context> blit::Layout<C> for Layout {
     type Item = Rect<C::Scalar>;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Fit<C::Scalar> {
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Intrinsic<C::Scalar> {
         let mut natural = C::Scalar::ZERO;
         for child in cx.children() {
             let rect = *cx.item(child);
@@ -19,13 +19,11 @@ impl<C: Context> blit::Layout<C> for Layout {
                 Axis::Horizontal => rect.x,
                 Axis::Vertical => rect.y,
             };
-            let extent = axis.extent(rect.size()).max(C::Scalar::ZERO);
-            let extent = cx
-                .limits(child, axis)
-                .map_or(extent, |(min, max)| extent.clamp(min, max));
+            let (min, max) = cx.constraints(child, axis);
+            let extent = axis.extent(rect.size()).max(C::Scalar::ZERO).clamp(min, max);
             natural = natural.max(origin + extent);
         }
-        Fit::exact(natural)
+        Intrinsic::exact(natural)
     }
 
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, _extent: C::Scalar) {

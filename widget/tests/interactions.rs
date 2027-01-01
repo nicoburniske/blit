@@ -1,7 +1,7 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Axis, CaptureCx, Fit, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Ui,
+    Axis, CaptureCx, Interact, InteractCx, Phase, Point, Rect, Scope, Size, Ui,
     input::{
         Input, Modifiers, ScrollPhase,
         TouchPhase::{Cancel, Down, Move, Up},
@@ -127,9 +127,9 @@ fn button_inside_scroll_clicks_or_cancels_on_pan() {
             let press = step(&mut tree, Duration::from_millis(time), input, |ui| {
                 let scroll = Scroll::new(&mut scroll_state).begin(ui);
                 let mut content = scroll.content();
-                content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+                content.intrinsic(Size::new(200.0, 1000.0));
                 let mut button = content.layout(()).into_child().ui();
-                button.fit(Fit::exact(Size::new(200.0, 200.0)));
+                button.intrinsic(Size::new(200.0, 200.0));
                 button.interact(interact::press())
             });
             (press, scroll_state.offset)
@@ -248,11 +248,11 @@ fn nested_scroll_touch_and_wheel() {
         step(&mut tree, Duration::from_millis(time), input, |ui| {
             let outer_scroll = Scroll::new(outer).axis(Axis::Vertical).begin(ui);
             let mut content = outer_scroll.content();
-            content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+            content.intrinsic(Size::new(200.0, 1000.0));
             let inner_scroll = Scroll::new(inner)
                 .axis(Axis::Horizontal)
                 .begin(content.layout(()).into_child().ui());
-            inner_scroll.content().fit(Fit::exact(Size::new(1000.0, 200.0)));
+            inner_scroll.content().intrinsic(Size::new(1000.0, 200.0));
         });
         (outer.offset, inner.offset)
     };
@@ -329,12 +329,12 @@ fn nested_buttons_inside_vertical_scroll() {
         let (card, inner) = step(&mut tree, Duration::from_millis(time), input, |ui| {
             let scroll = Scroll::new(&mut scroll_state).begin(ui);
             let mut content = scroll.content();
-            content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+            content.intrinsic(Size::new(200.0, 1000.0));
             let mut card = content.layout(()).into_child().ui();
-            card.fit(Fit::exact(Size::new(200.0, 200.0)));
+            card.intrinsic(Size::new(200.0, 200.0));
             let card_press = card.interact(interact::press());
             let mut inner = card.layout(()).into_child().ui();
-            inner.fit(Fit::exact(Size::new(100.0, 100.0)));
+            inner.intrinsic(Size::new(100.0, 100.0));
             (card_press, inner.interact(interact::press()))
         });
         (card, inner, scroll_state.offset)
@@ -365,9 +365,9 @@ fn swipe_to_delete_row_inside_vertical_scroll() {
             let (press, swipe) = step(&mut tree, Duration::from_millis(time), input, |ui| {
                 let scroll = Scroll::new(&mut scroll_state).begin(ui);
                 let mut content = scroll.content();
-                content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+                content.intrinsic(Size::new(200.0, 1000.0));
                 let mut row = content.layout(()).into_child().ui();
-                row.fit(Fit::exact(Size::new(200.0, 100.0)));
+                row.intrinsic(Size::new(200.0, 100.0));
                 if drag_first {
                     let swipe = row.interact(interact::drag().axis(Axis::Horizontal));
                     (row.interact(interact::press()), swipe)
@@ -454,9 +454,9 @@ fn focus_follows_presses_taps_and_scroll_captures() {
             }
             let scroll = Scroll::new(&mut scroll_state).begin(ui);
             let mut content = scroll.content();
-            content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+            content.intrinsic(Size::new(200.0, 1000.0));
             let mut field = content.layout(()).into_child().ui();
-            field.fit(Fit::exact(Size::new(200.0, 200.0)));
+            field.intrinsic(Size::new(200.0, 200.0));
             (field.interact(interact::press()), field.interact(interact::focus()))
         });
         (press, focused, scroll_state.is_moving())
@@ -496,9 +496,9 @@ fn long_press_and_drag_inside_vertical_scroll() {
         let (press, long, position) = step(&mut tree, Duration::from_millis(ms), input, |ui| {
             let scroll = Scroll::new(&mut scroll_state).begin(ui);
             let mut content = scroll.content();
-            content.fit(Fit::exact(Size::new(200.0, 1000.0)));
+            content.intrinsic(Size::new(200.0, 1000.0));
             let mut item = content.layout(()).into_child().ui();
-            item.fit(Fit::exact(Size::new(200.0, 200.0)));
+            item.intrinsic(Size::new(200.0, 200.0));
             let press = item.interact(interact::press());
             let long = item.interact(interact::long_press().duration(delay));
             let position = long
@@ -609,7 +609,7 @@ fn two_independent_fingers_simultaneously() {
                 .ui();
             let scroll = Scroll::new(&mut scroll_state).begin(right);
             let mut content = scroll.content();
-            content.fit(Fit::exact(Size::new(100.0, 1000.0)));
+            content.intrinsic(Size::new(100.0, 1000.0));
             (drag_a, content.layout(()).into_child().ui().interact(interact::press()))
         });
         (drag_a, press_b, scroll_state.offset)

@@ -87,12 +87,12 @@ impl TextInput<'_> {
         let pad = padding.size();
         ui.measure(move |cx, max| {
             let max_width = max.width.filter(|_| multiline).map(|w| (w - pad.width).max(0));
-            let mut fit = cx.platform_mut().renderer.measure(display, max_width, options);
-            fit.min.width = 0;
+            let mut intrinsic = cx.platform_mut().renderer.measure(display, max_width, options);
+            intrinsic.min.width = 0;
             if multiline {
-                fit.min.height = 0;
+                intrinsic.min.height = 0;
             }
-            blit::Fit::new(fit.min + pad, fit.natural + pad)
+            blit::Intrinsic::new(intrinsic.min + pad, intrinsic.natural + pad)
         });
         ui.paint(move |cx, area| {
             let scratch = cx.scratch();

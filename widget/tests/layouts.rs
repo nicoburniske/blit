@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use blit::{
-    Constraints, Content, Context, Easing, Fit, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
+    Constraints, Content, Context, Easing, Intrinsic, Key, Motion, Rect, Scalar, Scope, Sides, Size, Tree, Tween, Ui,
     input::{Input, TouchPhase},
 };
 use blit_widget::{
@@ -41,7 +41,7 @@ struct BoxContent<T>(Size<T>);
 
 impl<C: Context<Scalar = T>, T: Scalar> Content<C> for BoxContent<T> {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.fit(blit::Fit::exact(self.0));
+        ui.intrinsic(self.0);
     }
 }
 
@@ -60,7 +60,7 @@ impl<C: Context> Content<C> for ResponsiveContent {
                 C::Scalar::from_f32(if narrow { 4.0 } else { 10.0 }),
                 C::Scalar::from_f32(if narrow { 2.0 } else { 1.0 }),
             );
-            blit::Fit::new(min, natural)
+            blit::Intrinsic::new(min, natural)
         });
     }
 }
@@ -199,8 +199,8 @@ fn explicit_items_and_grid_accept_custom_layouts() {
     impl blit::Layout<()> for Plain {
         type Item = ();
 
-        fn fit(&self, _: &mut blit::LayoutCx<'_, ()>, _: blit::Axis) -> blit::Fit<f32> {
-            blit::Fit::exact(10.0)
+        fn measure(&self, _: &mut blit::LayoutCx<'_, ()>, _: blit::Axis) -> blit::Intrinsic<f32> {
+            blit::Intrinsic::exact(10.0)
         }
 
         fn distribute(&self, _: &mut blit::LayoutCx<'_, ()>, _: blit::Axis, _: f32) {}
@@ -276,8 +276,8 @@ fn flex_defers_nested_grow_children_until_cross_size_is_known() {
     impl Layout<CountContext> for CountedFlex {
         type Item = flex::Item<f32>;
 
-        fn fit(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis) -> blit::Fit<f32> {
-            self.0.fit(cx, axis)
+        fn measure(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis) -> blit::Intrinsic<f32> {
+            self.0.measure(cx, axis)
         }
 
         fn distribute(&self, cx: &mut LayoutCx<'_, CountContext, Self::Item>, axis: Axis, extent: f32) {
@@ -372,20 +372,20 @@ fn flex_unbounded_cross_uses_content_or_zero_for_fill_children() {
     impl Layout<()> for UnboundedCross {
         type Item = ();
 
-        fn fit(&self, cx: &mut LayoutCx<'_, ()>, axis: Axis) -> blit::Fit<f32> {
+        fn measure(&self, cx: &mut LayoutCx<'_, ()>, axis: Axis) -> blit::Intrinsic<f32> {
             let child = cx.children().next().unwrap();
-            let fit = cx.fit(child, axis);
+            let intrinsic = cx.intrinsic(child, axis);
             if axis == self.0.other() {
-                fit.max(blit::Fit::exact(self.1))
+                intrinsic.max(blit::Intrinsic::exact(self.1))
             } else {
-                fit
+                intrinsic
             }
         }
 
         fn distribute(&self, cx: &mut LayoutCx<'_, ()>, axis: Axis, extent: f32) {
             let child = cx.children().next().unwrap();
             if axis == self.0.other() {
-                cx.set_extent(child, cx.fit(child, axis).natural.max(self.1));
+                cx.set_extent(child, cx.intrinsic(child, axis).natural.max(self.1));
             } else {
                 cx.set_extent(child, extent);
             }
@@ -774,7 +774,7 @@ fn vertical_wrap_relayouts_in_one_frame() {
                 .item(flex::item().height(Sizing::grow()))
                 .layout(wrap::vertical());
             for _ in 0..4 {
-                // container children have zero height in round 0 fit(X)
+                // container children have zero height in round 0 measure(X)
                 let mut card = wrap.child().layout(flex::column());
                 card.child().insert(BoxContent(Size::new(15.0, 30.0)));
             }
@@ -806,7 +806,7 @@ struct ShrinkContent<T>(Size<T>, Size<T>);
 
 impl<C: Context<Scalar = T>, T: Scalar> Content<C> for ShrinkContent<T> {
     fn insert(self, ui: &mut Ui<'_, C>) {
-        ui.fit(blit::Fit::new(self.0, self.1));
+        ui.intrinsic(blit::Intrinsic::new(self.0, self.1));
     }
 }
 
@@ -957,7 +957,7 @@ fn resize_horizontal_drag_preserves_unwrapped_height() {
             while view.next_grip().is_some() {}
             view.content().measure(|_, max| {
                 let height = if max.width.unwrap_or(120.0) < 80.0 { 80.0 } else { 40.0 };
-                Fit::new(Size::new(20.0, height), Size::new(120.0, height))
+                Intrinsic::new(Size::new(20.0, height), Size::new(120.0, height))
             });
             id
         });

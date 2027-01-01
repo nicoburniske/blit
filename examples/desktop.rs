@@ -1,4 +1,4 @@
-use blit::{Axis, Constraints, Easing, Fit, LogicalRect, Sides, Size, StrSource, Tween};
+use blit::{Axis, Constraints, Easing, Intrinsic, LogicalRect, Sides, Size, StrSource, Tween};
 use blit_demo::{CanvasConfig, CanvasLayout, ITEMS, ItemSizing, ScrollDemo, Transition, board, select};
 #[cfg(not(feature = "wgpu"))]
 use blit_desktop::cpu;
@@ -942,7 +942,7 @@ fn split<'a>(ui: Ui<'a>, state: &mut split::State<f32>) -> split::Parts<'a, Plat
             Axis::Vertical => Size::new(sz::XXXL, sz::BORDER_STRONG),
         };
         let mut child = divider.ui.layout(center::new()).into_child().ui();
-        child.fit(Fit::new(Size::ZERO, marker));
+        child.intrinsic(Intrinsic::natural(marker));
         child.insert(
             Rectangle::new()
                 .background(if active { colors::ACCENT } else { colors::BORDER })
@@ -969,7 +969,7 @@ fn resize_box<'a>(mut ui: Ui<'a>, state: &mut resize::State<f32>) -> Ui<'a> {
             colors::GRIP
         };
         let mut child = grip.ui.layout(center::new()).into_child().ui();
-        child.fit(Fit::new(Size::ZERO, marker));
+        child.intrinsic(Intrinsic::natural(marker));
         child.insert(
             Rectangle::new()
                 .background(color)
@@ -1196,7 +1196,7 @@ fn scroll_area<'a>(ui: Ui<'a>, state: &mut scroll::State<f32>) -> Ui<'a> {
 }
 
 fn scrollbar(mut bar: scroll::Bar<'_, Platform>) {
-    bar.track.fit(Fit::exact(Size::uniform(10.0)));
+    bar.track.intrinsic(Size::uniform(10.0));
     let color = if bar.active { colors::TEXT_DIM } else { colors::BORDER };
     let mut thumb = bar.thumb().layout(()).pad(2.0);
     thumb.child().insert(Rectangle::new().background(color).radius(3.0));

@@ -456,10 +456,44 @@ impl<T: Scalar> Constraints<T> {
         self
     }
 
+    pub const fn min_width(mut self, width: T) -> Self {
+        self.min.width = width;
+        self
+    }
+
+    pub const fn max_width(mut self, width: T) -> Self {
+        self.max.width = width;
+        self
+    }
+
+    pub const fn min_height(mut self, height: T) -> Self {
+        self.min.height = height;
+        self
+    }
+
+    pub const fn max_height(mut self, height: T) -> Self {
+        self.max.height = height;
+        self
+    }
+
     pub const fn axis(self, axis: Axis, extent: T) -> Self {
         match axis {
             Axis::Horizontal => self.width(extent),
             Axis::Vertical => self.height(extent),
+        }
+    }
+
+    pub const fn min_axis(self, axis: Axis, extent: T) -> Self {
+        match axis {
+            Axis::Horizontal => self.min_width(extent),
+            Axis::Vertical => self.min_height(extent),
+        }
+    }
+
+    pub const fn max_axis(self, axis: Axis, extent: T) -> Self {
+        match axis {
+            Axis::Horizontal => self.max_width(extent),
+            Axis::Vertical => self.max_height(extent),
         }
     }
 
@@ -472,14 +506,14 @@ impl<T: Scalar> Constraints<T> {
     }
 }
 
-pub fn validate_constraints<T: Scalar>(bounds: Constraints<T>) {
+pub fn validate_constraints<T: Scalar>(constraints: Constraints<T>) {
     assert!(
-        bounds.min.width >= T::ZERO
-            && bounds.min.height >= T::ZERO
-            && bounds.min.width.is_finite()
-            && bounds.min.height.is_finite()
-            && bounds.max.width >= bounds.min.width
-            && bounds.max.height >= bounds.min.height,
+        constraints.min.width >= T::ZERO
+            && constraints.min.height >= T::ZERO
+            && constraints.min.width.is_finite()
+            && constraints.min.height.is_finite()
+            && constraints.max.width >= constraints.min.width
+            && constraints.max.height >= constraints.min.height,
         "invalid constraints"
     );
 }

@@ -1,7 +1,7 @@
 use std::{cell::Cell, time::Duration};
 
 use blit::{
-    Animation, Fit, Point, Scope, Size, Slop, Spring, Tree,
+    Animation, Point, Scope, Size, Slop, Spring, Tree,
     input::{Input, Modifiers, ScrollPhase, TouchPhase},
 };
 use blit_widget::{Scroll, interact, layout::flex, scroll};
@@ -16,7 +16,7 @@ fn release_preserves_recent_velocity() {
         let mut frame = |millis, input| {
             step(&mut tree, Duration::from_millis(millis), input, |ui| {
                 let scroll = Scroll::new(&mut state).begin(ui);
-                scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
+                scroll.content().intrinsic(Size::new(200.0, 4000.0));
             });
         };
         let wheel = |phase, y| Input::Scroll {
@@ -53,7 +53,7 @@ fn touch_motion_stops_and_survives_batched_release() {
                 if let Some(bar) = scroll.scrollbar() {
                     bar.thumb();
                 }
-                scroll.content().fit(Fit::exact(Size::new(200.0, 4000.0)));
+                scroll.content().intrinsic(Size::new(200.0, 4000.0));
             });
             (state.offset, state.is_moving())
         };
@@ -84,11 +84,11 @@ fn scrollbars_appear_on_overflow_and_floating_ones_leave_the_content_width() {
             step(&mut tree, Duration::ZERO, Input::None, |ui| {
                 let mut scroll = Scroll::new(&mut state).floating(floating).begin(ui);
                 let bar = scroll.scrollbar().map(|mut bar| {
-                    bar.track.fit(Fit::exact(Size::uniform(1.0)));
+                    bar.track.intrinsic(Size::uniform(1.0));
                     (bar.track.area(), bar.thumb().area())
                 });
                 let mut ui = scroll.content();
-                ui.fit(Fit::exact(Size::new(0.0, height)));
+                ui.intrinsic(Size::new(0.0, height));
                 (ui.area(), bar)
             })
         };
@@ -128,7 +128,7 @@ fn requests_and_focus_reveal_content() {
                     if focused.get() == Some(index) {
                         row.focus();
                     }
-                    row.fit(Fit::exact(Size::new(200.0, 100.0)));
+                    row.intrinsic(Size::new(200.0, 100.0));
                 }
             });
         }
@@ -155,7 +155,7 @@ fn animated_requests_retarget_bound_and_settle() {
     let mut frame = |state: &mut scroll::State<f32>, animation: Animation, millis| {
         step(&mut tree, Duration::from_millis(millis), Input::None, |ui| {
             let scroll = Scroll::new(state).animation(animation).begin(ui);
-            scroll.content().fit(Fit::exact(Size::new(100.0, 1000.0)));
+            scroll.content().intrinsic(Size::new(100.0, 1000.0));
         });
     };
     frame(&mut state, Animation::default(), 0);

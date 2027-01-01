@@ -269,7 +269,12 @@ impl Renderer {
         line.byte_end as usize
     }
 
-    pub fn measure(&mut self, text: TextRun, max_width: Option<i32>, options: TextOptions) -> blit::Fit<PhysicalSize> {
+    pub fn measure(
+        &mut self,
+        text: TextRun,
+        max_width: Option<i32>,
+        options: TextOptions,
+    ) -> blit::Intrinsic<PhysicalSize> {
         let layout = self.layout_text(text, max_width, options);
         let layout = self.text_layouts.get_index(layout);
         let natural = PhysicalSize {
@@ -283,7 +288,7 @@ impl Renderer {
         } else {
             (layout.min_width as i32).min(natural.width)
         };
-        blit::Fit::new(PhysicalSize::new(min_width, natural.height), natural)
+        blit::Intrinsic::new(PhysicalSize::new(min_width, natural.height), natural)
     }
 
     /// returns the one cell caret at `offset`

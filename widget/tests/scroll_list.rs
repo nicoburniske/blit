@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use blit::{
-    Axis, Constraints, Easing, Fit, Rect, Scope, Size, Slop, Tree, Tween,
+    Axis, Constraints, Easing, Rect, Scope, Size, Slop, Tree, Tween,
     input::{Input, TouchPhase},
 };
 use blit_widget::{ScrollList, interact, layout::flex, scroll_list};
@@ -232,7 +232,7 @@ fn stopping_inertia_does_not_click_row() {
                 row.insert(());
             }
             if let Some(mut bar) = list.scrollbar() {
-                bar.track.fit(Fit::exact(Size::uniform(1.0)));
+                bar.track.intrinsic(Size::uniform(1.0));
                 thumb = Some(bar.thumb().id());
             }
         });
@@ -278,13 +278,13 @@ fn unmeasured_viewport_discards_frame() {
         step(&mut tree, Duration::ZERO, Input::None, |ui| {
             passes += 1;
             let mut row = ui.layout(flex::row());
-            row.child().ui().fit(Fit::exact(Size::new(60.0, 100.0)));
+            row.child().ui().intrinsic(Size::new(60.0, 100.0));
             if mounted {
                 let slot = row.child().item(flex::item().grow()).ui();
                 list_id = Some(slot.id());
                 let mut list = ScrollList::new(&mut state).count(20).begin(slot);
                 while let Some((_, mut item)) = list.next() {
-                    item.fit(Fit::exact(Size::new(140.0, 20.0)));
+                    item.intrinsic(Size::new(140.0, 20.0));
                 }
             }
         });
@@ -342,7 +342,7 @@ fn render_frame(
             ui.layout(()).child().key(Scope::ROOT, id).insert(());
         }
         if let Some(mut bar) = list.scrollbar() {
-            bar.track.fit(Fit::exact(Size::uniform(1.0)));
+            bar.track.intrinsic(Size::uniform(1.0));
             thumb = Some(bar.thumb().id());
         }
     });

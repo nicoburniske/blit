@@ -5,8 +5,8 @@ use core::{
 };
 
 use blit::{
-    Content, Context, Fit, FrameSlice, HasFrameStore, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch,
-    ScratchBuffer, StrSource,
+    Content, Context, FrameSlice, HasFrameStore, Intrinsic, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint,
+    Scratch, ScratchBuffer, StrSource,
 };
 
 use crate::{
@@ -30,7 +30,7 @@ pub trait TextSystem: 'static {
     /// returned text runs remain valid until finish_frame
     fn rich_text(&mut self, text: &str, spans: &[Span<'_>], style: TextStyle) -> TextRun;
 
-    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Fit<LogicalSize>;
+    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Intrinsic<LogicalSize>;
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize;
 

@@ -1,4 +1,4 @@
-use blit::{Axis, Context, Fit, LayoutCx, Scalar, Scratch};
+use blit::{Axis, Context, Intrinsic, LayoutCx, Scalar, Scratch};
 
 blit::builder! {
     /// fixed column row major grid
@@ -44,7 +44,7 @@ pub fn item<T: Scalar>() -> Item<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item<T>;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Fit<T> {
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> Intrinsic<T> {
         let columns = self.columns as usize;
         let column_gap = self.column_gap.max(T::ZERO);
         let row_gap = self.row_gap.max(T::ZERO);
@@ -55,13 +55,10 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             for child in cx.children() {
                 let item = cx.item(child);
                 let child_w = item.width.map_or_else(
-                    || cx.fit(child, Axis::Horizontal),
+                    || cx.intrinsic(child, Axis::Horizontal),
                     |w| {
-                        let w = w.max(T::ZERO);
-                        Fit::exact(
-                            cx.limits(child, Axis::Horizontal)
-                                .map_or(w, |(min, max)| w.clamp(min, max)),
-                        )
+                        let (min, max) = cx.constraints(child, Axis::Horizontal);
+                        Intrinsic::exact(w.max(T::ZERO).clamp(min, max))
                     },
                 );
                 let span = item.column_span as usize;
@@ -72,7 +69,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 count += 1;
             }
             if count == 0 {
-                return Fit::ZERO;
+                return Intrinsic::ZERO;
             }
             let snap = |required: f32| {
                 let mut width = T::from_f32(required);
@@ -82,26 +79,26 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 }
                 width + column_gap.repeat(columns.saturating_sub(1))
             };
-            return Fit::new(snap(required_min), snap(required_natural));
+            return Intrinsic::new(snap(required_min), snap(required_natural));
         }
 
         let (count, spanning, row_count, _) = self.grid_cells(cx, false);
         if row_count == 0 {
-            return Fit::ZERO;
+            return Intrinsic::ZERO;
         }
         let height = if spanning {
             let (min_track, natural_track) = self.row_track(cx, row_gap);
-            Fit::new(
+            Intrinsic::new(
                 T::from_f32(min_track * row_count as f32),
                 T::from_f32(natural_track * row_count as f32),
             )
         } else {
             let mut children = cx.children();
-            let mut height = Fit::ZERO;
+            let mut height = Intrinsic::ZERO;
             let mut index = 0;
             while index < count {
                 let group = columns.min(count - index);
-                let mut row_height = Fit::ZERO;
+                let mut row_height = Intrinsic::ZERO;
                 for child in children.by_ref().take(group) {
                     row_height = row_height.max(self.child_height(cx, child));
                 }
@@ -110,7 +107,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             }
             height
         };
-        height + Fit::exact(row_gap.repeat(row_count.saturating_sub(1)))
+        height + Intrinsic::exact(row_gap.repeat(row_count.saturating_sub(1)))
     }
 
     fn distribute(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis, extent: T) {
@@ -169,15 +166,12 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
 
 impl<T: Scalar> Layout<T> {
     #[inline]
-    fn child_height<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, child: blit::NodeId) -> Fit<T> {
+    fn child_height<C: Context<Scalar = T>>(&self, cx: &LayoutCx<'_, C, Item<T>>, child: blit::NodeId) -> Intrinsic<T> {
         cx.item(child).height.map_or_else(
-            || cx.fit(child, Axis::Vertical),
+            || cx.intrinsic(child, Axis::Vertical),
             |h| {
-                let h = h.max(T::ZERO);
-                Fit::exact(
-                    cx.limits(child, Axis::Vertical)
-                        .map_or(h, |(min, max)| h.clamp(min, max)),
-                )
+                let (min, max) = cx.constraints(child, Axis::Vertical);
+                Intrinsic::exact(h.max(T::ZERO).clamp(min, max))
             },
         )
     }

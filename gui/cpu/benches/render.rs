@@ -1,6 +1,6 @@
 use std::{hint::black_box, time::Duration};
 
-use blit::{Fit, LogicalSize, Scope, Size, Tree, Ui, input::Input};
+use blit::{LogicalSize, Scope, Size, Tree, Ui, input::Input};
 use blit_cpu::{Renderer, RendererConfig, Scanline, VecBuffer, Xrgb8888};
 use blit_gui::{
     color::Color,
@@ -232,15 +232,15 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
                     0 => {
                         let mut track = card.child().layout(flex::row()).pad(2.0);
                         track.insert(Rectangle::new().background(Color::rgb(64, 140, 255)).radius(12.0));
-                        track.child().ui().fit(Fit::exact(Size::new(20.0, 0.0)));
+                        track.child().ui().intrinsic(Size::new(20.0, 0.0));
                         let mut knob = track.child().ui();
-                        knob.fit(Fit::exact(Size::new(20.0, 20.0)));
+                        knob.intrinsic(Size::new(20.0, 20.0));
                         knob.insert(Rectangle::new().background(Color::rgb(250, 250, 250)).radius(10.0));
                     }
                     // checkbox with a stroked check
                     1 => {
                         let mut check = card.child().ui();
-                        check.fit(Fit::exact(Size::new(22.0, 22.0)));
+                        check.intrinsic(Size::new(22.0, 22.0));
                         check.insert(
                             Rectangle::new()
                                 .background(Color::rgb(64, 140, 255))

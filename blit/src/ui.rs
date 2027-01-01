@@ -42,7 +42,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// establishes the current node's layout
     #[inline]
     pub fn layout<L: Layout<C>>(mut self, layout: L) -> Container<'ui, C, L> {
-        let kind = self.register_layout_kind(TypeId::of::<L>(), layout::fit::<C, L>, layout::distribute::<C, L>);
+        let kind = self.register_layout_kind(TypeId::of::<L>(), layout::measure::<C, L>, layout::distribute::<C, L>);
         if self.tree.layout_kinds[kind as usize].default_item.offset().is_none() {
             self.tree.layout_kinds[kind as usize].default_item = self.tree.bump.store(L::Item::default());
         }
@@ -79,13 +79,13 @@ impl<'ui, C: Context> Ui<'ui, C> {
         self
     }
 
-    /// narrows this node's size limits
-    pub fn constrain(&mut self, limits: Constraints<C::Scalar>) -> &mut Self {
-        geometry::validate_constraints(limits);
-        let current = &mut self.tree.aux_mut(self.node).limits;
+    /// narrows this node's size constraints
+    pub fn constrain(&mut self, constraints: Constraints<C::Scalar>) -> &mut Self {
+        geometry::validate_constraints(constraints);
+        let current = &mut self.tree.aux_mut(self.node).constraints;
         *current = Constraints {
-            min: current.constrain(limits.min),
-            max: current.constrain(limits.max),
+            min: current.constrain(constraints.min),
+            max: current.constrain(constraints.max),
         };
         self
     }
@@ -165,21 +165,21 @@ impl<'ui, C: Context> Ui<'ui, C> {
 
     /// sets this node's static intrinsic content size
     ///
-    /// repeated calls combine with `max`
+    /// a [`Size`] converts via [`Intrinsic::exact`]. repeated calls combine with `max`
     #[inline]
-    pub fn fit(&mut self, fit: Fit<Size<C::Scalar>>) -> &mut Self {
-        let fit = layout::normalize_fit(fit);
+    pub fn intrinsic(&mut self, intrinsic: impl Into<Intrinsic<Size<C::Scalar>>>) -> &mut Self {
+        let intrinsic = layout::normalize_intrinsic(intrinsic.into());
         let tree = &mut *self.tree;
         let stored = &mut tree.nodes[self.node.index()];
         if let Some(index) = stored.first_measure.index()
-            && let StoredMeasure::Static { fit: current, .. } = &mut tree.measures[index]
+            && let StoredMeasure::Static { intrinsic: current, .. } = &mut tree.measures[index]
         {
-            current.min = current.min.max(fit.min);
-            current.natural = current.natural.max(fit.natural);
+            current.min = current.min.max(intrinsic.min);
+            current.natural = current.natural.max(intrinsic.natural);
         } else {
             let next = stored.first_measure;
             let index = tree.measures.len();
-            tree.measures.push(StoredMeasure::Static { fit, next });
+            tree.measures.push(StoredMeasure::Static { intrinsic, next });
             stored.first_measure = StoredMeasureId::new(index, next.is_dynamic());
         }
         self
@@ -192,16 +192,16 @@ impl<'ui, C: Context> Ui<'ui, C> {
     /// painting must not depend on prior measurement.
     pub fn measure<F>(&mut self, measure: F) -> &mut Self
     where
-        F: Fn(&mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>> + 'static,
+        F: Fn(&mut C, Size<Option<C::Scalar>>) -> Intrinsic<Size<C::Scalar>> + 'static,
     {
         fn run<C: Context, F>(
             bump: &BumpArena,
             id: BumpId,
             context: &mut C,
             max: Size<Option<C::Scalar>>,
-        ) -> Fit<Size<C::Scalar>>
+        ) -> Intrinsic<Size<C::Scalar>>
         where
-            F: Fn(&mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>> + 'static,
+            F: Fn(&mut C, Size<Option<C::Scalar>>) -> Intrinsic<Size<C::Scalar>> + 'static,
         {
             (bump.load::<F>(id))(context, max)
         }
@@ -745,7 +745,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
     fn register_layout_kind(
         &mut self,
         type_id: TypeId,
-        fit: fn(&mut LayoutCx<'_, C>, BumpId, Axis) -> Fit<C::Scalar>,
+        measure: fn(&mut LayoutCx<'_, C>, BumpId, Axis) -> Intrinsic<C::Scalar>,
         distribute: fn(&mut LayoutCx<'_, C>, BumpId, Axis, C::Scalar),
     ) -> u16 {
         let tree = &mut *self.tree;
@@ -756,7 +756,7 @@ impl<'ui, C: Context> Ui<'ui, C> {
             .unwrap_or_else(|| {
                 tree.layout_kinds.push(LayoutKind {
                     type_id,
-                    fit,
+                    measure,
                     distribute,
                     default_item: BumpId::NONE,
                 });

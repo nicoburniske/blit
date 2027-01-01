@@ -45,10 +45,10 @@ where
                 let width = max.width.map_or(size.width, |limit| size.width.min(limit));
                 let height = max.height.map_or(size.height, |limit| size.height.min(limit));
                 let scale = (width / natural.width).min(height / natural.height).max(0.0);
-                blit::Fit::loose(Size::new(natural.width * scale, natural.height * scale))
+                blit::Intrinsic::natural(Size::new(natural.width * scale, natural.height * scale))
             });
         } else {
-            ui.fit(blit::Fit::loose(size));
+            ui.intrinsic(blit::Intrinsic::natural(size));
         }
         ui.paint(move |cx, area| cx.platform_mut().paint(area, &self));
     }

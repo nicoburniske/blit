@@ -21,7 +21,7 @@
 //!
 //! a layout works one axis at a time
 //!
-//! - [`Layout::fit`] reports the smallest and natural extents of the content
+//! - [`Layout::measure`] reports the smallest and natural extents of the content
 //! - [`Layout::distribute`] splits the final extent and positions the children
 //!
 //! [`Ui::place`] positions a node outside its parent's flow, relative to a target node, with a
@@ -120,7 +120,7 @@ pub use self::{
         CaptureCx, Contact, ContactId, ContactSource, Contacts, Interact, InteractCx, Phase, ScrollEvent, Slop,
     },
     keyboard::{KeyMatch, KeyRoute, KeyboardEvent, Shortcut},
-    layout::{Axis, Children, Fit, Layout, LayoutCx, Place, PlaceCx},
+    layout::{Axis, Children, Intrinsic, Layout, LayoutCx, Place, PlaceCx},
     node::NodeId,
     paint::PaintCx,
     scratch::{Scratch, ScratchBuffer, ScratchStr, StrSource},
@@ -616,7 +616,7 @@ impl<C: Context> Tree<C> {
                 self.aux.push(Aux {
                     visual_parent: stored.parent,
                     clip: None,
-                    limits: Constraints::new(),
+                    constraints: Constraints::new(),
                     padding: Sides::all(C::Scalar::ZERO),
                     hit: Sides::all(C::Scalar::ZERO),
                     motion: NodeMotionId::NONE,

@@ -53,7 +53,7 @@ pub struct StoredNode {
 pub struct Aux<T> {
     pub visual_parent: NodeId,
     pub clip: Option<Corners<T>>,
-    pub limits: Constraints<T>,
+    pub constraints: Constraints<T>,
     pub padding: Sides<T>,
     pub hit: Sides<T>,
     pub motion: NodeMotionId,
@@ -84,11 +84,11 @@ pub struct ResolvedClip<T> {
 
 pub enum StoredMeasure<C: Context> {
     Static {
-        fit: Fit<Size<C::Scalar>>,
+        intrinsic: Intrinsic<Size<C::Scalar>>,
         next: StoredMeasureId,
     },
     Dynamic {
-        run: fn(&BumpArena, BumpId, &mut C, Size<Option<C::Scalar>>) -> Fit<Size<C::Scalar>>,
+        run: fn(&BumpArena, BumpId, &mut C, Size<Option<C::Scalar>>) -> Intrinsic<Size<C::Scalar>>,
         bump_id: BumpId,
         next: StoredMeasureId,
     },
@@ -176,7 +176,7 @@ pub type ResolvedClipId = Index<ResolvedClip<()>>;
 
 pub struct LayoutKind<C: Context> {
     pub type_id: TypeId,
-    pub fit: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis) -> Fit<C::Scalar>,
+    pub measure: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis) -> Intrinsic<C::Scalar>,
     pub distribute: for<'a> fn(&mut LayoutCx<'a, C>, BumpId, Axis, C::Scalar),
     pub default_item: BumpId,
 }

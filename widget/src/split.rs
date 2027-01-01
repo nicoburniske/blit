@@ -116,12 +116,12 @@ struct Layout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
     type Item = Item;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Intrinsic<T> {
         let [first, _, second] = parts(cx);
         if axis == self.axis {
-            let first = first.map_or(blit::Fit::ZERO, |c| cx.fit(c, axis));
-            let second = second.map_or(blit::Fit::ZERO, |c| cx.fit(c, axis));
-            blit::Fit::new(
+            let first = first.map_or(blit::Intrinsic::ZERO, |c| cx.intrinsic(c, axis));
+            let second = second.map_or(blit::Intrinsic::ZERO, |c| cx.intrinsic(c, axis));
+            blit::Intrinsic::new(
                 first.min.endpoint(self.divider_extent).endpoint(second.min),
                 first.natural.endpoint(self.divider_extent).endpoint(second.natural),
             )
@@ -129,7 +129,9 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
             [first, second]
                 .into_iter()
                 .flatten()
-                .fold(blit::Fit::ZERO, |cross, child| cross.max(cx.fit(child, axis)))
+                .fold(blit::Intrinsic::ZERO, |cross, child| {
+                    cross.max(cx.intrinsic(child, axis))
+                })
         }
     }
 
@@ -145,11 +147,9 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
         let [first, divider, second] = parts(cx);
         let divider_extent = self.divider_extent.min(extent);
         let available = extent - divider_extent;
-        let min_first = first.map_or(T::ZERO, |c| cx.fit(c, axis).min);
-        let min_second = second.map_or(T::ZERO, |c| cx.fit(c, axis).min);
-        let max_second = second
-            .and_then(|c| cx.limits(c, axis))
-            .map_or(T::UNBOUNDED, |(_, max)| max);
+        let min_first = first.map_or(T::ZERO, |c| cx.intrinsic(c, axis).min);
+        let min_second = second.map_or(T::ZERO, |c| cx.intrinsic(c, axis).min);
+        let max_second = second.map_or(T::UNBOUNDED, |c| cx.constraints(c, axis).1);
         let desired = self.extent.unwrap_or_else(|| T::from_f32(available.to_f32() * 0.5));
         let first_extent = desired
             .max(available - max_second)

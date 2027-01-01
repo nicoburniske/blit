@@ -43,7 +43,7 @@ where
                         .width
                 },
             );
-            blit::Fit::new(Size::new(1, 1), Size::new(width.max(1), 1))
+            blit::Intrinsic::new(Size::new(1, 1), Size::new(width.max(1), 1))
         });
         ui.paint(move |cx, area| {
             {

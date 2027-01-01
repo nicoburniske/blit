@@ -34,14 +34,14 @@ where
                 let bound_h = max.height.map_or(size.height, |limit| size.height.min(limit));
                 let scale = (f64::from(bound_w) / width).min(f64::from(bound_h) / height);
                 if scale <= 0.0 {
-                    return blit::Fit::exact(Size::ZERO);
+                    return blit::Intrinsic::exact(Size::ZERO);
                 }
                 size = Size::new(
                     ((width * scale).round() as i32).max(1),
                     ((height * scale).round() as i32).max(1),
                 );
             }
-            blit::Fit::loose(size)
+            blit::Intrinsic::natural(size)
         });
         ui.paint(move |cx, area| cx.platform_mut().renderer.paint_image(area, &self));
     }

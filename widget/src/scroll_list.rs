@@ -674,7 +674,7 @@ struct VirtualLayout<T> {
 impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
     type Item = ListItem;
 
-    fn fit(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Fit<T> {
+    fn measure(&self, cx: &mut LayoutCx<'_, C, Self::Item>, axis: Axis) -> blit::Intrinsic<T> {
         if axis == self.axis {
             let mut window = Window {
                 first: self.anchor.index,
@@ -683,7 +683,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
             };
             for child in cx.children() {
                 if let Kind::Row(index) = cx.item(child).0 {
-                    let extent = cx.fit(child, axis).natural;
+                    let extent = cx.intrinsic(child, axis).natural;
                     window.push(self.anchor, index, extent);
                 }
             }
@@ -693,16 +693,16 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
             } else {
                 axis.extent(self.size)
             });
-            blit::Fit::new(T::ZERO, natural)
+            blit::Intrinsic::natural(natural)
         } else {
             let cross = axis.extent(self.size);
             if cross > T::ZERO {
-                blit::Fit::new(T::ZERO, cross)
+                blit::Intrinsic::natural(cross)
             } else {
-                let mut max = blit::Fit::ZERO;
+                let mut max = blit::Intrinsic::ZERO;
                 for child in cx.children() {
                     if let Kind::Row(_) = cx.item(child).0 {
-                        max = max.max(cx.fit(child, axis));
+                        max = max.max(cx.intrinsic(child, axis));
                     }
                 }
                 max
@@ -721,7 +721,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
             for child in cx.children() {
                 match cx.item(child).0 {
                     Kind::Row(index) => {
-                        let row_extent = cx.set_extent(child, cx.fit(child, axis).natural);
+                        let row_extent = cx.set_extent(child, cx.intrinsic(child, axis).natural);
                         window.push(self.anchor, index, row_extent);
                     }
                     Kind::Track => track = Some(child),
@@ -753,7 +753,7 @@ impl<C: Context<Scalar = T>, T: Scalar> Layout<C> for VirtualLayout<T> {
                     track = Some(child);
                 }
             }
-            let thickness = track.map_or(T::ZERO, |track| cx.fit(track, axis).natural.min(extent));
+            let thickness = track.map_or(T::ZERO, |track| cx.intrinsic(track, axis).natural.min(extent));
             let gutter = if self.floating { T::ZERO } else { thickness };
             let row_extent = (extent - gutter).max(T::ZERO);
             for child in cx.children() {

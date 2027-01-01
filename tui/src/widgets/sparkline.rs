@@ -28,7 +28,7 @@ where
         let max = self.max;
         let color = self.color;
         let background = self.background;
-        ui.fit(blit::Fit::new(Size::new(0, 1), Size::new(len, 1)));
+        ui.intrinsic(blit::Intrinsic::new(Size::new(0, 1), Size::new(len, 1)));
         ui.paint(move |cx, area| {
             const LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
             let platform = cx.platform_mut();

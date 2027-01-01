@@ -6,7 +6,7 @@ use std::{
     ops::Range,
 };
 
-use blit::{Fit, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
+use blit::{Intrinsic, LogicalPoint, LogicalRect, LogicalSize, PhysicalPoint, Scratch, ScratchBuffer};
 use blit_gui::text::{
     FontId, FontSettings, FontStyle, GlyphFormat, GlyphImage, GlyphKey, GlyphMetrics, HorizontalAlign, LineHeight,
     OpticalSize, PositionedGlyph, Span, TextOptions, TextOverflow, TextRequest, TextRun, TextStyle, TextSystem,
@@ -152,7 +152,7 @@ impl TextSystem for Backend {
         TextRun(self.sources.handle(source_index))
     }
 
-    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Fit<LogicalSize> {
+    fn measure(&mut self, text: TextRun, max_width: Option<f32>, options: TextOptions) -> Intrinsic<LogicalSize> {
         let constrained = options.wrap != TextWrap::None && max_width.is_some_and(f32::is_finite);
         let (source_index, size) = if !constrained
             && let Some(index) = self.sources.index(text.0)
@@ -168,7 +168,7 @@ impl TextSystem for Backend {
             (index, size)
         } else {
             let Some(index) = self.prepare_source(text, options.wrap, max_width) else {
-                return Fit::exact(LogicalSize::default());
+                return Intrinsic::exact(LogicalSize::default());
             };
             let size = measure_lines(self.sources.get_index(index).layout(options.wrap), options.max_lines).0;
             (index, size)
@@ -191,7 +191,7 @@ impl TextSystem for Backend {
                 .get_or_insert_with(|| shaped.layout.calculate_content_widths().min);
             min.min(size.width)
         };
-        Fit::new(LogicalSize::new(min_width, size.height), size)
+        Intrinsic::new(LogicalSize::new(min_width, size.height), size)
     }
 
     fn offset_at_position(&mut self, area: LogicalRect, request: &TextRequest, position: LogicalPoint) -> usize {
