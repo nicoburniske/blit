@@ -142,7 +142,7 @@ fn text_cards_ellipsized(bencher: divan::Bencher) {
                 );
                 card.child().insert(Text::new(title).style(title_style));
                 card.child()
-                    .item(flex::item().width(Sizing::grow()))
+                    .item(flex::item().width(Sizing::Grow))
                     .insert(Text::new(PARAGRAPH).style(body_style).options(options));
             }
         });
@@ -215,7 +215,7 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
             for (row, text) in labels.iter().enumerate() {
                 let mut card = list
                     .child()
-                    .item(flex::item().width(Sizing::grow()))
+                    .item(flex::item().width(Sizing::Grow))
                     .layout(flex::row().gap(12.0))
                     .pad(12.0);
                 card.insert(
@@ -225,7 +225,7 @@ fn scroll_page<D: DamageTracker>(bencher: divan::Bencher, damage: D) {
                         .radius(12.0),
                 );
                 card.child()
-                    .item(flex::item().width(Sizing::grow()))
+                    .item(flex::item().width(Sizing::Grow))
                     .insert(Text::new(text).style(label));
                 match row % 3 {
                     // switch track with knob
@@ -398,11 +398,11 @@ fn run_text_page(tree: &mut Tree<BenchRenderer>, renderer: &mut BenchRenderer, l
         for chunk in lines.chunks(32) {
             let mut col = columns
                 .child()
-                .item(flex::item().width(Sizing::grow()))
+                .item(flex::item().width(Sizing::Grow))
                 .layout(flex::column().gap(2.0));
             for line in chunk {
                 col.child()
-                    .item(flex::item().width(Sizing::grow()))
+                    .item(flex::item().width(Sizing::Grow))
                     .insert(Text::new(line).style(body_style).options(body_options));
             }
         }

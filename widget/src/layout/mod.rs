@@ -8,57 +8,24 @@ pub mod wrap;
 use blit::Scalar;
 
 /// allocation requested from a parent layout on one axis
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Sizing<T> {
-    Fit { min: T, max: T },
-    Grow { min: T, max: T },
+    #[default]
+    Fit,
+    Grow,
     Fixed(T),
     Percent(f32),
 }
 
 impl<T: Scalar> Sizing<T> {
-    pub const fn fit() -> Self {
-        Self::Fit {
-            min: T::ZERO,
-            max: T::UNBOUNDED,
-        }
-    }
-
-    pub const fn grow() -> Self {
-        Self::Grow {
-            min: T::ZERO,
-            max: T::UNBOUNDED,
-        }
-    }
-
-    #[inline]
-    pub fn clamp(self, size: T) -> T {
-        match self {
-            Self::Fit { min, max } | Self::Grow { min, max } => {
-                let min = min.max(T::ZERO);
-                size.clamp(min, max.max(min))
-            }
-            Self::Fixed(fixed) => fixed.max(T::ZERO),
-            Self::Percent(_) => size.max(T::ZERO),
-        }
-    }
-
-    fn constrain(self, (lo, hi): (T, T)) -> Self {
+    #[inline(always)]
+    fn resolve(self, (lo, hi): (T, T)) -> Self {
         if lo == hi {
             return Self::Fixed(lo);
         }
         match self {
-            Self::Fixed(v) => Self::Fixed(v.clamp(lo, hi)),
-            Self::Fit { min, max } | Self::Grow { min, max } => {
-                let min = min.max(T::ZERO);
-                let max = max.max(min).clamp(lo, hi);
-                let min = min.clamp(lo, hi);
-                match self {
-                    Self::Fit { .. } => Self::Fit { min, max },
-                    _ => Self::Grow { min, max },
-                }
-            }
-            Self::Percent(p) => Self::Percent(p),
+            Self::Fixed(v) => Self::Fixed(v.max(T::ZERO).clamp(lo, hi)),
+            sizing => sizing,
         }
     }
 }
@@ -68,6 +35,7 @@ impl<T: Scalar> From<T> for Sizing<T> {
         Self::Fixed(size)
     }
 }
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     Start,

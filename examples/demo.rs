@@ -1,4 +1,7 @@
-use blit::{Animation, Axis, Container, Context, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween, Ui};
+use blit::{
+    Animation, Axis, Constraints, Container, Context, Easing, Id, Layout, Motion, Scalar, Sides, Size, Spring, Tween,
+    Ui,
+};
 use blit_widget::{
     interact,
     layout::{Align, Justify, Sizing, absolute, absolute::Anchor, flex},
@@ -228,32 +231,34 @@ impl CanvasConfig {
         T::from_f32(f32::from(self.gap_steps) * self.zoom * axis.extent(unit).to_f32())
     }
 
-    pub fn item_sizing<T: Scalar>(self, index: usize, unit: Size<T>) -> (Sizing<T>, Sizing<T>) {
+    pub fn item_sizing<T: Scalar>(self, index: usize, unit: Size<T>) -> (Sizing<T>, Sizing<T>, Constraints<T>) {
         let main_steps = 3.0 + (index % 5) as f32;
         let cross_steps = 3.0 + (index % 4) as f32;
         let main_unit = self.axis.extent(unit).to_f32();
         let cross_unit = self.axis.other().extent(unit).to_f32();
         let natural_main = T::from_f32(main_steps * main_unit * self.zoom);
         let natural_cross = T::from_f32(cross_steps * cross_unit * self.zoom);
-        let main = match self.sizing {
-            ItemSizing::Fixed => Sizing::Fixed(natural_main),
-            ItemSizing::Fit => Sizing::Fit {
-                min: T::from_f32(2.0 * main_unit),
-                max: natural_main,
-            },
-            ItemSizing::Grow => Sizing::Grow {
-                min: T::from_f32(2.0 * main_unit),
-                max: T::UNBOUNDED,
-            },
+        let (main, constraints) = match self.sizing {
+            ItemSizing::Fixed => (Sizing::Fixed(natural_main), Constraints::new()),
+            ItemSizing::Fit => (
+                Sizing::Fit,
+                Constraints::new()
+                    .min_axis(self.axis, T::from_f32(2.0 * main_unit))
+                    .max_axis(self.axis, natural_main),
+            ),
+            ItemSizing::Grow => (
+                Sizing::Grow,
+                Constraints::new().min_axis(self.axis, T::from_f32(2.0 * main_unit)),
+            ),
         };
         let cross = if self.align == Align::Stretch {
-            Sizing::fit()
+            Sizing::Fit
         } else {
             Sizing::Fixed(natural_cross)
         };
         match self.axis {
-            Axis::Horizontal => (main, cross),
-            Axis::Vertical => (cross, main),
+            Axis::Horizontal => (main, cross, constraints),
+            Axis::Vertical => (cross, main, constraints),
         }
     }
 }

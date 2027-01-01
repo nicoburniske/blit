@@ -6,7 +6,7 @@ blit::builder! {
     /// wraps children into rows or columns
     ///
     /// measured sizes choose the runs, then grow children share the space left in each run
-    /// if a grow child reaches its limit, the unused space is left for justification
+    /// if a grow child reaches its max constraint, the unused space is left for justification
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Layout<T: Scalar> {
         new(axis: Axis),
@@ -19,14 +19,14 @@ blit::builder! {
 
 blit::builder! {
     /// sizing overrides for a wrapping child
-    /// exact local dimensions take precedence over item sizing
+    /// [constraints](blit::Ui::constrain) take precedence over item sizing
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Item<T: Scalar> {
         new(),
         #[into]
-        width: Sizing<T> = Sizing::fit(),
+        width: Sizing<T> = Sizing::Fit,
         #[into]
-        height: Sizing<T> = Sizing::fit(),
+        height: Sizing<T> = Sizing::Fit,
     }
 }
 
@@ -40,8 +40,8 @@ impl<T: Scalar> Layout<T> {
 
 impl<T: Scalar> Item<T> {
     pub fn grow(mut self) -> Self {
-        self.width = Sizing::grow();
-        self.height = Sizing::grow();
+        self.width = Sizing::Grow;
+        self.height = Sizing::Grow;
         self
     }
 
@@ -143,7 +143,7 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 let mut run_pct = saved;
                 for child in children.take(count) {
                     used += child_intrinsic(cx, child, axis, extent, &mut run_pct).natural;
-                    if let Sizing::Grow { .. } = resolve_sizing(cx, child, axis) {
+                    if let Sizing::Grow = cx.item(child).sizing(axis).resolve(cx.constraints(child, axis)) {
                         grows += 1;
                     }
                 }
@@ -157,14 +157,14 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 let mut main = gaps;
                 for child in children.take(count) {
                     let base = child_intrinsic(cx, child, axis, extent, &mut run_pct).natural;
-                    let sizing = resolve_sizing(cx, child, axis);
-                    let assigned = if let Sizing::Grow { min, max } = sizing {
-                        let capacity = if max == T::UNBOUNDED {
-                            f32::INFINITY
+                    let (lo, hi) = cx.constraints(child, axis);
+                    let assigned = if let Sizing::Grow = cx.item(child).sizing(axis).resolve((lo, hi)) {
+                        let capacity = if hi.is_finite() {
+                            (hi - base).to_f32()
                         } else {
-                            (max.max(min.max(T::ZERO)) - base).max(T::ZERO).to_f32()
+                            f32::INFINITY
                         };
-                        sizing.clamp(base + T::allocate(&mut allocation, growth.min(capacity)))
+                        base + T::allocate(&mut allocation, growth.min(capacity))
                     } else {
                         base
                     };
@@ -207,9 +207,9 @@ impl<C: Context<Scalar = T>, T: Scalar> blit::Layout<C> for Layout<T> {
                 run_cross = run_cross.max(child_intrinsic(cx, child, axis, extent, &mut 0.0).natural);
             }
             for child in children.by_ref().take(count) {
-                let sizing = resolve_sizing(cx, child, axis);
+                let sizing = cx.item(child).sizing(axis).resolve(cx.constraints(child, axis));
                 let assigned = match (sizing, self.align) {
-                    (Sizing::Grow { .. }, _) | (Sizing::Fit { .. }, Align::Stretch) => sizing.clamp(run_cross),
+                    (Sizing::Grow, _) | (Sizing::Fit, Align::Stretch) => run_cross,
                     _ => child_intrinsic(cx, child, axis, extent, &mut 0.0).natural,
                 };
                 let child_cross = cx.set_extent(child, assigned);
@@ -248,10 +248,6 @@ fn next_run<T: Scalar, I: Iterator>(
     (count, used)
 }
 
-fn resolve_sizing<C: Context>(cx: &LayoutCx<'_, C, Item<C::Scalar>>, child: NodeId, axis: Axis) -> Sizing<C::Scalar> {
-    cx.item(child).sizing(axis).constrain(cx.constraints(child, axis))
-}
-
 fn child_intrinsic<C: Context>(
     cx: &LayoutCx<'_, C, Item<C::Scalar>>,
     child: NodeId,
@@ -259,15 +255,13 @@ fn child_intrinsic<C: Context>(
     available: C::Scalar,
     percentages: &mut f32,
 ) -> Intrinsic<C::Scalar> {
-    let sizing = resolve_sizing(cx, child, axis);
-    match sizing {
-        Sizing::Fixed(v) => Intrinsic::exact(v.max(C::Scalar::ZERO)),
-        Sizing::Percent(p) => Intrinsic::exact(percent_share(available, p, percentages)),
-        Sizing::Fit { .. } | Sizing::Grow { .. } => {
+    let (lo, hi) = cx.constraints(child, axis);
+    match cx.item(child).sizing(axis).resolve((lo, hi)) {
+        Sizing::Fixed(v) => Intrinsic::exact(v),
+        Sizing::Percent(p) => Intrinsic::exact(percent_share(available, p, percentages).clamp(lo, hi)),
+        Sizing::Fit | Sizing::Grow => {
             let intrinsic = cx.intrinsic(child, axis);
-            let min = sizing.clamp(intrinsic.min);
-            let natural = sizing.clamp(intrinsic.natural).min(available).max(min);
-            Intrinsic::new(min, natural)
+            Intrinsic::new(intrinsic.min, intrinsic.natural.min(available).max(intrinsic.min))
         }
     }
 }

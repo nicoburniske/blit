@@ -26,7 +26,7 @@ fn three_columns_use_all_ten_cells_and_wrap_at_the_assigned_width() {
                 for column in 0..3 {
                     row.child()
                         .key(Scope::ROOT, column)
-                        .item(flex::item().width(Sizing::grow()))
+                        .item(flex::item().width(Sizing::Grow))
                         .insert(Text::new("abcd").options(TextOptions::new().wrap(TextWrap::Character)));
                 }
             }

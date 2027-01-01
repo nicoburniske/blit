@@ -706,7 +706,7 @@ impl TextPage {
             let field = panel(colors::TRACK, title).begin(
                 preview
                     .child()
-                    .item(flex::item().width(Sizing::grow()).height(height))
+                    .item(flex::item().width(Sizing::Grow).height(height))
                     .ui(),
             );
             TextInput::new(state)
@@ -778,7 +778,7 @@ impl WidgetsPage {
         let mut body = panel(colors::SURFACE, "widgets")
             .begin(ui)
             .layout(flex::column().gap(1));
-        body.child().item(flex::item().width(Sizing::grow()).height(1)).insert(
+        body.child().item(flex::item().width(Sizing::Grow).height(1)).insert(
             Gauge::new(ratio as f64)
                 .filled(colors::ACCENT)
                 .unfilled(colors::TRACK)
@@ -1006,18 +1006,14 @@ fn canvas_view(ui: Ui<'_>, config: CanvasConfig) {
                 )
                 .pad(padding);
             for (index, spec) in ITEMS.into_iter().enumerate() {
-                let (width, height) = item_sizing(index);
-                canvas_item(
-                    canvas
-                        .child()
-                        .key(items, index)
-                        .item(flex::item().width(width).height(height))
-                        .ui(),
-                    index,
-                    spec,
-                    config,
-                    unit,
-                );
+                let (width, height, constraints) = item_sizing(index);
+                let mut item = canvas
+                    .child()
+                    .key(items, index)
+                    .item(flex::item().width(width).height(height))
+                    .ui();
+                item.constrain(constraints);
+                canvas_item(item, index, spec, config, unit);
             }
         }
         CanvasLayout::Wrap => {
@@ -1035,18 +1031,14 @@ fn canvas_view(ui: Ui<'_>, config: CanvasConfig) {
                 )
                 .pad(padding);
             for (index, spec) in ITEMS.into_iter().enumerate() {
-                let (width, height) = item_sizing(index);
-                canvas_item(
-                    canvas
-                        .child()
-                        .key(items, index)
-                        .item(wrap::item().width(width).height(height))
-                        .ui(),
-                    index,
-                    spec,
-                    config,
-                    unit,
-                );
+                let (width, height, constraints) = item_sizing(index);
+                let mut item = canvas
+                    .child()
+                    .key(items, index)
+                    .item(wrap::item().width(width).height(height))
+                    .ui();
+                item.constrain(constraints);
+                canvas_item(item, index, spec, config, unit);
             }
         }
         CanvasLayout::Grid => {
