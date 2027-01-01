@@ -141,13 +141,14 @@ fn coasting_scroll_leaves_popover_presses() {
     assert!(frame(pointer(Some(2), Up, x, y)).0);
 }
 
-// returns (trigger_id, content_id, popover_content_node)
+// returns (trigger_id, content_id)
 fn render(
     ui: Ui<'_, ()>,
     open: &mut bool,
     open_on_hover: bool,
     configure: impl FnOnce(Popover<'_, f32>) -> Popover<'_, f32>,
-) -> (Id, Option<Id>, Option<Id>) {
+    content_size: Option<Size<f32>>,
+) -> (Id, Option<Id>) {
     let mut root = ui.layout(flex::column());
     let trigger_id = {
         let mut trigger = root.child().ui();
@@ -162,13 +163,14 @@ fn render(
         trigger_id
     };
     let popover = configure(Popover::new(open, trigger_id));
-    let (content_id, part) = if let Some(mut ui) = popover.begin(root.child().ui()) {
-        ui.constrain(Constraints::tight(Size::new(4.0, 3.0))).insert(());
-        (Some(ui.id()), Some(ui.parent_id()))
-    } else {
-        (None, None)
-    };
-    (trigger_id, content_id, part)
+    let content_id = popover.begin(root.child().ui()).map(|mut ui| {
+        if let Some(size) = content_size {
+            ui.constrain(Constraints::tight(size));
+        }
+        ui.insert(());
+        ui.id()
+    });
+    (trigger_id, content_id)
 }
 
 #[test]
@@ -177,27 +179,41 @@ fn popover_uses_root_constraints_and_close_behavior() {
     let mut open = false;
 
     step(&mut tree, Duration::ZERO, Input::None, |ui| {
-        render(ui, &mut open, false, |p| p);
+        render(ui, &mut open, false, |p| p, Some(Size::new(4.0, 3.0)));
     });
-    let mut expected = [true, true, false].into_iter();
-    for input in [
-        Input::MouseMove {
-            position: Point::new(1.0, 0.5),
-            modifiers: Modifiers::NONE,
-        },
-        Input::MouseMove {
-            position: Point::new(1.0, 1.5),
-            modifiers: Modifiers::NONE,
-        },
-        Input::MouseMove {
-            position: Point::new(9.0, 9.0),
-            modifiers: Modifiers::NONE,
-        },
+    for (input, expected) in [
+        (
+            Input::MouseMove {
+                position: Point::new(1.0, 0.5),
+                modifiers: Modifiers::NONE,
+            },
+            true,
+        ),
+        (
+            Input::MouseMove {
+                position: Point::new(1.0, 1.5),
+                modifiers: Modifiers::NONE,
+            },
+            true,
+        ),
+        (
+            Input::MouseMove {
+                position: Point::new(9.0, 9.0),
+                modifiers: Modifiers::NONE,
+            },
+            false,
+        ),
     ] {
         step(&mut tree, Duration::ZERO, input, |ui| {
-            render(ui, &mut open, true, |p| p.y(1.0).close(popover::Close::Exit));
-            assert_eq!(open, expected.next().unwrap());
+            render(
+                ui,
+                &mut open,
+                true,
+                |p| p.y(1.0).close(popover::Close::Exit),
+                Some(Size::new(4.0, 3.0)),
+            );
         });
+        assert_eq!(open, expected);
     }
 
     let mut expected = [true, true, false].into_iter();
@@ -221,20 +237,22 @@ fn popover_uses_root_constraints_and_close_behavior() {
         },
     ] {
         let released = matches!(input, Input::MouseUp { .. });
-        let (trigger_id, content_id, part) = step(&mut tree, Duration::ZERO, input, |ui| {
-            let ids = render(ui, &mut open, false, |p| {
-                p.width(absolute::Sizing::Target(2.5))
-                    .height(absolute::Sizing::Target(4.0))
-            });
+        let (trigger_id, content_id) = step(&mut tree, Duration::ZERO, input, |ui| {
+            let ids = render(
+                ui,
+                &mut open,
+                false,
+                |p| {
+                    p.width(absolute::Sizing::Target(2.5))
+                        .height(absolute::Sizing::Target(4.0))
+                },
+                None,
+            );
             assert_eq!(open, expected.next().unwrap());
             ids
         });
         if released {
-            content_area = part.and_then(|id| tree.area(id));
-            assert_eq!(
-                content_id.and_then(|id| tree.area(id)),
-                Some(Rect::new(0.0, 1.0, 4.0, 3.0))
-            );
+            content_area = content_id.and_then(|id| tree.area(id));
             assert_eq!(tree.area(trigger_id), Some(Rect::new(0.0, 0.0, 2.0, 1.0)));
         }
     }

@@ -1,4 +1,4 @@
-use blit::{Context, Id, Scalar, Sides, Ui, input::Input};
+use blit::{Constraints, Context, Id, Scalar, Size, Ui, input::Input};
 
 use crate::{
     interact,
@@ -30,35 +30,77 @@ blit::builder! {
 }
 
 impl<T: Scalar> Popover<'_, T> {
-    pub fn begin<'ui, C>(self, mut ui: Ui<'ui, C>) -> Option<Ui<'ui, C>>
+    pub fn begin<'ui, C>(self, ui: Ui<'ui, C>) -> Option<Ui<'ui, C>>
     where
         C: Context<Scalar = T>,
     {
         if !*self.open {
             return None;
         }
-        let scope = ui.scope();
-        let content_id = ui.resolve(scope, CONTENT);
+        let mut root = ui.layout(());
+        let scope = root.scope();
+        let content_id = root.resolve(scope, CONTENT);
         // content is a hit target so nothing behind it takes its input
-        let content_hovered = ui.node(content_id).interact(interact::hover());
-        let dismissed = match self.close {
+        let content_hovered = root.node(content_id).interact(interact::hover());
+        match self.close {
             Close::Click => {
-                let backdrop_id = ui.resolve(scope, BACKDROP);
-                ui.node(backdrop_id).interact(interact::press()).activated
+                let backdrop = root.resolve(scope, BACKDROP);
+                if root.node(backdrop).interact(interact::press()).activated {
+                    *self.open = false;
+                    return None;
+                }
+                root.child()
+                    .key(scope, BACKDROP)
+                    .place(
+                        self.parent,
+                        absolute::place().width(Sizing::Parent(1.0)).height(Sizing::Parent(1.0)),
+                    )
+                    .parent(self.parent)
+                    .z_index(1)
+                    .insert(());
             }
             Close::Exit => {
-                matches!(ui.input(), Input::MouseMove { .. } | Input::MouseLeave)
-                    && !content_hovered
-                    && !ui
-                        .mouse_position()
-                        .zip(ui.node(self.anchor).area())
-                        .is_some_and(|(pos, area)| area.contains(pos))
+                let mut hovered = content_hovered | root.node(self.anchor).interact(interact::hover());
+                for key in [BRIDGE_X, BRIDGE_Y] {
+                    let id = root.resolve(scope, key);
+                    hovered |= root.node(id).interact(interact::hover());
+                }
+                let content = root.node(content_id).area();
+                if content.is_some() && !hovered && matches!(root.input(), Input::MouseMove { .. } | Input::MouseLeave)
+                {
+                    *self.open = false;
+                    return None;
+                }
+                // gap strips between anchor and content so crossing an offset stays hovered
+                //   [anchor] x
+                //   yyyyyyyy x yyyyyyyyy
+                //            x [content]
+                match root.node(self.anchor).area().zip(content) {
+                    Some((anchor, content)) => {
+                        let bounds = anchor.union(content);
+                        let gx0 = anchor.x.endpoint(anchor.width).min(content.x.endpoint(content.width));
+                        let gx1 = anchor.x.max(content.x);
+                        let gy0 = anchor.y.endpoint(anchor.height).min(content.y.endpoint(content.height));
+                        let gy1 = anchor.y.max(content.y);
+                        for (key, x, y, width, height) in [
+                            (BRIDGE_X, gx0, bounds.y, gx1 - gx0, bounds.height),
+                            (BRIDGE_Y, bounds.x, gy0, bounds.width, gy1 - gy0),
+                        ] {
+                            if width > T::ZERO && height > T::ZERO {
+                                root.child()
+                                    .key(scope, key)
+                                    .place(Id::ROOT, absolute::place().x(x).y(y))
+                                    .constrain(Constraints::tight(Size::new(width, height)))
+                                    .parent(self.parent)
+                                    .z_index(1)
+                                    .insert(());
+                            }
+                        }
+                    }
+                    None => root.discard_frame(),
+                }
             }
-            Close::Manual => false,
-        };
-        if dismissed {
-            *self.open = false;
-            return None;
+            Close::Manual => {}
         }
         let place = absolute::place()
             .target_anchor(self.target_anchor)
@@ -69,46 +111,13 @@ impl<T: Scalar> Popover<'_, T> {
             .height(self.height)
             .flip(self.flip)
             .clamp(self.clamp);
-        let mut root = ui.layout(());
-        if self.close == Close::Click {
-            root.child()
-                .key(scope, BACKDROP)
-                .place(
-                    self.parent,
-                    absolute::place().width(Sizing::Parent(1.0)).height(Sizing::Parent(1.0)),
-                )
-                .parent(self.parent)
-                .z_index(1)
-                .insert(());
-        }
-        let mut node = root
-            .into_child()
-            .key(scope, CONTENT)
-            .place(self.anchor, place)
-            .layout(());
+        let mut node = root.into_child().key(scope, CONTENT).place(self.anchor, place);
         node.parent(self.parent).z_index(1);
-        if self.close == Close::Exit {
-            // bridge the offset gap between anchor and content so moving across it stays hovered
-            let hit = if self.flip {
-                let horizontal = self.x.max(-self.x);
-                let vertical = self.y.max(-self.y);
-                Sides::new()
-                    .top(vertical)
-                    .right(horizontal)
-                    .bottom(vertical)
-                    .left(horizontal)
-            } else {
-                Sides::new()
-                    .top(self.y.max(T::ZERO))
-                    .right((-self.x).max(T::ZERO))
-                    .bottom((-self.y).max(T::ZERO))
-                    .left(self.x.max(T::ZERO))
-            };
-            node.hit(hit);
-        }
-        Some(node.into_child().ui())
+        Some(node)
     }
 }
 
 const BACKDROP: u8 = 0;
 const CONTENT: u8 = 1;
+const BRIDGE_X: u8 = 2;
+const BRIDGE_Y: u8 = 3;
